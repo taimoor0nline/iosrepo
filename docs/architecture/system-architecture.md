@@ -21,11 +21,11 @@ CorePlatform's existing README describes a reusable control plane per product de
 - Runtime communication starts with versioned observations and read-only adapters. The monitoring release has no machine command route. Any later approved command capability uses a separately reviewed local interface; OEM/PLC/ECU and independent protective functions retain authority. No public exposure of the existing unauthenticated prototype endpoints.
 - External integrations use documented, versioned contracts with bounded timeouts, failure handling, scoped credentials and idempotency for mutations.
 
-## Planned repository boundaries
+## Repository boundaries
 
-Existing: native/, src/Robotics.Api/, tests/Robotics.Tests/.
+Existing: native/, src/Robotics.Api/, src/Robotics.Domain/, src/Robotics.Application/, src/Robotics.Infrastructure/, tests/Robotics.Tests/.
 
-R02 introduces Robotics.Domain, Robotics.Application and Robotics.Infrastructure with explicit dependency direction; R04 introduces the Next.js frontend and shared components. Later runtime crates will isolate transport, model, numerical algorithms and safety interfaces where the need is demonstrated. Do not scatter empty projects or fake modules.
+R02 supplies the scoped PostgreSQL registry, migrations, audit evidence and application/query contracts with explicit dependency direction. Actor/workspace anchors are not an identity provider. Registry HTTP routes stay unmapped until R03. R04 introduces the Next.js frontend and shared components. Later runtime crates will isolate transport, model, numerical algorithms and safety interfaces where the need is demonstrated. Do not scatter empty projects or fake modules.
 
 ## Safety and validation
 

@@ -65,6 +65,22 @@ public sealed class RegistryContractTests
     }
 
     [Fact]
+    public void List_response_projects_allowed_fields_and_stable_paging_counts()
+    {
+        var asset = new AssetRecord(Guid.NewGuid(), Scope, Guid.NewGuid(), "A-01", "Pump",
+            AssetStatus.Active, Actor, Now);
+        var response = AssetListResponse.From(new PageResult<AssetRecord>(new[] { asset }, 1, 25, 1, 12));
+        Assert.Equal(12L, response.UnfilteredCount);
+        Assert.Equal(1L, response.TotalCount);
+        var item = Assert.Single(response.Items);
+        Assert.Equal("active", item.Status);
+        Assert.Equal(asset.Version, item.Version);
+        Assert.Equal(Actor, item.CreatedBy);
+        Assert.DoesNotContain("OrganizationId", System.Text.Json.JsonSerializer.Serialize(item));
+        Assert.DoesNotContain("WorkspaceId", System.Text.Json.JsonSerializer.Serialize(item));
+    }
+
+    [Fact]
     public void Date_without_offset_and_inverted_bounds_are_rejected()
     {
         Assert.Throws<ArgumentException>(() => new AssetListRequest { CreatedFrom = "2026-12-20" }.Parse());

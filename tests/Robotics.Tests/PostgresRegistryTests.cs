@@ -97,7 +97,9 @@ public sealed class PostgresRegistryTests
         var (actor, site) = await SeedScope(context, scope);
         var (otherActor, otherSite) = await SeedScope(context, other);
         var store = new RegistryStore(context);
-        store.Add(scope, new AssetRecord(Guid.NewGuid(), scope, site, "A-01", "Pump", AssetStatus.Active, actor, Now));
+        var parent = new AssetRecord(Guid.NewGuid(), scope, site, "A-01", "Pump", AssetStatus.Active, actor, Now);
+        store.Add(scope, parent);
+        store.Add(scope, new EquipmentProfileRecord(Guid.NewGuid(), scope, parent.Id, 1, "Original", actor, Now));
         await store.SaveAsync(scope, Guid.NewGuid());
 
         store.Add(scope, new AssetRecord(Guid.NewGuid(), scope, site, "A-01", "Duplicate", AssetStatus.Active, actor, Now));
@@ -110,9 +112,47 @@ public sealed class PostgresRegistryTests
         Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, ((PostgresException)crossSite.InnerException!).SqlState);
         context.ChangeTracker.Clear();
 
+        store.Add(scope, new EquipmentProfileRecord(Guid.NewGuid(), scope, parent.Id, 1, "Duplicate revision", actor, Now));
+        var duplicateRevision = await Assert.ThrowsAsync<DbUpdateException>(() => store.SaveAsync(scope, Guid.NewGuid()));
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, ((PostgresException)duplicateRevision.InnerException!).SqlState);
+        context.ChangeTracker.Clear();
+
         store.Add(scope, new EdgeRecord(Guid.NewGuid(), scope, site, "GW-02", "Wrong actor", otherActor, Now));
         var crossActor = await Assert.ThrowsAsync<DbUpdateException>(() => store.SaveAsync(scope, Guid.NewGuid()));
         Assert.Equal(PostgresErrorCodes.ForeignKeyViolation, ((PostgresException)crossActor.InnerException!).SqlState);
+    }
+
+    [Fact]
+    public async Task List_filters_and_total_counts_apply_before_pagination_across_scopes()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await using var context = database.Open();
+        await context.Database.MigrateAsync();
+        var scope = new RecordScope(Guid.NewGuid(), Guid.NewGuid());
+        var otherOrganization = new RecordScope(Guid.NewGuid(), scope.WorkspaceId);
+        var (actor, site) = await SeedScope(context, scope);
+        var (otherActor, otherSite) = await SeedScope(context, otherOrganization);
+        var store = new RegistryStore(context);
+        for (var i = 1; i <= 15; i++)
+        {
+            var asset = new AssetRecord(Guid.NewGuid(), scope, site, $"A-{i:00}", "Pump",
+                AssetStatus.Active, actor, Now.AddMinutes(i));
+            if (i <= 12)
+                asset.UpdateDetails("Pump", AssetStatus.Active, actor, Now.AddHours(1), asset.Version);
+            store.Add(scope, asset);
+        }
+        await store.SaveAsync(scope, Guid.NewGuid());
+        store.Add(otherOrganization, new AssetRecord(Guid.NewGuid(), otherOrganization, otherSite,
+            "A-00", "Pump", AssetStatus.Active, otherActor, Now));
+        await store.SaveAsync(otherOrganization, Guid.NewGuid());
+        var reader = new AssetListReader(context);
+        var query = new ListQuery(page: 2, pageSize: 10, search: "Pump", descending: true,
+            audit: new AuditFilter(created: new DateRange(Now, Now.AddHours(1)),
+                updated: new DateRange(Now.AddHours(1), Now.AddHours(2)), updatedBy: actor));
+        var result = await reader.ReadAsync(scope, query, AssetSortField.Code, AssetStatus.Active);
+        Assert.Equal(15L, result.UnfilteredCount);
+        Assert.Equal(12L, result.TotalCount);
+        Assert.Equal(new[] { "A-02", "A-01" }, result.Items.Select(x => x.Code).ToArray());
     }
 
     [Fact]
