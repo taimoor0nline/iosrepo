@@ -42,6 +42,8 @@ dotnet test tests/Robotics.Tests
 
 ## Development
 
+AxonForge is the first software delivery priority. The 24-batch roadmap preserves R01–R20 and adds physical robot engineering (R21), embedded firmware engineering (R22), industrial retrofit extensions (R23) and hardware validation/commissioning (R24). Standalone operation comes first; Simvora and CorePlatform remain optional external interfaces and are not changed by this project. Physical equipment acceptance is separate from software acceptance.
+
 - [MMP roadmap](docs/ROADMAP.md)
 - [System architecture](docs/architecture/system-architecture.md)
 - [UI and data grid standards](docs/standards/ui-ux-standards.md)
