@@ -29,3 +29,7 @@ Important security and configuration changes emit durable audit events with acto
 ## Reliability
 
 Test migrations from an empty database and upgrade paths; indexes for scoped filtering, sorting and audit timestamps; no N+1 identity lookups. Avoid exposing runtime internal details. Integration calls use bounded timeouts, cancellation, safe idempotency and explicit unavailable state. No placeholder successful results.
+
+## Industrial observations and capability
+
+Version equipment profiles and explicit mappings; reference tenant/site/asset and gateway identities. Observations carry declared source kind, equipment/profile revision, UTC sample time and receipt time, sequence/idempotency, channel, unit, value and quality; preserve original meaning, report stale/missing values, and validate against approved mappings. Use scoped authorization for ingestion and data retrieval. No generic arbitrary raw protocol output endpoint or unauthenticated device connection in MMP. Distinguish business record audit timestamps from device measurement times. Keep any future equipment-specific command permissions, capability approval and audited operation contracts separate from observation ingestion and standard CRUD endpoints.

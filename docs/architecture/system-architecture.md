@@ -4,10 +4,10 @@
 
 | Component | Responsibility |
 |---|---|
-| AxonForge | Robotics inventory, engineering projects, robot models, hardware lifecycle, calibration, commands, local safety, telemetry, user-facing robotics workflows and their application permissions |
+| AxonForge | Asset/site inventory, retrofit engineering and commissioning, local edge gateway/device lifecycle, measured telemetry, operations, equipment-specific approved command adapters, audit and application permissions |
 | CorePlatform | Optional per-product SaaS control plane: tenancy, identity/provisioning, packages, entitlements, subscriptions, billing, usage and commercial governance |
-| Simvora and oil-gas-simulation | External simulation/perception services as applicable; accessed through versioned adapters, never duplicated |
-| Rust runtime | Device transport, robot state, units, control, time-critical limits, watchdog and independently supervised stop |
+| Simvora and oil-gas-simulation | Existing virtual machinery/robots, numerical simulation, training, digital-twin models/evidence review and perception; accessed through versioned interfaces, never duplicated |
+| Rust runtime | Authorized local OT/robot connectivity, observations, identity, buffering, quality and approved local equipment-specific supervisory interfaces; independent safety systems retain authority |
 
 CorePlatform's existing README describes a reusable control plane per product deployment, not a shared multi-product runtime. Retain an AxonForge-owned application database and application RBAC. No direct dependency on a CorePlatform database. Establish the exact token, tenant mapping, provisioning and entitlement contracts in R05/R13 against the existing API. Do not assume an OIDC provider exists merely because federation is planned.
 
@@ -18,7 +18,7 @@ CorePlatform's existing README describes a reusable control plane per product de
 - UI uses Next.js App Router and a shared Tailwind CSS 4 component system aligned with CorePlatform's frontend stack. Use a same-origin authenticated application API/BFF design; never expose edge runtime credentials in browser clients.
 - Backend uses .NET 10 with Domain, Application, Infrastructure and API boundaries. Domain has no dependency on HTTP, EF or hardware. Application defines interfaces and use cases. Infrastructure implements persistence and adapters. API performs authentication, request validation and response mapping.
 - PostgreSQL persists application metadata and audit records. Use explicit migrations and indexed tenant/workspace queries. High-rate telemetry storage and retention are distinct from CRUD audit metadata.
-- Runtime communication starts with versioned observation and command contracts; time-critical loops and all stop decisions remain local. No public exposure of the existing unauthenticated prototype endpoints.
+- Runtime communication starts with versioned observations and read-only adapters. The monitoring release has no machine command route. Any later approved command capability uses a separately reviewed local interface; OEM/PLC/ECU and independent protective functions retain authority. No public exposure of the existing unauthenticated prototype endpoints.
 - External integrations use documented, versioned contracts with bounded timeouts, failure handling, scoped credentials and idempotency for mutations.
 
 ## Planned repository boundaries
@@ -29,10 +29,18 @@ R02 introduces Robotics.Domain, Robotics.Application and Robotics.Infrastructure
 
 ## Safety and validation
 
-Initially support read-only observations and numerical validation. Powered motion requires independent stop, command leases, range/velocity limits, watchdog, fault recovery, calibrated units, physical isolation and supervised commissioning. Review electrical and mechanical limits for each actual hardware revision. Never route time-critical control or stop authority through HTTP, WAN, billing or perception services.
+Start with read-only observations. Treat an OT connection as a site-controlled integration, not a generic client device. Any powered operation requires manufacturer documentation/permission, an independently assessed safety design and verified protective functions, suitable qualified operators, documented limits, controlled commissioning and separate evidence. Never treat an HTTP/WAN service, billing, browser, generic edge protocol or perception model as the independent safety/stop authority. See [industrial retrofit scope](../planning/industrial-retrofit-scope.md).
 
 Every release claims only hardware and workflows supported by recorded software, integration and bench evidence. Simulated or fixture data must be identified as such; absence of physical evidence blocks hardware acceptance.
 
 ## Identity and administration
 
-R03 covers local login/logout, password recovery, session revocation, user creation/view/edit/activation/deactivation, custom roles and operation-level permissions, profiles and scoped service accounts. R05 covers organizations, memberships, teams, projects/workspaces and integrated identity provisioning. R14 adds system configuration, backup and audit history surfaces. Default role templates: Super Administrator, Organization Administrator, Robotics Engineer, Operator, Maintenance Engineer, Researcher and Viewer. Authorization uses permission policies rather than hardcoded role checks in modules.
+R03 covers local login/logout, password recovery, session revocation, user creation/view/edit/activation/deactivation, custom roles and operation-level permissions, profiles and scoped service accounts. R05 covers organizations, memberships, teams, projects/workspaces and integrated identity provisioning. R14 adds system configuration, backup and audit history surfaces. Default role templates: Super Administrator, Organization Administrator, Site Manager, Retrofit Engineer, Robotics Engineer, Maintenance Engineer, Operator, Researcher and Viewer. Site/operator permissions alone do not authorize machine actuation; actual capability approvals are equipment- and revision-specific. Authorization uses permission policies rather than hardcoded role checks in modules.
+
+## Industrial data and operation boundaries
+
+- Site machine, OEM PLC/ECU and approved safety equipment remain separate from the Rust edge agent. Initial gateways observe authorized data only. Legacy instrumentation is integrated through approved measurement/industrial I/O gateways.
+- Local edge authenticates/enrolls with scoped identity, enforces approved machine capability/map revision, records timestamp/unit/quality/source, buffers telemetry offline and forwards to the application over an approved channel. Explicitly show stale or disconnected state.
+- Application owns tenant/site/workspace, asset configuration, commissioning/change approvals, versioned profiles, telemetry retention, alerts, diagnostic evidence, audit and reports. Separate equipment approval from ordinary CRUD roles; preserve local protection and ownership.
+- Use existing digital-twin/analysis/training/perception services as optional data consumers. Provide versioned export/handoff with equipment identity, revision, units, timestamps and evidence provenance. Do not deploy private source or dependency credentials in public repository.
+- The later equipment-specific control lane must be separately commissioned and evaluated by qualified engineers. No default write path, generic PLC/ECU command console, Internet actuator interface or safety-controller replacement. Avoid creating a parallel SCADA or general simulator.
