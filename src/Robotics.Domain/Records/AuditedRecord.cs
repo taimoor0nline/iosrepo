@@ -2,6 +2,8 @@ namespace Robotics.Domain.Records;
 
 public abstract class AuditedRecord
 {
+    protected AuditedRecord() { }
+
     protected AuditedRecord(Guid id, RecordScope scope, Guid actor, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(scope);
@@ -19,11 +21,11 @@ public abstract class AuditedRecord
         Version = Guid.NewGuid();
     }
 
-    public Guid Id { get; }
-    public Guid OrganizationId { get; }
-    public Guid WorkspaceId { get; }
-    public Guid CreatedBy { get; }
-    public DateTimeOffset CreatedAt { get; }
+    public Guid Id { get; private set; }
+    public Guid OrganizationId { get; private set; }
+    public Guid WorkspaceId { get; private set; }
+    public Guid CreatedBy { get; private set; }
+    public DateTimeOffset CreatedAt { get; private set; }
     public Guid UpdatedBy { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
     public Guid Version { get; private set; }

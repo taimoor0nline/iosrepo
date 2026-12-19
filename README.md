@@ -8,7 +8,7 @@ The first commercial target is a read-only monitoring and retrofit-readiness pil
 
 ## Status
 
-The current implementation is a planar two-link kinematics calculation served by a Rust HTTP process and an ASP.NET Core API. It does not connect to or operate physical robots. The web UI, persistence, identity and hardware support are planned, not implemented.
+The current implementation includes planar two-link kinematics served by a Rust HTTP process and an ASP.NET Core API, plus the R02 domain/application and PostgreSQL registry foundation. It does not connect to or operate physical robots. The web UI, authentication, registry HTTP endpoints and hardware support remain planned.
 
 ## Technology
 
@@ -33,11 +33,15 @@ curl -X POST http://localhost:5080/kinematics/forward -H 'Content-Type: applicat
 
 Lengths are metres, angles radians. Expected x=0.22, y=0. The Rust service binds to loopback port 5081. ROBOTICS_ENGINE_URL configures the API engine address. Both services are for local development only.
 
+## PostgreSQL registry
+
+See [database setup and migrations](docs/deployment/postgresql.md) and [R02 registry contract](docs/api/registry-contract.md). Registry APIs remain unmapped until R03 authorization is available.
+
 ## Tests
 
 ~~~sh
 cargo test --manifest-path native/Cargo.toml
-dotnet test tests/Robotics.Tests
+dotnet test tests/Robotics.Tests  # requires AXONFORGE_TEST_POSTGRES; see database setup
 ~~~
 
 ## Development

@@ -12,6 +12,8 @@ public enum AssetStatus
 // Registration metadata only: status is not machine connectivity or permission to operate.
 public sealed class AssetRecord : AuditedRecord
 {
+    private AssetRecord() { }
+
     public AssetRecord(Guid id, RecordScope scope, Guid siteId, string code, string name,
         AssetStatus status, Guid actor, DateTimeOffset now) : base(id, scope, actor, now)
     {
@@ -23,9 +25,9 @@ public sealed class AssetRecord : AuditedRecord
         Status = ValidateStatus(status);
     }
 
-    public Guid SiteId { get; }
-    public string Code { get; }
-    public string Name { get; private set; }
+    public Guid SiteId { get; private set; }
+    public string Code { get; private set; } = null!;
+    public string Name { get; private set; } = null!;
     public AssetStatus Status { get; private set; }
 
     public void UpdateDetails(string name, AssetStatus status, Guid actor,
