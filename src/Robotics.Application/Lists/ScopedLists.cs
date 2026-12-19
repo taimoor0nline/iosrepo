@@ -10,7 +10,7 @@ public sealed record PreparedList<T>(
     int Page,
     int PageSize) where T : AuditedRecord;
 
-public static class ScopedLists
+internal static class ScopedLists
 {
     // Supply a scope established by backend authorization, never an unverified request value.
     public static IQueryable<T> InWorkspace<T>(IQueryable<T> source, RecordScope authorizedScope)
