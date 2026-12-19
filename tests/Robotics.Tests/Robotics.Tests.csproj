@@ -5,5 +5,6 @@
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.1" />
     <ProjectReference Include="../../src/Robotics.Api/Robotics.Api.csproj" />
+    <ProjectReference Include="../../src/Robotics.Application/Robotics.Application.csproj" />
   </ItemGroup>
 </Project>
