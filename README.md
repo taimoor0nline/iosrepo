@@ -1,8 +1,10 @@
 # AxonForge
 
-Standalone robotics engineering and physical robot management platform.
+Standalone industrial robotics, machinery retrofit and edge automation platform.
 
-AxonForge owns robot models, hardware interfaces, calibration, local control, safety, diagnostics and robotics workflows. CorePlatform provides optional SaaS identity, tenant and entitlement integration. Simvora and other external simulators remain separate products. AxonForge does not build a general-purpose simulation or billing engine.
+AxonForge connects existing machinery and robots through authorized interfaces. It owns asset and retrofit engineering, industrial edge connectivity, physical observations, equipment operations, commissioning evidence and approved equipment-specific command integration. CorePlatform provides optional SaaS identity, tenant and entitlement integration. Simvora and external simulators retain virtual studies, training, digital-twin analysis and perception capabilities. AxonForge does not build another general-purpose simulator, billing engine, PLC or safety controller.
+
+The first commercial target is a read-only monitoring and retrofit-readiness pilot for selected stationary equipment. Physical automation and teleoperation require separate equipment-specific, manufacturer-approved and professionally validated acceptance. Construction, mining, manufacturing and oil and gas are target markets, not a claim of support for every machine. Open-source arms, rovers and ODRI remain research and bench references.
 
 ## Status
 
@@ -10,11 +12,11 @@ The current implementation is a planar two-link kinematics calculation served by
 
 ## Technology
 
-- Rust: local robotics runtime, protocols and numerical algorithms.
+- Rust: local industrial edge gateway, protocol adapters and robotics runtime; use proven supported libraries or vendor gateways instead of rewriting protocols.
 - ASP.NET Core / .NET 10, EF Core and PostgreSQL: application services and persistence.
 - Next.js, React, TypeScript and Tailwind CSS 4: planned operator and administration UI.
 - REST/OpenAPI and WebSocket/SignalR: application integration and telemetry.
-- ROS 2 and CorePlatform: optional adapters, not runtime dependencies.
+- OT connectivity: selected read-only OPC UA, Modbus TCP/RTU and MQTT integrations first; OEM-authorized mobile/robot interfaces later. ROS 2, Simvora and CorePlatform are optional integrations.
 
 ## Run the prototype
 
@@ -46,6 +48,7 @@ dotnet test tests/Robotics.Tests
 - [API and persistence standards](docs/standards/api-standards.md)
 - [Upstream and hardware inventory](docs/hardware/provenance.md)
 - [Development rules](AGENTS.md)
+- [Industrial retrofit scope and acceptance gates](docs/planning/industrial-retrofit-scope.md)
 - [Migration notes](docs/migration.md)
 
 AxonForge is the working product name, pending name clearance. No upstream source or hardware assets are incorporated. See the provenance inventory for release and hardware validation gates.

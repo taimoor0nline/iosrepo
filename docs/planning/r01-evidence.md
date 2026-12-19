@@ -10,3 +10,7 @@ Reviewed 2026-12-20.
 - [Upstream and hardware candidate inventory](../hardware/provenance.md) records 11 repository snapshots/SPDX metadata and candidate BOM; detailed asset rights, dependency resolution and physical hardware evidence are outstanding release/commissioning gates.
 
 R01 deliverables: architecture/scope, repository baseline evidence, chart of 15 batches, cross-module UI/data grid/icon/date range rules, list/persistence/audit contract, and reference inventory. Review the documented choices; do not claim actual implementation of R02–R15.
+
+## Scope revision
+
+The industrial retrofit scope supersedes the original 15-batch robotics-only MMP. The historic baseline audit and CI results above remain evidence only for that earlier revision. See the [revised roadmap](../ROADMAP.md) and [industrial retrofit scope](industrial-retrofit-scope.md). Private related-repository source findings are kept outside this public repository. The revised plan does not implement or validate an industrial driver or equipment.

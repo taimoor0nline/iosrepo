@@ -47,3 +47,7 @@ AppShell, AuthShell, Sidebar, PageHeader, DataTable, TablePagination, FilterPane
 - Test sort, combined filters across pages, date boundary and timezone behavior, user filter IDs, page count, query restoration, clear/reset, empty and error states.
 - Test icon accessibility, role restrictions, create/edit/view modal and page flows, keyboard/focus behavior, validation, duplicate submit prevention and responsive alignment at all target widths.
 - Verify that every list displays audit data from backend sources and no unauthorized CRUD operations can be called directly. Tests must cover the API as well as the UI.
+
+## Industrial operations UI
+
+Distinguish measured, imported, simulated, stale, missing and disconnected observations with clear labels, timestamps and units. Show equipment/site identity, verified capability revision, commissioning state and last successful communication. Never show an enabled machine-control button in read-only MMP. Later approved physical operations must use a separate operator workflow with appropriate review, verified capability and authority, not ordinary editable grid actions. A browser or dashboard is not an independent safety system. Alerts identify advisory vs. externally sourced status; acknowledgement records receipt, not correction or protective action. Reuse shared cards, tables, filters and compact layout for industrial inventory and retrofit projects.
