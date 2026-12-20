@@ -23,6 +23,7 @@ import { MutationForm, RecordDetails } from "./Forms";
 import { Lookup } from "./Workspace";
 import { useIdentity } from "./Shell";
 import BomReuse from "./BomReuse";
+import { StoredEvidenceAttach, StoredEvidenceSummary } from "./StoredEvidence";
 import { ArtifactDigest, UrdfAttach, UrdfSummary } from "./RobotStructures";
 
 export const engineeringModules = {
@@ -135,7 +136,15 @@ export default function Engineering({ module }: { module: Module }) {
   const me = useIdentity(),
     manage = me.permissions.includes("identity.manage");
   const [action, setAction] = useState<
-    "create" | "edit" | "view" | "review" | "retire" | "urdf" | "reuse" | null
+    | "create"
+    | "edit"
+    | "view"
+    | "review"
+    | "retire"
+    | "urdf"
+    | "reuse"
+    | "artifact"
+    | null
   >(null);
   const [row, setRow] = useState<Row | null>(null),
     [form, setForm] = useState<Form>(blank);
@@ -485,6 +494,10 @@ export default function Engineering({ module }: { module: Module }) {
         }}
       />
     );
+  if (action === "artifact" && row)
+    return (
+      <StoredEvidenceAttach kind={kind} row={row} close={close} saved={saved} />
+    );
   if (action === "urdf" && row)
     return <UrdfAttach row={row} close={close} saved={saved} />;
   if (action === "view" && row)
@@ -557,6 +570,9 @@ export default function Engineering({ module }: { module: Module }) {
             ]}
           />
           {kind === "robot-model" && <UrdfSummary key={row.id} id={row.id} />}
+          {(kind === "validation" || kind === "firmware") && (
+            <StoredEvidenceSummary key={row.id} kind={kind} id={row.id} />
+          )}
         </div>
       </>
     );
@@ -594,6 +610,18 @@ export default function Engineering({ module }: { module: Module }) {
             )}
             {manage && r.lifecycle !== "retired" && (
               <RowMenu label={"More actions for " + r.name}>
+                {r.lifecycle === "draft" &&
+                  (kind === "firmware" ||
+                    (kind === "validation" &&
+                      r.evidenceSource !== "not-executed")) && (
+                    <button
+                      type="button"
+                      className="btn justify-start"
+                      onClick={() => open("artifact", r)}
+                    >
+                      <FileUp size={16} /> Verify and store evidence
+                    </button>
+                  )}
                 {r.lifecycle === "draft" && kind === "robot-model" && (
                   <button
                     type="button"

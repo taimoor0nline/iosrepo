@@ -122,6 +122,7 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
               e.lifecycle='draft' AND EXISTS(SELECT 1 FROM equipment_profiles p WHERE (p.organization_id,p.workspace_id,p.id,p.approved_revision)=(e.organization_id,e.workspace_id,e.profile_id,e.profile_revision) AND p.lifecycle='approved')
               AND (e.project_id IS NULL OR EXISTS(SELECT 1 FROM engineering_records p WHERE (p.organization_id,p.workspace_id,p.id)=(e.organization_id,e.workspace_id,e.project_id) AND p.lifecycle<>'retired'))
               """;
+            if(action=="edited"&&data?.Digest is not null)condition+=" AND (e.digest=@digest OR NOT EXISTS(SELECT 1 FROM stored_evidence_artifacts a WHERE a.record_id=e.id))";
             if(kind=="validation"&&action=="reviewed")condition+=" AND e.evidence_source IS NOT NULL";
             await using var cmd=new NpgsqlCommand($"UPDATE engineering_records e SET {update},updated_by=@actor,updated_at=@now,version=@next WHERE e.organization_id=@org AND e.workspace_id=@work AND e.kind=@kind AND e.id=@id AND e.version=@expected AND {condition}",c,tx);
             IdentityWrite.Bind(cmd,actor,id,now,next);cmd.Parameters.AddWithValue("kind",kind);cmd.Parameters.AddWithValue("expected",version);

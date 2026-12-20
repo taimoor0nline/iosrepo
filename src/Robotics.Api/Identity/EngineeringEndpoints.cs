@@ -18,7 +18,9 @@ public static class EngineeringEndpoints
         group.MapGet("/{id:guid}",async(string kind,Guid id,HttpContext ctx,IEngineeringRecords records,CancellationToken ct)=>{
             var row=await records.FindAsync(VerifiedSession(ctx).Scope,kind,id,ct);return row is null?Results.NotFound():Results.Ok(row);
         });
+        group.MapGet("/{id:guid}/artifact",async(string kind,Guid id,HttpContext ctx,IStoredEvidence evidence,CancellationToken ct)=>Results.Ok(await evidence.VerifyAsync(VerifiedSession(ctx).Scope,kind,id,ct)));
         var admin=group.MapGroup("").RequireAuthorization(Permissions.IdentityManage);
+        admin.MapPost("/{id:guid}/artifact",async(string kind,Guid id,AttachEvidence r,HttpContext ctx,IStoredEvidence evidence,CancellationToken ct)=>Results.Ok(await evidence.AttachAsync(VerifiedSession(ctx),kind,id,r,ct)));
         admin.MapPost("/",async(string kind,CreateEngineeringRecord r,HttpContext ctx,IEngineeringRecords records,CancellationToken ct)=>{
             var row=await records.CreateAsync(VerifiedSession(ctx),kind,r,ct);return Results.Created("/api/v1/engineering/"+kind+"/"+row.Id,row);
         });
