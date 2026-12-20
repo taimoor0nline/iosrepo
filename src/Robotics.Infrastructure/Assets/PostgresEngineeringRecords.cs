@@ -91,9 +91,36 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
             await using var r=await cmd.ExecuteReaderAsync(ct);
             while(await r.ReadAsync(ct))validation.Add(new(r.IsDBNull(0)?"unclassified":r.GetString(0),r.IsDBNull(1)?null:r.GetString(1),r.GetString(2),r.GetString(3),r.GetInt64(4)));
         }
+        // Exact current case version only. A reviewed adverse outcome takes
+        // precedence over a reported pass; draft, retired and stale links cannot
+        // satisfy coverage. This is documentation coverage, not commissioning.
+        var coverage=new List<PilotCaseCoverage>();
+        await using(var cmd=new NpgsqlCommand("""
+          WITH cases AS (
+            SELECT c.category,c.lifecycle,
+              EXISTS(SELECT 1 FROM engineering_records v WHERE (v.organization_id,v.workspace_id,v.project_id,v.profile_id,v.profile_revision,v.test_case_id,v.test_case_version,v.category)
+                =(c.organization_id,c.workspace_id,c.project_id,c.profile_id,c.profile_revision,c.id,c.version,c.category)
+                AND v.kind='validation' AND v.lifecycle='reviewed' AND v.outcome='pass') AS has_pass,
+              EXISTS(SELECT 1 FROM engineering_records v WHERE (v.organization_id,v.workspace_id,v.project_id,v.profile_id,v.profile_revision,v.test_case_id,v.test_case_version,v.category)
+                =(c.organization_id,c.workspace_id,c.project_id,c.profile_id,c.profile_revision,c.id,c.version,c.category)
+                AND v.kind='validation' AND v.lifecycle='reviewed' AND v.outcome<>'pass') AS has_other
+            FROM engineering_records c WHERE c.organization_id=@org AND c.workspace_id=@work
+                AND c.project_id=@id AND c.profile_id=@profile AND c.profile_revision=@revision AND c.kind='test-case'
+          )
+          SELECT category,count(*) FILTER (WHERE lifecycle='draft'),
+            count(*) FILTER (WHERE lifecycle='retired'),
+            count(*) FILTER (WHERE lifecycle='reviewed' AND NOT has_pass AND NOT has_other),
+            count(*) FILTER (WHERE lifecycle='reviewed' AND has_pass AND NOT has_other),
+            count(*) FILTER (WHERE lifecycle='reviewed' AND has_other)
+          FROM cases GROUP BY category ORDER BY category
+          """,connection,tx)){
+            Scope(cmd,scope);cmd.Parameters.AddWithValue("id",projectId);cmd.Parameters.AddWithValue("profile",profile);cmd.Parameters.AddWithValue("revision",revision);
+            await using var r=await cmd.ExecuteReaderAsync(ct);
+            while(await r.ReadAsync(ct))coverage.Add(new(r.GetString(0),r.GetInt64(1),r.GetInt64(2),r.GetInt64(3),r.GetInt64(4),r.GetInt64(5)));
+        }
         var gates=PilotEvidenceRequirements.ForIndustry(industry).Concat(checkedGates.Keys.Order(StringComparer.Ordinal)).Distinct(StringComparer.Ordinal).Select(c=>checkedGates.GetValueOrDefault(c)??new(c,0,0,0,0)).ToArray();
         await tx.CommitAsync(ct);
-        return new(1,"pilot-documentation-evidence",clock.GetUtcNow(),projectId,code,projectLifecycle,industry,profile,revision,profileLifecycle,asset,gates,validation.ToArray());
+        return new(1,"pilot-documentation-evidence",clock.GetUtcNow(),projectId,code,projectLifecycle,industry,profile,revision,profileLifecycle,asset,gates,validation.ToArray(),coverage.ToArray());
     }
     private static void BindData(NpgsqlCommand c,EngineeringInput r)
     {

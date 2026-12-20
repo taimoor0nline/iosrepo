@@ -19,6 +19,14 @@ type Evidence = {
   outcome: string;
   count: number;
 };
+type CaseCoverage = {
+  category: string;
+  draft: number;
+  retired: number;
+  reviewedWithoutResult: number;
+  reviewedPassOnly: number;
+  reviewedOther: number;
+};
 type Report = {
   schemaVersion: number;
   reportKind: string;
@@ -31,6 +39,7 @@ type Report = {
   physicalAcceptance: string;
   gates: Gate[];
   validationGroups: Evidence[];
+  caseCoverage: CaseCoverage[];
 };
 
 export default function PilotEvidence({ id }: { id: string }) {
@@ -175,6 +184,34 @@ export default function PilotEvidence({ id }: { id: string }) {
               </tbody>
             </table>
           </div>
+          <h3 className="font-medium">Test-case coverage</h3>
+          {!report.caseCoverage?.length ? (
+            <p className="text-muted text-sm">No test cases for this revision.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead>
+                  <tr className="border-b border-line">
+                    {["Environment", "Draft", "Retired", "Awaiting reviewed result", "Reviewed pass only", "Reviewed fail or blocked"].map((label) => (
+                      <th scope="col" className="p-2" key={label}>{label}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.caseCoverage.map((c) => (
+                    <tr key={c.category} className="border-b border-line">
+                      <th scope="row" className="p-2 font-medium">{c.category}</th>
+                      <td className="p-2">{c.draft}</td>
+                      <td className="p-2">{c.retired}</td>
+                      <td className="p-2">{c.reviewedWithoutResult}</td>
+                      <td className="p-2">{c.reviewedPassOnly}</td>
+                      <td className="p-2">{c.reviewedOther}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
           <h3 className="font-medium">Reported validation records</h3>
           {report.validationGroups.length === 0 ? (
             <p className="text-muted text-sm">
