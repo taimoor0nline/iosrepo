@@ -13,6 +13,8 @@ pub mod connectors;
 mod broker;
 #[cfg(unix)]
 pub mod state;
+#[cfg(unix)]
+pub mod artifacts;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

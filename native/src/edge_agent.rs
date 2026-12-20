@@ -3,9 +3,31 @@ fn run()->Result<(),String>{
     use std::{env,fs,io::{self, BufRead, Read},path::PathBuf,thread,time::Duration};
     use p256::{ecdsa::VerifyingKey,pkcs8::DecodePublicKey};
     use robotics_engine::edge::{client::EdgeClient,connectors::Connectors,observations::Sample,state::{cycle,State,Store,Outcome}};
-    let command=env::args().nth(1).ok_or("Use enroll, queue, queue-status, queue-quarantine, queue-configure, collect, once or run")?;
-    if env::args().len()!=2{return Err("Use enroll, queue, queue-status, queue-quarantine, queue-configure, collect, once or run; credentials are never command arguments".into())}
+    let command=env::args().nth(1).ok_or("Use enroll, queue, queue-status, queue-quarantine, queue-configure, verify-artifact, collect, once or run")?;
+    if env::args().len()!=2{return Err("Use enroll, queue, queue-status, queue-quarantine, queue-configure, verify-artifact, collect, once or run; credentials are never command arguments".into())}
     let required=|name:&str|env::var(name).map_err(|_|format!("Set {name}"));
+    if command=="verify-artifact" {
+        // Use a separately pinned release key; do not reuse gateway configuration authority.
+        let bounded=|path:&str,max:u64|->Result<Vec<u8>,String>{
+            let path=PathBuf::from(path);
+            let meta=fs::symlink_metadata(&path).map_err(|_|"Cannot inspect artifact manifest/key")?;
+            if !path.is_absolute()||!meta.is_file()||meta.len()>max{return Err("Manifest/key must be a bounded regular file".into())}
+            let mut data=Vec::new();fs::File::open(path).map_err(|_|"Cannot open manifest/key")?.take(max+1).read_to_end(&mut data).map_err(|_|"Cannot read manifest/key")?;
+            if data.len() as u64>max{return Err("Manifest/key exceeds size limit".into())}Ok(data)
+        };
+        let pem=bounded(&required("AXONFORGE_RELEASE_PUBLIC_KEY")?,4096)?;
+        let pem=std::str::from_utf8(&pem).map_err(|_|"Invalid release public key encoding")?;
+        let pin=VerifyingKey::from_public_key_pem(pem).map_err(|_|"Invalid pinned release P-256 public key")?;
+        let signed:robotics_engine::edge::artifacts::SignedArtifact=serde_json::from_slice(&bounded(&required("AXONFORGE_ARTIFACT_MANIFEST")?,8192)?).map_err(|_|"Invalid signed artifact manifest")?;
+        let target=required("AXONFORGE_ARTIFACT_TARGET")?;
+        let minimum=required("AXONFORGE_MINIMUM_RELEASE_SEQUENCE")?.parse::<u64>().map_err(|_|"Invalid release sequence floor")?;
+        let artifact_path=PathBuf::from(required("AXONFORGE_ARTIFACT_FILE")?);
+        if !artifact_path.is_absolute()||!fs::symlink_metadata(&artifact_path).map_err(|_|"Cannot inspect artifact")?.is_file(){return Err("Artifact must be a regular local file".into())}
+        let artifact=fs::File::open(artifact_path).map_err(|_|"Cannot open artifact")?;
+        let result=robotics_engine::edge::artifacts::verify_artifact(signed,&pin,&target,minimum,chrono::Utc::now(),artifact)?;
+        println!("{}",serde_json::to_string(&result).map_err(|_|"Cannot serialize verified manifest")?);
+        return Ok(())
+    }
     let root=PathBuf::from(required("AXONFORGE_EDGE_STATE_DIR")?);
     let store=Store::open(&root)?;
     if matches!(command.as_str(),"queue-status"|"queue-quarantine"|"queue-configure") {
@@ -63,7 +85,7 @@ fn run()->Result<(),String>{
         println!("collected {count}");
         return Ok(());
     }
-    if command!="once" && command!="run"{return Err("Use enroll, queue, queue-status, queue-quarantine, queue-configure, collect, once or run".into())}
+    if command!="once" && command!="run"{return Err("Use enroll, queue, queue-status, queue-quarantine, queue-configure, verify-artifact, collect, once or run".into())}
     let client=EdgeClient::new(&state.origin,ca.as_deref())?;
     loop{
         let outcome=cycle(&store,&mut state,&client,&pin)?;
