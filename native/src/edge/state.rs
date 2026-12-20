@@ -5,6 +5,7 @@ use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use super::{client::{EdgeClient, Failure, valid_secret}, verify, DeviceIdentity, Heartbeat, SignedConfiguration,
     observations::{Channel, ChannelLease, Queue, Sample, UPLOAD_BATCH, validate_channels}};
+const MAX_STATE_BYTES:usize=2*1024*1024;
 use p256::ecdsa::VerifyingKey;
 
 #[derive(Serialize,Deserialize)]
@@ -31,6 +32,27 @@ impl State {
     }
     pub fn revoked(&self)->bool { self.revoked }
     pub fn pending_count(&self)->usize { self.queue.pending.len() }
+    pub fn set_queue_limit(&mut self,store:&Store,limit:usize)->Result<(),&'static str>{
+        if self.queue.limit()==limit {return Ok(())}
+        self.queue.set_limit(limit)?;store.save(self)
+    }
+    pub fn queue_status(&self)->serde_json::Value {
+        serde_json::json!({"pending":self.queue.pending.len(),"capacity":self.queue.limit(),"blocked":self.queue_blocked,"revoked":self.revoked,
+            "reviewable":self.queue.pending.iter().take(UPLOAD_BATCH).map(|o|serde_json::json!({"sequence":o.sequence,"channelId":o.channel_id,"approvedRevision":o.approved_revision,"observedAt":o.observed_at,"quality":o.quality})).collect::<Vec<_>>()})
+    }
+    pub fn quarantine(&mut self,store:&Store,sequence:u64,reference:&str)->Result<(),&'static str>{
+        if !self.queue_blocked && !self.revoked {return Err("Queue is not blocked or revoked")}
+        let reference=reference.trim();
+        if reference.is_empty()||reference.len()>160||reference.chars().any(char::is_control){return Err("A bounded operator review reference is required")}
+        let index=self.queue.pending.iter().take(UPLOAD_BATCH).position(|o|o.sequence==sequence).ok_or("Sequence is not in the reviewable queue head")?;
+        let evidence=serde_json::json!({"schemaVersion":1,"kind":"quarantined-observation","identity":&self.identity,"reasonReference":reference,"observation":&self.queue.pending[index]});
+        store.archive(sequence,&evidence)?;
+        // Archive is durable before removal; a failed save leaves pending evidence intact on disk.
+        self.queue.pending.remove(index);
+        // The next cycle retries remaining samples; only a full receipt clears a blocked queue.
+        if self.queue.pending.is_empty(){self.queue_blocked=false;}
+        store.save(self)
+    }
     pub fn collection_channels(&self,pin:&VerifyingKey)->Result<Vec<Channel>,&'static str>{
         let now=Utc::now();
         if self.revoked{return Err("Gateway enrollment has been revoked")}
@@ -78,8 +100,8 @@ impl Store {
         if !p.exists() { return Ok(None); }
         Self::private_file(&p)?;
         let mut bytes=Vec::new();
-        File::open(p).map_err(|_|"Cannot open state")?.take(131073).read_to_end(&mut bytes).map_err(|_|"Cannot read state")?;
-        if bytes.len()>131072 {return Err("Invalid state size")}
+        File::open(p).map_err(|_|"Cannot open state")?.take((MAX_STATE_BYTES+1) as u64).read_to_end(&mut bytes).map_err(|_|"Cannot read state")?;
+        if bytes.len()>MAX_STATE_BYTES {return Err("Invalid state size")}
         let state:State=serde_json::from_slice(&bytes).map_err(|_|"Invalid state format")?;
         if !state.queue.valid() || state.channel_lease.as_ref().is_some_and(|l|!validate_channels(&l.channels)) {
             return Err("Invalid observation queue");
@@ -88,9 +110,31 @@ impl Store {
         else if !state.token.as_deref().is_some_and(|x|valid_secret(x,"ad_")) {return Err("Invalid credential state")}
         Ok(Some(state))
     }
+    fn archive(&self,sequence:u64,evidence:&serde_json::Value)->Result<(),&'static str>{
+        let directory=self.root.join("quarantine");
+        if !directory.exists(){DirBuilder::new().mode(0o700).create(&directory).map_err(|_|"Cannot create quarantine directory")?;}
+        let meta=fs::symlink_metadata(&directory).map_err(|_|"Cannot inspect quarantine directory")?;
+        if !meta.is_dir()||meta.permissions().mode()&0o077!=0{return Err("Invalid private quarantine directory")}
+        // New enrollment generations have independent sequences. The archive filename includes the gateway identity hash-free UUID fields from the evidence, with no user-controlled paths.
+        let identity=evidence.get("identity").ok_or("Missing archive identity")?;
+        let generation=identity.get("generation").and_then(serde_json::Value::as_u64).ok_or("Missing archive generation")?;
+        let device=identity.get("deviceId").and_then(serde_json::Value::as_str).and_then(|s|uuid::Uuid::parse_str(s).ok()).ok_or("Missing archive gateway")?;
+        let path=directory.join(format!("{device}-{generation}-{sequence}.json"));
+        let bytes=serde_json::to_vec(evidence).map_err(|_|"Cannot serialize quarantine evidence")?;
+        if path.exists(){Self::private_file(&path)?;let previous=fs::read(&path).map_err(|_|"Cannot read existing quarantine archive")?;if previous!=bytes{return Err("Conflicting archive; preserve queue for review")}}
+        else {
+            let tmp=directory.join(format!(".{}-{}.tmp",std::process::id(),Utc::now().timestamp_nanos_opt().unwrap_or(0)));
+            let result:Result<(),&'static str>=(||{let mut file=OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp).map_err(|_|"Cannot create quarantine archive")?;
+                file.write_all(&bytes).and_then(|_|file.sync_all()).map_err(|_|"Cannot persist quarantine archive")?;
+                fs::rename(&tmp,&path).map_err(|_|"Cannot finalize quarantine archive")?;Ok(())})();
+            if result.is_err(){let _=fs::remove_file(tmp);}result?;
+        }
+        File::open(&directory).and_then(|d|d.sync_all()).map_err(|_|"Cannot persist quarantine directory")?;
+        File::open(&self.root).and_then(|d|d.sync_all()).map_err(|_|"Cannot persist state directory")
+    }
     pub fn save(&self,state:&State)->Result<(),&'static str>{
         let bytes=serde_json::to_vec(state).map_err(|_|"Cannot serialize state")?;
-        if bytes.len()>131072 {return Err("State exceeds size limit")}
+        if bytes.len()>MAX_STATE_BYTES {return Err("State exceeds size limit")}
         let tmp=self.root.join(format!("state.{}.{}.tmp",std::process::id(),Utc::now().timestamp_nanos_opt().unwrap_or(0)));
         let result=(||{
             let mut file=OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp).map_err(|_|"Cannot create private temporary state")?;
