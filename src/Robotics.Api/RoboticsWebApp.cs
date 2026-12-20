@@ -102,6 +102,11 @@ public static class RoboticsWebApp
             builder.Services.AddScoped<IObservationStore, PostgresObservationStore>();
             builder.Services.AddScoped<IFleetOverview,PostgresFleetOverview>();
             builder.Services.AddScoped<ITelemetryRetention,PostgresTelemetryRetention>();
+            if(builder.Configuration.GetValue<bool>("Retention:ScheduledPurgeEnabled"))
+            {
+                builder.Services.AddSingleton<ScheduledRetentionRunner>();
+                builder.Services.AddHostedService<RetentionWorker>();
+            }
             builder.Services.AddScoped<IAdvisoryMonitoring,PostgresAdvisoryMonitoring>();
             var smtp = builder.Configuration.GetSection("Email").Get<SmtpSettings>() ?? new SmtpSettings();
             smtp.Validate();

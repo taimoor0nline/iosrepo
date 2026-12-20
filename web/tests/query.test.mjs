@@ -156,3 +156,12 @@ test("equipment profiles allow only the scoped management workflow", () => {
     false,
   );
 });
+
+test("scoped asset location and retention routes are allowed, not generic mutation", () => {
+  const id="12345678-1234-1234-1234-123456789abc";
+  assert.equal(permitted("PUT","assets/"+id+"/location"),true);
+  assert.equal(permitted("GET","telemetry-retention/status"),true);
+  assert.equal(permitted("PUT","telemetry-retention/"+id+"/schedule"),true);
+  assert.equal(permitted("POST","telemetry-retention/"+id+"/schedule"),false);
+  assert.equal(permitted("PUT","assets/"+id+"/operation"),false);
+});

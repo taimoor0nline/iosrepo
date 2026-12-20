@@ -1,0 +1,5 @@
+# R08 opt-in scheduled retention
+
+Two independent controls are required: deployment configuration `Retention__ScheduledPurgeEnabled=true` (off by default), and per-policy explicit `SCHEDULE` confirmation from an authorized administrator. The first run is due after 24 hours; subsequent runs are daily. Each worker claims one due policy per minute with PostgreSQL row locking and SKIP LOCKED. Both manual and scheduled purges hold the channel ingestion lock, retain original sequence keys, and delete at most 10,000 samples older than the cutoff in both timestamps. A channel evidence hold blocks both paths; changing retention days or enabling/disabling the policy disables its existing schedule. Every scheduled run records policy revision, cutoff, time and count in retention_schedule_runs without impersonating a human actor. The grid displays hold/schedule flags, next run and deployment worker configuration. Production load, storage capacity, actual recovery and evidence governance still require acceptance.
+
+The browser allowlist also corrects the R05 asset location action route, with a focused route regression test.

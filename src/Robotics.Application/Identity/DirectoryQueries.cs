@@ -200,7 +200,7 @@ public sealed record DirectoryFilters(ListQuery Query, string? SortBy, string? S
         if(Query.Search?.ToLowerInvariant() is {} term)rows=rows.Where(x=>x.ChannelCode.ToLower().Contains(term));
         return SortBy switch {
             null or "channelCode"=>Sort(rows,x=>x.ChannelCode),"enabled"=>Sort(rows,x=>x.Enabled),
-            "retentionDays"=>Sort(rows,x=>x.RetentionDays),"lastPurgeAt"=>Sort(rows,x=>x.LastPurgeAt),"totalPurged"=>Sort(rows,x=>x.TotalPurged),_=>SortAudit(rows)
+            "retentionDays"=>Sort(rows,x=>x.RetentionDays),"scheduleEnabled"=>Sort(rows,x=>x.ScheduleEnabled),"evidenceHold"=>Sort(rows,x=>x.EvidenceHold),"nextScheduledAt"=>Sort(rows,x=>x.NextScheduledAt),"lastScheduledAt"=>Sort(rows,x=>x.LastScheduledAt),"lastPurgeAt"=>Sort(rows,x=>x.LastPurgeAt),"totalPurged"=>Sort(rows,x=>x.TotalPurged),_=>SortAudit(rows)
         };
     }
 
