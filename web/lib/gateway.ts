@@ -8,8 +8,11 @@ const engineering =
 const routes: [string, RegExp][] = [
   [
     "GET",
-    new RegExp("^engineering/(validation|firmware)/" + id + "/artifact$"),
+    new RegExp(
+      "^engineering/(validation|firmware)/" + id + "/artifact(/download)?$",
+    ),
   ],
+  ["POST", /^engineering\/validation\/import-result$/],
   [
     "POST",
     new RegExp("^engineering/(validation|firmware)/" + id + "/artifact$"),
@@ -51,7 +54,10 @@ const routes: [string, RegExp][] = [
   ],
   ["PUT", new RegExp("^engineering/" + engineering + "/" + id + "$")],
   ["GET", new RegExp("^equipment-profiles(/" + id + ")?$")],
-  ["POST", new RegExp("^equipment-profiles(/" + id + "/(approve|retire))?$")],
+  [
+    "POST",
+    new RegExp("^equipment-profiles(/" + id + "/(approve|retire|reuse))?$"),
+  ],
   ["PUT", new RegExp("^equipment-profiles/" + id + "$")],
   ["GET", /^observations(\/(recording|export|trend))?$/],
   ["GET", /^integrations\/simvora\/(capabilities|catalog)$/],

@@ -5,6 +5,7 @@ namespace Robotics.Application.Integrations;
 public sealed class CommercialSettings
 {
     public bool Enabled {get;init;}
+    public bool EnforceSimulationCapture {get;init;}
     public string? BaseUrl {get;init;}
     public bool AllowLoopbackFixture {get;init;}
     public string? FeatureCode {get;init;}
@@ -12,6 +13,7 @@ public sealed class CommercialSettings
     public const string ProductCode="axonforge";
     public Uri? Validate(bool development)
     {
+        if(EnforceSimulationCapture&&!Enabled)throw new InvalidOperationException("Capture entitlement enforcement requires the commercial integration.");
         if(!Enabled)return null;
         if(!Uri.TryCreate(BaseUrl,UriKind.Absolute,out var uri)||
             !(uri.Scheme==Uri.UriSchemeHttps||development&&AllowLoopbackFixture&&uri.IsLoopback&&uri.Scheme==Uri.UriSchemeHttp)||
@@ -40,4 +42,21 @@ public sealed record CommercialStatus(string State,string? FeatureCode,string? S
 public interface ICommercialStatus
 {
     Task<CommercialStatus> ReadAsync(RecordScope scope,CancellationToken ct);
+}
+
+
+public enum CaptureEntitlement { Allowed, Denied, Unavailable }
+public sealed class CommercialCapturePolicy(CommercialSettings settings,ICommercialStatus status,TimeProvider clock)
+{
+    public async Task<CaptureEntitlement> CheckAsync(RecordScope scope,CancellationToken ct)
+    {
+        if(!settings.EnforceSimulationCapture)return CaptureEntitlement.Allowed;
+        if(settings.For(scope) is null)return CaptureEntitlement.Denied;
+        var result=await status.ReadAsync(scope,ct);
+        if(result.State is "inactive" or "not-entitled" or "unmapped")return CaptureEntitlement.Denied;
+        if(result.State!="active"||result.FeatureCode!=settings.FeatureCode||
+            result.ExpiresAt is not {} expiry||expiry<=clock.GetUtcNow()||result.VerifiedAt is null)
+            return CaptureEntitlement.Unavailable;
+        return CaptureEntitlement.Allowed;
+    }
 }

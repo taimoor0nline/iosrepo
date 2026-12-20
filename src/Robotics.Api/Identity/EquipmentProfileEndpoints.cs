@@ -32,6 +32,7 @@ public static class EquipmentProfileEndpoints
             var row=await profiles.CreateAsync(VerifiedSession(ctx),r,ct);
             return Results.Created("/api/v1/equipment-profiles/"+row.Id,row);
         });
+        admin.MapPost("/{id:guid}/reuse",async(Guid id,ReuseEquipmentProfile r,HttpContext ctx,IEquipmentProfiles profiles,CancellationToken ct)=>Results.Ok(await profiles.ReuseAsync(VerifiedSession(ctx),id,r,ct)));
         admin.MapPut("/{id:guid}",async(Guid id,EditEquipmentProfile r,HttpContext ctx,IEquipmentProfiles profiles,CancellationToken ct)=>Results.Ok(await profiles.EditAsync(VerifiedSession(ctx),id,r,ct)));
         admin.MapPost("/{id:guid}/approve",async(Guid id,ApproveEquipmentProfile r,HttpContext ctx,IEquipmentProfiles profiles,CancellationToken ct)=>Results.Ok(await profiles.ApproveAsync(VerifiedSession(ctx),id,r,ct)));
         admin.MapPost("/{id:guid}/retire",async(Guid id,ChangeEquipmentProfile r,HttpContext ctx,IEquipmentProfiles profiles,CancellationToken ct)=>Results.Ok(await profiles.RetireAsync(VerifiedSession(ctx),id,r,ct)));

@@ -150,6 +150,8 @@ test("equipment profiles allow only the scoped management workflow", () => {
     permitted("POST", "equipment-profiles/" + id + "/approve"),
     true,
   );
+  assert.equal(permitted("POST", "equipment-profiles/" + id + "/reuse"), true);
+  assert.equal(permitted("GET", "equipment-profiles/" + id + "/reuse"), false);
   assert.equal(permitted("DELETE", "equipment-profiles/" + id), false);
   assert.equal(
     permitted("POST", "equipment-profiles/" + id + "/command"),
@@ -192,6 +194,23 @@ test("stored evidence routes are restricted to firmware and validation", () => {
   );
 });
 
+test("external result import and verified artifact download are narrowly scoped", () => {
+  const id = "12345678-1234-1234-1234-123456789abc";
+  assert.equal(permitted("POST", "engineering/validation/import-result"), true);
+  assert.equal(permitted("POST", "engineering/project/import-result"), false);
+  assert.equal(
+    permitted("GET", "engineering/validation/" + id + "/artifact/download"),
+    true,
+  );
+  assert.equal(
+    permitted("POST", "engineering/validation/" + id + "/artifact/download"),
+    false,
+  );
+  assert.equal(
+    permitted("GET", "engineering/project/" + id + "/artifact/download"),
+    false,
+  );
+});
 test("trend report is read only through the gateway", () => {
   assert.equal(permitted("GET", "observations/trend"), true);
   assert.equal(permitted("POST", "observations/trend"), false);

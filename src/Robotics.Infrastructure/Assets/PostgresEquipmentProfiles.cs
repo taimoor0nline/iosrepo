@@ -19,7 +19,7 @@ public sealed class PostgresEquipmentProfiles(NpgsqlDataSource source,RegistryDb
         SELECT p.id AS "Id",p.asset_id AS "AssetId",a.code AS "AssetCode",p.revision AS "Revision",p.name AS "Name",
           p.manufacturer AS "Manufacturer",p.model AS "Model",p.document_reference AS "DocumentReference",p.lifecycle AS "Lifecycle",
           p.approval_reference AS "ApprovalReference",p.approved_revision AS "ApprovedRevision",p.approved_by AS "ApprovedBy",p.approved_at AS "ApprovedAt",
-          p.created_by AS "CreatedBy",p.created_at AS "CreatedAt",p.updated_by AS "UpdatedBy",p.updated_at AS "UpdatedAt",p.version AS "Version"
+          p.copied_from_id AS "CopiedFromId",p.compatibility_reference AS "CompatibilityReference",p.created_by AS "CreatedBy",p.created_at AS "CreatedAt",p.updated_by AS "UpdatedBy",p.updated_at AS "UpdatedAt",p.version AS "Version"
         FROM equipment_profiles p JOIN assets a ON (p.organization_id,p.workspace_id,p.asset_id)=(a.organization_id,a.workspace_id,a.id)
         WHERE p.organization_id=@org AND p.workspace_id=@work
         """,new NpgsqlParameter("org",scope.OrganizationId),new NpgsqlParameter("work",scope.WorkspaceId));
@@ -57,6 +57,28 @@ public sealed class PostgresEquipmentProfiles(NpgsqlDataSource source,RegistryDb
             cmd.Parameters.AddWithValue("asset",r.AssetId);cmd.Parameters.AddWithValue("revision",r.Revision);
             if(await cmd.ExecuteNonQueryAsync(ct)!=1)throw new KeyNotFoundException();
             return "equipment-profile.created";
+        },ct);
+    }
+    public Task<SavedIdentity> ReuseAsync(SessionPrincipal actor,Guid sourceId,ReuseEquipmentProfile r,CancellationToken ct)
+    {
+        if(sourceId==Guid.Empty||r.Version==Guid.Empty||r.AssetId==Guid.Empty||r.Revision<1)throw new ArgumentException("Source version, target asset and positive revision required.");
+        var reference=IdentityRules.Name(r.CompatibilityReference,120);
+        var id=Guid.NewGuid();
+        return writes.ExecuteAsync(actor,id,async(c,tx,now,next)=>{
+            await using var cmd=new NpgsqlCommand("""
+              INSERT INTO equipment_profiles(id,organization_id,workspace_id,asset_id,revision,name,manufacturer,model,document_reference,
+                lifecycle,copied_from_id,compatibility_reference,created_by,created_at,updated_by,updated_at,version)
+              SELECT @id,@org,@work,a.id,@revision,p.name,p.manufacturer,p.model,p.document_reference,
+                'draft',p.id,@reference,@actor,@now,@actor,@now,@next
+              FROM equipment_profiles p JOIN assets a ON (a.organization_id,a.workspace_id)=(p.organization_id,p.workspace_id)
+              WHERE p.organization_id=@org AND p.workspace_id=@work AND p.id=@source AND p.version=@expected
+                AND p.lifecycle='approved' AND a.id=@asset AND a.status<>2
+              """,c,tx);
+            IdentityWrite.Bind(cmd,actor,id,now,next);
+            cmd.Parameters.AddWithValue("source",sourceId);cmd.Parameters.AddWithValue("expected",r.Version);
+            cmd.Parameters.AddWithValue("asset",r.AssetId);cmd.Parameters.AddWithValue("revision",r.Revision);cmd.Parameters.AddWithValue("reference",reference);
+            if(await cmd.ExecuteNonQueryAsync(ct)!=1)throw new RecordVersionConflictException();
+            return "equipment-profile.reused-as-draft";
         },ct);
     }
     public Task<SavedIdentity> EditAsync(SessionPrincipal actor,Guid id,EditEquipmentProfile r,CancellationToken ct)=>

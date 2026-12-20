@@ -27,12 +27,28 @@ public sealed class PostgresStoredEvidence(NpgsqlDataSource source,TimeProvider 
         return new(id,actual==declared&&actual==row.GetString(2)?"verified":"mismatch",row.GetString(1),bytes.Length,declared,actual,row.GetGuid(4),row.GetFieldValue<DateTimeOffset>(5));
     }
 
+    public async Task<EvidenceDownload> DownloadAsync(RecordScope scope,string kind,Guid id,CancellationToken ct)
+    {
+        StoredEvidenceRules.Kind(kind);
+        await using var cmd=source.CreateCommand("""
+          SELECT e.digest,a.filename,a.digest,a.payload FROM engineering_records e
+          JOIN stored_evidence_artifacts a ON (e.organization_id,e.workspace_id,e.id)=(a.organization_id,a.workspace_id,a.record_id)
+          WHERE e.organization_id=@org AND e.workspace_id=@work AND e.id=@id AND e.kind=@kind
+          """);
+        Scope(cmd,scope);cmd.Parameters.AddWithValue("id",id);cmd.Parameters.AddWithValue("kind",kind);
+        await using var row=await cmd.ExecuteReaderAsync(ct);
+        if(!await row.ReadAsync(ct))throw new KeyNotFoundException();
+        var bytes=row.GetFieldValue<byte[]>(3);var digest=StoredEvidenceRules.Digest(bytes);
+        if(digest!=row.GetString(0)||digest!=row.GetString(2))throw new RecordVersionConflictException();
+        return new(row.GetString(1),digest,Convert.ToBase64String(bytes));
+    }
     public Task<SavedIdentity> AttachAsync(SessionPrincipal actor,string kind,Guid id,AttachEvidence request,CancellationToken ct)
     {
         StoredEvidenceRules.Kind(kind);
         if(request.Version==Guid.Empty)throw new ArgumentException("Version required.");
         var bytes=StoredEvidenceRules.Decode(request.Base64);var digest=StoredEvidenceRules.Digest(bytes);
         var filename=StoredEvidenceRules.FileName(request.FileName);
+        if(filename is "simulation-result.json" or "inspection-result.json")throw new ArgumentException("Reserved result manifest filename; use the result import operation.");
         return writes.ExecuteAsync(actor,id,async(c,tx,now,next)=>{
             await using var guard=new NpgsqlCommand("""
               SELECT 1 FROM engineering_records e

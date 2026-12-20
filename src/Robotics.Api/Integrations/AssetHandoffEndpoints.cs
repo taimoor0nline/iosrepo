@@ -20,11 +20,14 @@ public static class AssetHandoffEndpoints
         group.MapGet("/handoff/assets/{id:guid}",async(Guid id,HttpContext ctx,IAssetHandoff handoff,CancellationToken ct)=>{
             var row=await handoff.ExportAsync(VerifiedSession(ctx).Scope,id,ct);return row is null?Results.NotFound():Results.Ok(row);
         });
-        group.MapGet("/handoff/assets/{id:guid}/capture",async(Guid id,HttpContext ctx,IAssetHandoff handoff,IObservationStore observations,CancellationToken ct)=>{
+        group.MapGet("/handoff/assets/{id:guid}/capture",async(Guid id,HttpContext ctx,IAssetHandoff handoff,IObservationStore observations,CommercialCapturePolicy policy,CancellationToken ct)=>{
             var actor=VerifiedSession(ctx);var q=ctx.Request.Query;
             if(q.Count!=3||q.Any(k=>k.Value.Count!=1||k.Key is not ("channelId" or "observedFrom" or "observedToExclusive"))||
                 !Guid.TryParse(q["channelId"],out var channelId)||channelId==Guid.Empty)
                 throw new ArgumentException("Specify one approved asset channel and both explicit UTC capture bounds.");
+            var entitlement=await policy.CheckAsync(actor.Scope,ct);
+            if(entitlement==CaptureEntitlement.Denied)return Results.Problem(statusCode:403,title:"Simulation capture is not entitled for this workspace.");
+            if(entitlement==CaptureEntitlement.Unavailable)return Results.Problem(statusCode:503,title:"Simulation capture entitlement cannot currently be verified.");
             var metadata=await handoff.ExportAsync(actor.Scope,id,ct);
             if(metadata is null)return Results.NotFound();
             var channel=metadata.Channels.SingleOrDefault(x=>x.Id==channelId);

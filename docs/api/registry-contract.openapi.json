@@ -264,7 +264,7 @@
     "/api/v1/integrations/handoff/assets/{id}/capture": {
       "get": {
         "summary": "Export approved offline simulation capture",
-        "description": "Internal human registry.read. Exact approved asset/channel revision, unit, provenance and nonempty bounded recorded observations.",
+        "description": "Internal human registry.read. Exact approved asset/channel revision, unit, provenance and nonempty bounded recorded observations. Optional deployment policy enforces the configured CorePlatform entitlement before capture. Standalone remains unchanged.",
         "security": [
           {
             "localSession": []
@@ -326,13 +326,16 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden"
+            "description": "Forbidden or workspace not entitled"
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "503": {
+            "description": "Enabled entitlement verification unavailable"
           }
         }
       }
@@ -4035,6 +4038,174 @@
           }
         }
       }
+    },
+    "/api/v1/equipment-profiles/{id}/reuse": {
+      "post": {
+        "summary": "Reuse approved OEM profile as draft",
+        "description": "Internal administrator; source must be approved/current, target asset scoped and not archived. Compatibility reference required. Never copies approval.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReuseEquipmentProfile"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedEdge"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Record not found"
+          },
+          "409": {
+            "description": "Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/engineering/validation/import-result": {
+      "post": {
+        "summary": "Import external result manifest",
+        "description": "Internal administrator. Decode exact 1–16 KiB version 1 ExternalResultManifest bytes, verify current approved project profile revision, store draft validation record and artifact atomically. Reported external result is not measured hardware evidence. Duplicate code is a conflict.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportResultManifest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Authorized response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedEdge"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Record not found"
+          },
+          "409": {
+            "description": "Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/engineering/{kind}/{id}/artifact/download": {
+      "get": {
+        "summary": "Download verified small evidence artifact",
+        "description": "Internal human registry reader; exactly the original bytes encoded in base64 after recomputing and checking SHA-256.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "validation",
+                "firmware"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceDownload"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Record not found"
+          },
+          "409": {
+            "description": "Conflict"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6794,6 +6965,134 @@
             }
           }
         }
+      },
+      "ReuseEquipmentProfile": {
+        "type": "object",
+        "required": [
+          "version",
+          "assetId",
+          "revision",
+          "compatibilityReference"
+        ],
+        "properties": {
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "compatibilityReference": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        }
+      },
+      "ImportResultManifest": {
+        "type": "object",
+        "required": [
+          "base64"
+        ],
+        "properties": {
+          "base64": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "maxLength": 21848
+          }
+        }
+      },
+      "EvidenceDownload": {
+        "type": "object",
+        "required": [
+          "fileName",
+          "digest",
+          "base64"
+        ],
+        "properties": {
+          "fileName": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "base64": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "maxLength": 21848
+          }
+        }
+      },
+      "ExternalResultManifest": {
+        "type": "object",
+        "required": [
+          "schemaVersion",
+          "resultKind",
+          "projectId",
+          "profileRevision",
+          "code",
+          "name",
+          "externalResultId",
+          "summary",
+          "outcome",
+          "occurredAt"
+        ],
+        "properties": {
+          "schemaVersion": {
+            "const": 1
+          },
+          "resultKind": {
+            "enum": [
+              "simulation",
+              "inspection"
+            ]
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "profileRevision": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "externalResultId": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "outcome": {
+            "enum": [
+              "pass",
+              "fail",
+              "blocked"
+            ]
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Explicit UTC timestamp ending in Z or +00:00"
+          }
+        },
+        "additionalProperties": false
       }
     },
     "securitySchemes": {
