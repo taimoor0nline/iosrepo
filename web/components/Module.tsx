@@ -13,6 +13,7 @@ import Channels from "./Channels";
 import Observations from "./Observations";
 import Simvora from "./Simvora";
 import ControllerTraining from "./ControllerTraining";
+import Retention from "./Retention";
 import Advisories from "./Advisories";
 import Engineering, { engineeringModules } from "./Engineering";
 import EquipmentProfiles from "./EquipmentProfiles";
@@ -85,6 +86,12 @@ export default function Module({
   if (me.permissions.includes("identity.manage")) {
     if (module === "users" || module === "roles" || module === "services")
       return <Directory key={module} module={module} />;
+    if (
+      module === "telemetry-retention" &&
+      !me.isPartner &&
+      me.permissions.includes("registry.read")
+    )
+      return <Retention />;
     if (module === "email") return <Email />;
     if (module === "gateways") return <Gateways />;
     if (module === "channels" && !me.isPartner) return <Channels />;

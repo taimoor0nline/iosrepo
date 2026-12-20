@@ -56,7 +56,18 @@ export default function Shell({
           { href: "/email", text: "Email", icon: Mail },
           { href: "/gateways", text: "Gateways", icon: Router },
           ...(!me.isPartner
-            ? [{ href: "/channels", text: "Observation channels", icon: Radio }]
+            ? [
+                {
+                  href: "/channels",
+                  text: "Observation channels",
+                  icon: Radio,
+                },
+                {
+                  href: "/telemetry-retention",
+                  text: "Telemetry retention",
+                  icon: Activity,
+                },
+              ]
             : []),
           { href: "/workspace", text: "Workspace", icon: Building2 },
           { href: "/teams", text: "Teams", icon: UsersRound },

@@ -80,6 +80,7 @@ public static class RoboticsWebApp
             builder.Services.AddScoped<IEdgeRegistry, PostgresEdgeRegistry>();
             builder.Services.AddScoped<IChannelRegistry, PostgresChannelRegistry>();
             builder.Services.AddScoped<IObservationStore, PostgresObservationStore>();
+            builder.Services.AddScoped<ITelemetryRetention,PostgresTelemetryRetention>();
             builder.Services.AddScoped<IAdvisoryMonitoring,PostgresAdvisoryMonitoring>();
             var smtp = builder.Configuration.GetSection("Email").Get<SmtpSettings>() ?? new SmtpSettings();
             smtp.Validate();
@@ -151,6 +152,7 @@ public static class RoboticsWebApp
             app.MapEdge();
             app.MapChannels();
             app.MapObservationHistory();
+            app.MapRetention();
             app.MapAdvisoryMonitoring();
             app.MapSimvora();
         }
