@@ -13,6 +13,7 @@ import Channels from "./Channels";
 import Observations from "./Observations";
 import Simvora from "./Simvora";
 import ControllerTraining from "./ControllerTraining";
+import Fleet from "./Fleet";
 import Retention from "./Retention";
 import Advisories from "./Advisories";
 import Engineering, { engineeringModules } from "./Engineering";
@@ -81,6 +82,12 @@ export default function Module({
     !me.isPartner
   )
     return <Advisories key={module} events={module === "advisory-events"} />;
+  if (
+    module === "fleet" &&
+    me.permissions.includes("registry.read") &&
+    !me.isPartner
+  )
+    return <Fleet />;
   if (module === "assets" && me.permissions.includes("registry.read"))
     return <Assets />;
   if (me.permissions.includes("identity.manage")) {

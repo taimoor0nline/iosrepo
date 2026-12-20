@@ -6,6 +6,7 @@ const namedCatalog = "(teams|customers|sites|locations|partners)";
 const engineering =
   "(project|component|bom|checklist|robot-model|firmware|validation|handover)";
 const routes: [string, RegExp][] = [
+  ["GET", /^fleet$/],
   ["GET", new RegExp("^telemetry-retention(/" + id + "/preview)?$")],
   ["POST", new RegExp("^telemetry-retention(/" + id + "/purge)?$")],
   ["PUT", new RegExp("^telemetry-retention/" + id + "$")],

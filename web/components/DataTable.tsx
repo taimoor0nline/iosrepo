@@ -14,6 +14,7 @@ import {
 import { api, type Page, type Actor, type Audited } from "../lib/api";
 import { defaults, queryString, type Query } from "../lib/query";
 import { ErrorState, Field } from "./Ui";
+import { useTableStateCache } from "./TableState";
 export type Column<T> = {
   key: string;
   label: string;
@@ -138,17 +139,7 @@ function ActorFilter({
     </div>
   );
 }
-export function DataTable<T extends { id: string }>({
-  endpoint,
-  columns,
-  sort,
-  actions,
-  statuses,
-  revision = 0,
-  mode = "audit",
-  extra = "",
-  actorNames = true,
-}: {
+type DataTableProps<T extends { id: string }> = {
   endpoint: string;
   columns: Column<T>[];
   sort: string;
@@ -158,19 +149,61 @@ export function DataTable<T extends { id: string }>({
   mode?: "audit" | "sessions" | "observations" | "external";
   extra?: string;
   actorNames?: boolean;
-}) {
-  const [q, setQ] = useState(() => ({
-      ...defaults(sort),
-      ...(mode === "observations" ? { sortDirection: "desc" as const } : {}),
-    })),
-    [draft, setDraft] = useState(() => defaults(sort)),
-    [advanced, setAdvanced] = useState(false),
-    [hidden, setHidden] = useState<string[]>([]),
+};
+export function DataTable<T extends { id: string }>(props: DataTableProps<T>) {
+  return (
+    <DataTableContent
+      key={[props.endpoint, props.extra ?? "", props.mode ?? "audit"].join("|")}
+      {...props}
+    />
+  );
+}
+function DataTableContent<T extends { id: string }>({
+  endpoint,
+  columns,
+  sort,
+  actions,
+  statuses,
+  revision = 0,
+  mode = "audit",
+  extra = "",
+  actorNames = true,
+}: DataTableProps<T>) {
+  const cache = useTableStateCache();
+  const key = [endpoint, extra, mode].join("|");
+  const [q, setQ] = useState(
+      () =>
+        cache?.get(key)?.query ?? {
+          ...defaults(sort),
+          ...(mode === "observations"
+            ? { sortDirection: "desc" as const }
+            : {}),
+        },
+    ),
+    [draft, setDraft] = useState(
+      () => cache?.get(key)?.draft ?? defaults(sort),
+    ),
+    [advanced, setAdvanced] = useState(
+      () => cache?.get(key)?.advanced ?? false,
+    ),
+    [hidden, setHidden] = useState<string[]>(
+      () => cache?.get(key)?.hidden ?? [],
+    ),
     [data, setData] = useState<Page<T> | null>(null),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true),
     [refresh, setRefresh] = useState(0),
     [names, setNames] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (cache) {
+      cache.set(key, { query: q, draft, advanced, hidden });
+      // Bound the cache for dynamic scoped list routes.
+      if (cache.size > 64) {
+        const oldest = cache.keys().next().value;
+        if (oldest !== undefined) cache.delete(oldest);
+      }
+    }
+  }, [cache, key, q, draft, advanced, hidden]);
   const query = useMemo(() => queryString(q, mode), [q, mode]);
   useEffect(() => {
     const controller = new AbortController();
