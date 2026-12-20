@@ -42,7 +42,7 @@ test("pagination and sort use server parameters", () => {
 });
 test("BFF allowlist and CSRF reject untrusted paths and origins", () => {
   assert.equal(permitted("POST", "identity/login"), true);
-  assert.equal(permitted("POST", "assets"), false);
+  assert.equal(permitted("DELETE", "assets"), false);
   assert.equal(permitted("GET", "../../openapi"), false);
   assert.equal(permitted("GET", "email/deliveries"), true);
   assert.equal(
@@ -51,4 +51,61 @@ test("BFF allowlist and CSRF reject untrusted paths and origins", () => {
   );
   assert.equal(safeOrigin("DELETE", null, "https://app.test"), false);
   assert.equal(safeOrigin("PUT", "https://app.test", "https://app.test"), true);
+});
+test("gateway BFF allows administrators but never proxies device credentials", () => {
+  assert.equal(permitted("GET", "edge-management"), true);
+  assert.equal(permitted("GET", "edge-management/settings"), true);
+  assert.equal(
+    permitted(
+      "POST",
+      "edge-management/11111111-1111-4111-8111-111111111111/enrollment",
+    ),
+    true,
+  );
+  assert.equal(permitted("POST", "edge/enroll"), false);
+  assert.equal(permitted("GET", "edge/configuration"), false);
+  assert.equal(permitted("POST", "edge/heartbeat"), false);
+});
+test("channel approvals are proxied but the device observation surface is not", () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  assert.equal(permitted("GET", "channels"), true);
+  assert.equal(permitted("POST", "channels"), true);
+  assert.equal(permitted("POST", "channels/" + id + "/approve"), true);
+  assert.equal(permitted("POST", "channels/" + id + "/retire"), true);
+  assert.equal(permitted("PUT", "channels/" + id), false);
+  assert.equal(permitted("GET", "edge/channels"), false);
+  assert.equal(permitted("POST", "edge/observations"), false);
+});
+test("observation history queries use observed UTC ranges and never actor edits", () => {
+  const p = new URLSearchParams(
+    queryString(
+      {
+        ...defaults("observedAt"),
+        createdFrom: "2026-03-07",
+        createdTo: "2026-03-08",
+        updatedFrom: "2026-01-01",
+        createdBy: "actor",
+        status: "uncertain",
+        search: "TEMP",
+      },
+      "observations",
+    ),
+  );
+  assert.equal(p.get("observedFrom"), dayBoundary("2026-03-07"));
+  assert.equal(p.get("observedToExclusive"), dayBoundary("2026-03-08", true));
+  assert.equal(p.has("createdFrom"), false);
+  assert.equal(p.has("updatedFrom"), false);
+  assert.equal(p.has("createdBy"), false);
+  assert.equal(p.get("status"), "uncertain");
+  assert.equal(permitted("GET", "observations"), true);
+  assert.equal(permitted("POST", "observations"), false);
+});
+
+test("asset management permits only reviewed registry mutation paths", () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  assert.equal(permitted("POST", "assets"), true);
+  assert.equal(permitted("PUT", "assets/" + id), true);
+  assert.equal(permitted("POST", "assets/" + id + "/archive"), true);
+  assert.equal(permitted("DELETE", "assets/" + id), false);
+  assert.equal(permitted("POST", "assets/" + id + "/command"), false);
 });

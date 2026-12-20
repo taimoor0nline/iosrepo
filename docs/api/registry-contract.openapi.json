@@ -2,19 +2,32 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AxonForge registry and identity API",
-    "version": "0.5.0",
-    "description": "R03-R05 standalone identity, workspace administration, email, and scoped asset reads. The verified identity determines organization and workspace."
+    "version": "0.9.0",
+    "description": "Scoped identity, workspace administration, email, gateway management, observation channel approvals and durable read-only telemetry. Verified credentials determine scope."
   },
   "paths": {
     "/api/v1/assets/": {
       "get": {
-        "security": [{"localSession":[]},{"corePlatformIdentity":[]}],
+        "security": [
+          {
+            "localSession": []
+          },
+          {
+            "corePlatformIdentity": []
+          }
+        ],
         "summary": "List assets within the verified workspace",
         "description": "Requires registry.read. Scope is derived from the session.",
         "parameters": [
-          {"$ref": "#/components/parameters/Page"},
-          {"$ref": "#/components/parameters/PageSize"},
-          {"$ref": "#/components/parameters/Search"},
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/Search"
+          },
           {
             "name": "sortBy",
             "in": "query",
@@ -33,7 +46,9 @@
               "default": "code"
             }
           },
-          {"$ref": "#/components/parameters/SortDirection"},
+          {
+            "$ref": "#/components/parameters/SortDirection"
+          },
           {
             "name": "status",
             "in": "query",
@@ -47,23 +62,39 @@
               ]
             }
           },
-          {"$ref": "#/components/parameters/CreatedBy"},
-          {"$ref": "#/components/parameters/UpdatedBy"},
-          {"$ref": "#/components/parameters/CreatedFrom"},
-          {"$ref": "#/components/parameters/CreatedToExclusive"},
-          {"$ref": "#/components/parameters/UpdatedFrom"},
-          {"$ref": "#/components/parameters/UpdatedToExclusive"}
+          {
+            "$ref": "#/components/parameters/CreatedBy"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedBy"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedFrom"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedToExclusive"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedFrom"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedToExclusive"
+          }
         ],
         "responses": {
           "200": {
             "description": "Authorized page",
             "content": {
               "application/json": {
-                "schema": {"$ref": "#/components/schemas/AssetListResponse"}
+                "schema": {
+                  "$ref": "#/components/schemas/AssetListResponse"
+                }
               }
             }
           },
-          "400": {"$ref": "#/components/responses/InvalidRequest"},
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
           "401": {
             "description": "Authentication required"
           },
@@ -71,22 +102,79 @@
             "description": "Permission denied"
           }
         }
+      },
+      "post": {
+        "summary": "Register a scoped asset",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Saved asset identifier and version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedEdge"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "description": "Internal human session with registry.read and identity.manage. Organization, workspace and audit actor come from the verified identity. Asset status is metadata, not permission to operate equipment.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAsset"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/assets/{id}": {
       "get": {
-        "security": [{"localSession":[]},{"corePlatformIdentity":[]}],
+        "security": [
+          {
+            "localSession": []
+          },
+          {
+            "corePlatformIdentity": []
+          }
+        ],
         "summary": "View an asset in the verified workspace",
         "description": "Requires registry.read.",
         "parameters": [
-          {"$ref": "#/components/parameters/RecordId"}
+          {
+            "$ref": "#/components/parameters/RecordId"
+          }
         ],
         "responses": {
           "200": {
             "description": "Authorized asset",
             "content": {
               "application/json": {
-                "schema": {"$ref": "#/components/schemas/AssetListItem"}
+                "schema": {
+                  "$ref": "#/components/schemas/AssetListItem"
+                }
               }
             }
           },
@@ -100,6 +188,52 @@
             "description": "Permission denied"
           }
         }
+      },
+      "put": {
+        "summary": "Edit asset name and registration status",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Saved asset identifier and version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedEdge"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "description": "Internal human session with registry.read and identity.manage. Organization, workspace and audit actor come from the verified identity. Asset status is metadata, not permission to operate equipment.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditAsset"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/identity/login": {
@@ -110,7 +244,9 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": {"$ref": "#/components/schemas/LoginRequest"}
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
             }
           }
         },
@@ -119,7 +255,9 @@
             "description": "Opaque bearer session",
             "content": {
               "application/json": {
-                "schema": {"$ref": "#/components/schemas/IssuedSession"}
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedSession"
+                }
               }
             }
           },
@@ -129,7 +267,9 @@
           "429": {
             "description": "Login rate limit exceeded"
           },
-          "400": {"$ref": "#/components/responses/InvalidRequest"}
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          }
         },
         "description": "Only human accounts can sign in with a password."
       }
@@ -142,7 +282,9 @@
             "description": "Verified identity",
             "content": {
               "application/json": {
-                "schema": {"$ref": "#/components/schemas/SessionIdentity"}
+                "schema": {
+                  "$ref": "#/components/schemas/SessionIdentity"
+                }
               }
             }
           },
@@ -158,7 +300,9 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": {"$ref": "#/components/schemas/ProfileUpdate"}
+              "schema": {
+                "$ref": "#/components/schemas/ProfileUpdate"
+              }
             }
           }
         },
@@ -167,15 +311,27 @@
             "description": "Updated profile identifier and version",
             "content": {
               "application/json": {
-                "schema": {"$ref": "#/components/schemas/VersionedRecord"}
+                "schema": {
+                  "$ref": "#/components/schemas/VersionedRecord"
+                }
               }
             }
           },
-          "400": {"$ref": "#/components/responses/InvalidRequest"},
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "404": {"$ref": "#/components/responses/NotFound"},
-          "409": {"$ref": "#/components/responses/Conflict"}
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
         }
       }
     },
@@ -201,13 +357,21 @@
             "description": "Current profile and edit version",
             "content": {
               "application/json": {
-                "schema": {"$ref": "#/components/schemas/Profile"}
+                "schema": {
+                  "$ref": "#/components/schemas/Profile"
+                }
               }
             }
           },
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "404": {"$ref": "#/components/responses/EmptyNotFound"}
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/EmptyNotFound"
+          }
         }
       }
     },
@@ -220,12 +384,18 @@
             "description": "Assignable permissions",
             "content": {
               "application/json": {
-                "schema": {"$ref": "#/components/schemas/Permissions"}
+                "schema": {
+                  "$ref": "#/components/schemas/Permissions"
+                }
               }
             }
           },
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Forbidden"}
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
         }
       }
     },
@@ -240,13 +410,19 @@
               "application/json": {
                 "schema": {
                   "type": "array",
-                  "items": {"$ref": "#/components/schemas/RoleDefinition"}
+                  "items": {
+                    "$ref": "#/components/schemas/RoleDefinition"
+                  }
                 }
               }
             }
           },
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Forbidden"}
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
         }
       }
     },
@@ -255,31 +431,63 @@
         "summary": "List users",
         "description": "Requires identity.manage. Search matches username, display name or role name in the current workspace.",
         "parameters": [
-          {"$ref": "#/components/parameters/Page"},
-          {"$ref": "#/components/parameters/PageSize"},
-          {"$ref": "#/components/parameters/Search"},
-          {"$ref": "#/components/parameters/SortDirection"},
-          {"$ref": "#/components/parameters/CreatedBy"},
-          {"$ref": "#/components/parameters/UpdatedBy"},
-          {"$ref": "#/components/parameters/CreatedFrom"},
-          {"$ref": "#/components/parameters/CreatedToExclusive"},
-          {"$ref": "#/components/parameters/UpdatedFrom"},
-          {"$ref": "#/components/parameters/UpdatedToExclusive"},
-          {"$ref": "#/components/parameters/AccountSort"},
-          {"$ref": "#/components/parameters/AccountStatus"}
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/Search"
+          },
+          {
+            "$ref": "#/components/parameters/SortDirection"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedBy"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedBy"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedFrom"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedToExclusive"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedFrom"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedToExclusive"
+          },
+          {
+            "$ref": "#/components/parameters/AccountSort"
+          },
+          {
+            "$ref": "#/components/parameters/AccountStatus"
+          }
         ],
         "responses": {
           "200": {
             "description": "Workspace page and counts",
             "content": {
               "application/json": {
-                "schema": {"$ref": "#/components/schemas/AccountPage"}
+                "schema": {
+                  "$ref": "#/components/schemas/AccountPage"
+                }
               }
             }
           },
-          "400": {"$ref": "#/components/responses/InvalidRequest"},
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Forbidden"}
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
         }
       },
       "post": {
@@ -289,7 +497,9 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": {"$ref": "#/components/schemas/UserCreate"}
+              "schema": {
+                "$ref": "#/components/schemas/UserCreate"
+              }
             }
           }
         },
@@ -298,7 +508,9 @@
             "description": "New record identifier and version",
             "content": {
               "application/json": {
-                "schema": {"$ref": "#/components/schemas/VersionedRecord"}
+                "schema": {
+                  "$ref": "#/components/schemas/VersionedRecord"
+                }
               }
             },
             "headers": {
@@ -311,11 +523,21 @@
               }
             }
           },
-          "400": {"$ref": "#/components/responses/InvalidRequest"},
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "404": {"$ref": "#/components/responses/NotFound"},
-          "409": {"$ref": "#/components/responses/Conflict"}
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
         }
       }
     },
@@ -324,33 +546,47 @@
         "summary": "Read a user",
         "description": "Requires identity.manage in the current workspace.",
         "parameters": [
-          {"$ref": "#/components/parameters/RecordId"}
+          {
+            "$ref": "#/components/parameters/RecordId"
+          }
         ],
         "responses": {
           "200": {
             "description": "Scoped record with audit fields",
             "content": {
               "application/json": {
-                "schema": {"$ref": "#/components/schemas/AccountDetails"}
+                "schema": {
+                  "$ref": "#/components/schemas/AccountDetails"
+                }
               }
             }
           },
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "404": {"$ref": "#/components/responses/EmptyNotFound"}
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/EmptyNotFound"
+          }
         }
       },
       "put": {
         "summary": "Update a user",
         "description": "Requires identity.manage in the current workspace. Change the display name, role or activation state. At least one enabled administrator must remain.",
         "parameters": [
-          {"$ref": "#/components/parameters/RecordId"}
+          {
+            "$ref": "#/components/parameters/RecordId"
+          }
         ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": {"$ref": "#/components/schemas/UserUpdate"}
+              "schema": {
+                "$ref": "#/components/schemas/UserUpdate"
+              }
             }
           }
         },
@@ -359,33 +595,59 @@
             "description": "Updated record identifier and version",
             "content": {
               "application/json": {
-                "schema": {"$ref": "#/components/schemas/VersionedRecord"}
+                "schema": {
+                  "$ref": "#/components/schemas/VersionedRecord"
+                }
               }
             }
           },
-          "400": {"$ref": "#/components/responses/InvalidRequest"},
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "404": {"$ref": "#/components/responses/NotFound"},
-          "409": {"$ref": "#/components/responses/Conflict"}
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
         }
       },
       "delete": {
         "summary": "Delete a user",
         "description": "Requires identity.manage in the current workspace. Soft deletion retains the historical actor and revokes active sessions.",
         "parameters": [
-          {"$ref": "#/components/parameters/RecordId"},
-          {"$ref": "#/components/parameters/Version"}
+          {
+            "$ref": "#/components/parameters/RecordId"
+          },
+          {
+            "$ref": "#/components/parameters/Version"
+          }
         ],
         "responses": {
           "204": {
             "description": "User deleted"
           },
-          "400": {"$ref": "#/components/responses/InvalidRequest"},
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "404": {"$ref": "#/components/responses/NotFound"},
-          "409": {"$ref": "#/components/responses/Conflict"}
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
         }
       }
     },
@@ -394,30 +656,60 @@
         "summary": "List roles",
         "description": "Requires identity.manage. Search matches role names in the current workspace.",
         "parameters": [
-          {"$ref": "#/components/parameters/Page"},
-          {"$ref": "#/components/parameters/PageSize"},
-          {"$ref": "#/components/parameters/Search"},
-          {"$ref": "#/components/parameters/SortDirection"},
-          {"$ref": "#/components/parameters/CreatedBy"},
-          {"$ref": "#/components/parameters/UpdatedBy"},
-          {"$ref": "#/components/parameters/CreatedFrom"},
-          {"$ref": "#/components/parameters/CreatedToExclusive"},
-          {"$ref": "#/components/parameters/UpdatedFrom"},
-          {"$ref": "#/components/parameters/UpdatedToExclusive"},
-          {"$ref": "#/components/parameters/RoleSort"}
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/Search"
+          },
+          {
+            "$ref": "#/components/parameters/SortDirection"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedBy"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedBy"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedFrom"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedToExclusive"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedFrom"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedToExclusive"
+          },
+          {
+            "$ref": "#/components/parameters/RoleSort"
+          }
         ],
         "responses": {
           "200": {
             "description": "Workspace page and counts",
             "content": {
               "application/json": {
-                "schema": {"$ref": "#/components/schemas/RolePage"}
+                "schema": {
+                  "$ref": "#/components/schemas/RolePage"
+                }
               }
             }
           },
-          "400": {"$ref": "#/components/responses/InvalidRequest"},
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Forbidden"}
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
         }
       },
       "post": {
@@ -427,7 +719,9 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": {"$ref": "#/components/schemas/RoleDefinition"}
+              "schema": {
+                "$ref": "#/components/schemas/RoleDefinition"
+              }
             }
           }
         },
@@ -436,7 +730,9 @@
             "description": "New record identifier and version",
             "content": {
               "application/json": {
-                "schema": {"$ref": "#/components/schemas/VersionedRecord"}
+                "schema": {
+                  "$ref": "#/components/schemas/VersionedRecord"
+                }
               }
             },
             "headers": {
@@ -449,10 +745,18 @@
               }
             }
           },
-          "400": {"$ref": "#/components/responses/InvalidRequest"},
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "409": {"$ref": "#/components/responses/Conflict"}
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
         }
       }
     },
@@ -461,33 +765,47 @@
         "summary": "Read a role",
         "description": "Requires identity.manage in the current workspace.",
         "parameters": [
-          {"$ref": "#/components/parameters/RecordId"}
+          {
+            "$ref": "#/components/parameters/RecordId"
+          }
         ],
         "responses": {
           "200": {
             "description": "Scoped record with audit fields",
             "content": {
               "application/json": {
-                "schema": {"$ref": "#/components/schemas/RoleDetails"}
+                "schema": {
+                  "$ref": "#/components/schemas/RoleDetails"
+                }
               }
             }
           },
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "404": {"$ref": "#/components/responses/EmptyNotFound"}
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/EmptyNotFound"
+          }
         }
       },
       "put": {
         "summary": "Update a role",
         "description": "Requires identity.manage in the current workspace. The last enabled administrator must retain identity.manage. Roles assigned to service accounts cannot acquire identity.manage.",
         "parameters": [
-          {"$ref": "#/components/parameters/RecordId"}
+          {
+            "$ref": "#/components/parameters/RecordId"
+          }
         ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": {"$ref": "#/components/schemas/RoleUpdate"}
+              "schema": {
+                "$ref": "#/components/schemas/RoleUpdate"
+              }
             }
           }
         },
@@ -496,33 +814,59 @@
             "description": "Updated record identifier and version",
             "content": {
               "application/json": {
-                "schema": {"$ref": "#/components/schemas/VersionedRecord"}
+                "schema": {
+                  "$ref": "#/components/schemas/VersionedRecord"
+                }
               }
             }
           },
-          "400": {"$ref": "#/components/responses/InvalidRequest"},
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "404": {"$ref": "#/components/responses/NotFound"},
-          "409": {"$ref": "#/components/responses/Conflict"}
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
         }
       },
       "delete": {
         "summary": "Delete an unused role",
         "description": "Requires identity.manage in the current workspace. A role that remains assigned cannot be deleted.",
         "parameters": [
-          {"$ref": "#/components/parameters/RecordId"},
-          {"$ref": "#/components/parameters/Version"}
+          {
+            "$ref": "#/components/parameters/RecordId"
+          },
+          {
+            "$ref": "#/components/parameters/Version"
+          }
         ],
         "responses": {
           "204": {
             "description": "Role deleted"
           },
-          "400": {"$ref": "#/components/responses/InvalidRequest"},
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "404": {"$ref": "#/components/responses/NotFound"},
-          "409": {"$ref": "#/components/responses/Conflict"}
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
         }
       }
     },
@@ -531,31 +875,63 @@
         "summary": "List service accounts",
         "description": "Requires identity.manage. Search matches username, display name or role name in the current workspace.",
         "parameters": [
-          {"$ref": "#/components/parameters/Page"},
-          {"$ref": "#/components/parameters/PageSize"},
-          {"$ref": "#/components/parameters/Search"},
-          {"$ref": "#/components/parameters/SortDirection"},
-          {"$ref": "#/components/parameters/CreatedBy"},
-          {"$ref": "#/components/parameters/UpdatedBy"},
-          {"$ref": "#/components/parameters/CreatedFrom"},
-          {"$ref": "#/components/parameters/CreatedToExclusive"},
-          {"$ref": "#/components/parameters/UpdatedFrom"},
-          {"$ref": "#/components/parameters/UpdatedToExclusive"},
-          {"$ref": "#/components/parameters/AccountSort"},
-          {"$ref": "#/components/parameters/AccountStatus"}
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/Search"
+          },
+          {
+            "$ref": "#/components/parameters/SortDirection"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedBy"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedBy"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedFrom"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedToExclusive"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedFrom"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedToExclusive"
+          },
+          {
+            "$ref": "#/components/parameters/AccountSort"
+          },
+          {
+            "$ref": "#/components/parameters/AccountStatus"
+          }
         ],
         "responses": {
           "200": {
             "description": "Workspace page and counts",
             "content": {
               "application/json": {
-                "schema": {"$ref": "#/components/schemas/AccountPage"}
+                "schema": {
+                  "$ref": "#/components/schemas/AccountPage"
+                }
               }
             }
           },
-          "400": {"$ref": "#/components/responses/InvalidRequest"},
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Forbidden"}
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
         }
       },
       "post": {
@@ -565,7 +941,9 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": {"$ref": "#/components/schemas/AccountCreate"}
+              "schema": {
+                "$ref": "#/components/schemas/AccountCreate"
+              }
             }
           }
         },
@@ -574,7 +952,9 @@
             "description": "Service credential and record version",
             "content": {
               "application/json": {
-                "schema": {"$ref": "#/components/schemas/ServiceGrant"}
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceGrant"
+                }
               }
             },
             "headers": {
@@ -587,11 +967,21 @@
               }
             }
           },
-          "400": {"$ref": "#/components/responses/InvalidRequest"},
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "404": {"$ref": "#/components/responses/NotFound"},
-          "409": {"$ref": "#/components/responses/Conflict"}
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
         }
       }
     },
@@ -600,38 +990,62 @@
         "summary": "Read a service account",
         "description": "Requires identity.manage in the current workspace.",
         "parameters": [
-          {"$ref": "#/components/parameters/RecordId"}
+          {
+            "$ref": "#/components/parameters/RecordId"
+          }
         ],
         "responses": {
           "200": {
             "description": "Scoped record with audit fields",
             "content": {
               "application/json": {
-                "schema": {"$ref": "#/components/schemas/AccountDetails"}
+                "schema": {
+                  "$ref": "#/components/schemas/AccountDetails"
+                }
               }
             }
           },
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "404": {"$ref": "#/components/responses/EmptyNotFound"}
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/EmptyNotFound"
+          }
         }
       },
       "delete": {
         "summary": "Disable a service account",
         "description": "Requires identity.manage in the current workspace. Revokes service credentials. The disabled account remains in the service directory.",
         "parameters": [
-          {"$ref": "#/components/parameters/RecordId"},
-          {"$ref": "#/components/parameters/Version"}
+          {
+            "$ref": "#/components/parameters/RecordId"
+          },
+          {
+            "$ref": "#/components/parameters/Version"
+          }
         ],
         "responses": {
           "204": {
             "description": "Service account disabled"
           },
-          "400": {"$ref": "#/components/responses/InvalidRequest"},
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "404": {"$ref": "#/components/responses/NotFound"},
-          "409": {"$ref": "#/components/responses/Conflict"}
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
         }
       }
     },
@@ -640,13 +1054,17 @@
         "summary": "Rotate a service credential",
         "description": "Requires identity.manage in the current workspace. Rotation invalidates the old credential immediately.",
         "parameters": [
-          {"$ref": "#/components/parameters/RecordId"}
+          {
+            "$ref": "#/components/parameters/RecordId"
+          }
         ],
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
-              "schema": {"$ref": "#/components/schemas/ServiceRotation"}
+              "schema": {
+                "$ref": "#/components/schemas/ServiceRotation"
+              }
             }
           }
         },
@@ -655,15 +1073,27 @@
             "description": "Replacement credential and record version",
             "content": {
               "application/json": {
-                "schema": {"$ref": "#/components/schemas/ServiceGrant"}
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceGrant"
+                }
               }
             }
           },
-          "400": {"$ref": "#/components/responses/InvalidRequest"},
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "404": {"$ref": "#/components/responses/NotFound"},
-          "409": {"$ref": "#/components/responses/Conflict"}
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
         }
       }
     },
@@ -675,7 +1105,9 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": {"$ref": "#/components/schemas/PasswordChange"}
+              "schema": {
+                "$ref": "#/components/schemas/PasswordChange"
+              }
             }
           }
         },
@@ -683,11 +1115,21 @@
           "204": {
             "description": "Password changed. Sign in again."
           },
-          "400": {"$ref": "#/components/responses/InvalidRequest"},
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "429": {"$ref": "#/components/responses/RateLimited"},
-          "409": {"$ref": "#/components/responses/Conflict"}
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
         }
       }
     },
@@ -696,22 +1138,36 @@
         "summary": "Issue a password recovery token",
         "description": "Requires identity.manage. Only another enabled human user in this workspace is eligible. Deliver the single-use token through a secure channel. It expires after 15 minutes and replaces any prior token.",
         "parameters": [
-          {"$ref": "#/components/parameters/RecordId"}
+          {
+            "$ref": "#/components/parameters/RecordId"
+          }
         ],
         "responses": {
           "200": {
             "description": "One-time recovery token and expiry",
             "content": {
               "application/json": {
-                "schema": {"$ref": "#/components/schemas/RecoveryGrant"}
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryGrant"
+                }
               }
             }
           },
-          "400": {"$ref": "#/components/responses/InvalidRequest"},
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "404": {"$ref": "#/components/responses/NotFound"},
-          "409": {"$ref": "#/components/responses/Conflict"}
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
         }
       }
     },
@@ -724,7 +1180,9 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": {"$ref": "#/components/schemas/PasswordReset"}
+              "schema": {
+                "$ref": "#/components/schemas/PasswordReset"
+              }
             }
           }
         },
@@ -732,53 +1190,87 @@
           "204": {
             "description": "Password reset. Sign in again."
           },
-          "400": {"$ref": "#/components/responses/InvalidRequest"},
-          "429": {"$ref": "#/components/responses/RateLimited"},
-          "409": {"$ref": "#/components/responses/Conflict"}
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
         }
       }
     },
     "/api/v1/identity/sessions": {
       "get": {
         "summary": "List active sessions",
-        "description": "Human users can manage their own sessions. Managing another user’s sessions requires identity.manage in the same workspace.",
+        "description": "Human users can manage their own sessions. Managing another user\u2019s sessions requires identity.manage in the same workspace.",
         "parameters": [
-          {"$ref": "#/components/parameters/Page"},
-          {"$ref": "#/components/parameters/PageSize"},
-          {"$ref": "#/components/parameters/SessionUser"},
-          {"$ref": "#/components/parameters/SessionSort"},
-          {"$ref": "#/components/parameters/SessionDirection"}
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/SessionUser"
+          },
+          {
+            "$ref": "#/components/parameters/SessionSort"
+          },
+          {
+            "$ref": "#/components/parameters/SessionDirection"
+          }
         ],
         "responses": {
           "200": {
             "description": "Active sessions without bearer credentials",
             "content": {
               "application/json": {
-                "schema": {"$ref": "#/components/schemas/SessionPage"}
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPage"
+                }
               }
             }
           },
-          "400": {"$ref": "#/components/responses/InvalidRequest"},
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "404": {"$ref": "#/components/responses/NotFound"}
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       }
     },
     "/api/v1/identity/sessions/{id}": {
       "delete": {
         "summary": "Revoke one session",
-        "description": "Human users can manage their own sessions. Managing another user’s sessions requires identity.manage in the same workspace.",
+        "description": "Human users can manage their own sessions. Managing another user\u2019s sessions requires identity.manage in the same workspace.",
         "parameters": [
-          {"$ref": "#/components/parameters/RecordId"}
+          {
+            "$ref": "#/components/parameters/RecordId"
+          }
         ],
         "responses": {
           "204": {
             "description": "Session revoked"
           },
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "404": {"$ref": "#/components/responses/NotFound"}
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       }
     },
@@ -787,15 +1279,23 @@
         "summary": "Revoke all sessions for a user",
         "description": "Requires identity.manage in the current workspace. The target must be a human account.",
         "parameters": [
-          {"$ref": "#/components/parameters/RecordId"}
+          {
+            "$ref": "#/components/parameters/RecordId"
+          }
         ],
         "responses": {
           "204": {
             "description": "All user sessions revoked"
           },
-          "401": {"$ref": "#/components/responses/Unauthorized"},
-          "403": {"$ref": "#/components/responses/Forbidden"},
-          "404": {"$ref": "#/components/responses/NotFound"}
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
         }
       }
     },
@@ -1054,7 +1554,7 @@
     },
     "/api/v1/email/test": {
       "post": {
-        "summary": "Queue test to caller’s verified address",
+        "summary": "Queue test to caller\u2019s verified address",
         "description": "Requires identity.manage in the current workspace.",
         "responses": {
           "202": {
@@ -1609,6 +2109,1093 @@
           }
         }
       }
+    },
+    "/api/v1/edge-management/settings": {
+      "get": {
+        "summary": "Gateway service status",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EdgeSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "503": {
+            "description": "Edge disabled"
+          }
+        },
+        "description": "Human identity.manage permission required. Scope is derived from the verified workspace. Device/partner credentials cannot use this route."
+      }
+    },
+    "/api/v1/edge-management": {
+      "get": {
+        "summary": "List authorized gateways",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EdgePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "503": {
+            "description": "Edge disabled"
+          }
+        },
+        "description": "Human identity.manage permission required. Scope is derived from the verified workspace. Device/partner credentials cannot use this route.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/Search"
+          },
+          {
+            "$ref": "#/components/parameters/SortDirection"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedBy"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedBy"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedFrom"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedToExclusive"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedFrom"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedToExclusive"
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "code",
+                "name",
+                "siteName",
+                "lifecycle",
+                "connection",
+                "lastSeenAt",
+                "createdAt",
+                "updatedAt",
+                "createdBy",
+                "updatedBy"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "unprovisioned",
+                "pending",
+                "expired",
+                "active",
+                "revoked"
+              ]
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "Register gateway and issue one-time enrollment",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EdgeEnrollment"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "503": {
+            "description": "Edge disabled"
+          }
+        },
+        "description": "Human identity.manage permission required. Scope is derived from the verified workspace. Device/partner credentials cannot use this route. Enrollment code is returned once only.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateEdge"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/edge-management/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "summary": "Get gateway",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EdgeEntry"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "503": {
+            "description": "Edge disabled"
+          }
+        },
+        "description": "Human identity.manage permission required. Scope is derived from the verified workspace. Device/partner credentials cannot use this route."
+      },
+      "put": {
+        "summary": "Rename gateway",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedEdge"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "503": {
+            "description": "Edge disabled"
+          }
+        },
+        "description": "Human identity.manage permission required. Scope is derived from the verified workspace. Device/partner credentials cannot use this route.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditEdge"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/edge-management/{id}/enrollment": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "summary": "Reissue enrollment and invalidate previous credentials",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EdgeEnrollment"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "503": {
+            "description": "Edge disabled"
+          }
+        },
+        "description": "Human identity.manage permission required. Scope is derived from the verified workspace. Device/partner credentials cannot use this route.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EdgeVersion"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/edge-management/{id}/revoke": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "summary": "Revoke gateway credentials",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedEdge"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "503": {
+            "description": "Edge disabled"
+          }
+        },
+        "description": "Human identity.manage permission required. Scope is derived from the verified workspace. Device/partner credentials cannot use this route.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EdgeVersion"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/edge/enroll": {
+      "post": {
+        "summary": "Consume a single-use one-time enrollment code",
+        "security": [
+          {
+            "edgeEnrollment": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrolledDevice"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Edge disabled"
+          }
+        }
+      }
+    },
+    "/api/v1/edge/configuration": {
+      "get": {
+        "summary": "Get signed read-only configuration",
+        "security": [
+          {
+            "edgeCredential": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedEdgeConfiguration"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Edge disabled"
+          }
+        },
+        "description": "Payload is base64 UTF-8 JSON signed over the exact bytes using ECDSA P-256 SHA-256 with 64-byte IEEE P1363 signature. Client pins the provisioned public key."
+      }
+    },
+    "/api/v1/edge/heartbeat": {
+      "post": {
+        "summary": "Accept newer gateway heartbeat",
+        "security": [
+          {
+            "edgeCredential": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Accepted"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Edge disabled"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EdgeHeartbeat"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channels": {
+      "get": {
+        "summary": "List observation channels",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "description": "Human identity.manage permission required. Scope is derived from the verified workspace. Device/partner credentials cannot use this route.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/Search"
+          },
+          {
+            "$ref": "#/components/parameters/SortDirection"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedBy"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedBy"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedFrom"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedToExclusive"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedFrom"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedToExclusive"
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "code",
+                "name",
+                "protocol",
+                "unit",
+                "lifecycle",
+                "createdAt",
+                "updatedAt",
+                "createdBy",
+                "updatedBy"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "draft",
+                "approved",
+                "retired"
+              ]
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "Register draft read-only signal mapping",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedEdge"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "description": "Human identity.manage permission required. Scope is derived from the verified workspace. Device/partner credentials cannot use this route. Enrollment code is returned once only.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateChannel"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channels/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "summary": "Read scoped mapping",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelEntry"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "description": "Human identity.manage permission required. Scope is derived from the verified workspace. Device/partner credentials cannot use this route."
+      }
+    },
+    "/api/v1/channels/{id}/approve": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "summary": "Approve observation channel",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedEdge"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "description": "Human identity.manage permission required. Scope is derived from the verified workspace. Device/partner credentials cannot use this route.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveChannel"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/channels/{id}/retire": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "summary": "Retire observation channel",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedEdge"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "description": "Human identity.manage permission required. Scope is derived from the verified workspace. Device/partner credentials cannot use this route.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EdgeVersion"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/edge/channels": {
+      "get": {
+        "summary": "Retrieve gateway-assigned approved observation mappings",
+        "security": [
+          {
+            "edgeCredential": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Approved mappings only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "maxItems": 200,
+                  "items": {
+                    "$ref": "#/components/schemas/DeviceChannel"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Edge disabled"
+          }
+        },
+        "description": "Purpose-bound Edge token. The sourceRef refers to an approved external gateway mapping, not a URL, address or command."
+      }
+    },
+    "/api/v1/edge/observations": {
+      "post": {
+        "summary": "Ingest an atomic batch of approved read-only observations",
+        "security": [
+          {
+            "edgeCredential": []
+          }
+        ],
+        "responses": {
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "description": "Rate limited"
+          },
+          "503": {
+            "description": "Edge disabled"
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObservationReceipt"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ObservationBatch"
+              }
+            }
+          }
+        },
+        "description": "Edge token only; 1\u201310 samples, 4096 bytes, 7-day replay window, 5-minute future tolerance. Sequence is unique per channel and credential generation; exact retry is idempotent. Unapproved channels or revision mismatches are rejected."
+      }
+    },
+    "/api/v1/observations": {
+      "get": {
+        "summary": "Query durable telemetry history",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObservationPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "description": "Internal human registry.read session only. No partner/service access; verified organization and workspace determine scope. Dates filter observed time, not receipt time.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/Search"
+          },
+          {
+            "$ref": "#/components/parameters/SortDirection"
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "observedAt",
+                "receivedAt",
+                "channelCode",
+                "quality",
+                "value"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "good",
+                "uncertain",
+                "bad"
+              ]
+            }
+          },
+          {
+            "name": "channelId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "observedFrom",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Explicit UTC timestamp with Z or +00:00"
+            }
+          },
+          {
+            "name": "observedToExclusive",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Explicit UTC timestamp with Z or +00:00"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/assets/{id}/archive": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "summary": "Archive asset without deleting linked engineering evidence",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Saved asset identifier and version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedEdge"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "description": "Internal human session with registry.read and identity.manage. Organization, workspace and audit actor come from the verified identity. Asset status is metadata, not permission to operate equipment.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveAsset"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1867,12 +3454,30 @@
               "inactive"
             ]
           },
-          "createdBy": {"type": "string", "format": "uuid"},
-          "updatedBy": {"type": "string", "format": "uuid"},
-          "createdFrom": {"type": "string", "format": "date-time"},
-          "createdToExclusive": {"type": "string", "format": "date-time"},
-          "updatedFrom": {"type": "string", "format": "date-time"},
-          "updatedToExclusive": {"type": "string", "format": "date-time"}
+          "createdBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "updatedBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "createdFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdToExclusive": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedToExclusive": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       },
       "AssetListItem": {
@@ -1890,8 +3495,14 @@
           "version"
         ],
         "properties": {
-          "id": {"type": "string", "format": "uuid"},
-          "siteId": {"type": "string", "format": "uuid"},
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "siteId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "code": {
             "type": "string",
             "maxLength": 64
@@ -1908,11 +3519,26 @@
               "inactive"
             ]
           },
-          "createdBy": {"type": "string", "format": "uuid"},
-          "createdAt": {"type": "string", "format": "date-time"},
-          "updatedBy": {"type": "string", "format": "uuid"},
-          "updatedAt": {"type": "string", "format": "date-time"},
-          "version": {"type": "string", "format": "uuid"}
+          "createdBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          }
         }
       },
       "AssetListResponse": {
@@ -1927,7 +3553,9 @@
         "properties": {
           "items": {
             "type": "array",
-            "items": {"$ref": "#/components/schemas/AssetListItem"}
+            "items": {
+              "$ref": "#/components/schemas/AssetListItem"
+            }
           },
           "page": {
             "type": "integer",
@@ -2014,7 +3642,10 @@
             "type": "string",
             "pattern": "^[0-9a-f]{64}$"
           },
-          "expiresAt": {"type": "string", "format": "date-time"}
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       },
       "SessionIdentity": {
@@ -2093,8 +3724,14 @@
           "version"
         ],
         "properties": {
-          "id": {"type": "string", "format": "uuid"},
-          "version": {"type": "string", "format": "uuid"}
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          }
         }
       },
       "RecordAudit": {
@@ -2108,17 +3745,37 @@
           "version"
         ],
         "properties": {
-          "id": {"type": "string", "format": "uuid"},
-          "createdBy": {"type": "string", "format": "uuid"},
-          "createdAt": {"type": "string", "format": "date-time"},
-          "updatedBy": {"type": "string", "format": "uuid"},
-          "updatedAt": {"type": "string", "format": "date-time"},
-          "version": {"type": "string", "format": "uuid"}
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          }
         }
       },
       "AccountDetails": {
         "allOf": [
-          {"$ref": "#/components/schemas/RecordAudit"},
+          {
+            "$ref": "#/components/schemas/RecordAudit"
+          },
           {
             "type": "object",
             "required": [
@@ -2129,9 +3786,16 @@
               "enabled"
             ],
             "properties": {
-              "username": {"$ref": "#/components/schemas/Username"},
-              "displayName": {"$ref": "#/components/schemas/DisplayName"},
-              "roleId": {"type": "string", "format": "uuid"},
+              "username": {
+                "$ref": "#/components/schemas/Username"
+              },
+              "displayName": {
+                "$ref": "#/components/schemas/DisplayName"
+              },
+              "roleId": {
+                "type": "string",
+                "format": "uuid"
+              },
               "roleName": {
                 "type": "string"
               },
@@ -2154,39 +3818,54 @@
             "minLength": 1,
             "maxLength": 100
           },
-          "permissions": {"$ref": "#/components/schemas/Permissions"}
+          "permissions": {
+            "$ref": "#/components/schemas/Permissions"
+          }
         }
       },
       "RoleDetails": {
         "allOf": [
-          {"$ref": "#/components/schemas/RecordAudit"},
-          {"$ref": "#/components/schemas/RoleDefinition"}
+          {
+            "$ref": "#/components/schemas/RecordAudit"
+          },
+          {
+            "$ref": "#/components/schemas/RoleDefinition"
+          }
         ]
       },
       "RoleUpdate": {
         "allOf": [
-          {"$ref": "#/components/schemas/RoleDefinition"},
+          {
+            "$ref": "#/components/schemas/RoleDefinition"
+          },
           {
             "type": "object",
             "required": [
               "version"
             ],
             "properties": {
-              "version": {"type": "string", "format": "uuid"}
+              "version": {
+                "type": "string",
+                "format": "uuid"
+              }
             }
           }
         ]
       },
       "UserCreate": {
         "allOf": [
-          {"$ref": "#/components/schemas/AccountCreate"},
+          {
+            "$ref": "#/components/schemas/AccountCreate"
+          },
           {
             "type": "object",
             "required": [
               "password"
             ],
             "properties": {
-              "password": {"$ref": "#/components/schemas/NewPassword"}
+              "password": {
+                "$ref": "#/components/schemas/NewPassword"
+              }
             }
           }
         ]
@@ -2200,12 +3879,20 @@
           "version"
         ],
         "properties": {
-          "displayName": {"$ref": "#/components/schemas/DisplayName"},
-          "roleId": {"type": "string", "format": "uuid"},
+          "displayName": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "roleId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "enabled": {
             "type": "boolean"
           },
-          "version": {"type": "string", "format": "uuid"}
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          }
         }
       },
       "Profile": {
@@ -2217,10 +3904,20 @@
           "version"
         ],
         "properties": {
-          "id": {"type": "string", "format": "uuid"},
-          "username": {"$ref": "#/components/schemas/Username"},
-          "displayName": {"$ref": "#/components/schemas/DisplayName"},
-          "version": {"type": "string", "format": "uuid"}
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "username": {
+            "$ref": "#/components/schemas/Username"
+          },
+          "displayName": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          }
         }
       },
       "ProfileUpdate": {
@@ -2230,8 +3927,13 @@
           "version"
         ],
         "properties": {
-          "displayName": {"$ref": "#/components/schemas/DisplayName"},
-          "version": {"type": "string", "format": "uuid"}
+          "displayName": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          }
         }
       },
       "ServiceRotation": {
@@ -2240,13 +3942,20 @@
           "version"
         ],
         "properties": {
-          "version": {"type": "string", "format": "uuid"}
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          }
         }
       },
       "ServiceGrant": {
         "allOf": [
-          {"$ref": "#/components/schemas/VersionedRecord"},
-          {"$ref": "#/components/schemas/IssuedSession"}
+          {
+            "$ref": "#/components/schemas/VersionedRecord"
+          },
+          {
+            "$ref": "#/components/schemas/IssuedSession"
+          }
         ],
         "description": "The new bearer credential is returned once. Directory reads never include this token."
       },
@@ -2263,7 +3972,9 @@
             "format": "password",
             "writeOnly": true
           },
-          "newPassword": {"$ref": "#/components/schemas/NewPassword"}
+          "newPassword": {
+            "$ref": "#/components/schemas/NewPassword"
+          }
         }
       },
       "RecoveryGrant": {
@@ -2277,7 +3988,10 @@
             "type": "string",
             "pattern": "^[0-9a-f]{64}$"
           },
-          "expiresAt": {"type": "string", "format": "date-time"}
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       },
       "PasswordReset": {
@@ -2292,7 +4006,9 @@
             "pattern": "^[0-9a-f]{64}$",
             "writeOnly": true
           },
-          "newPassword": {"$ref": "#/components/schemas/NewPassword"}
+          "newPassword": {
+            "$ref": "#/components/schemas/NewPassword"
+          }
         }
       },
       "ActiveSession": {
@@ -2304,9 +4020,18 @@
           "isCurrent"
         ],
         "properties": {
-          "id": {"type": "string", "format": "uuid"},
-          "issuedAt": {"type": "string", "format": "date-time"},
-          "expiresAt": {"type": "string", "format": "date-time"},
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "issuedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
           "isCurrent": {
             "type": "boolean"
           }
@@ -2348,7 +4073,9 @@
       },
       "AccountPage": {
         "allOf": [
-          {"$ref": "#/components/schemas/PageMetadata"},
+          {
+            "$ref": "#/components/schemas/PageMetadata"
+          },
           {
             "type": "object",
             "required": [
@@ -2357,7 +4084,9 @@
             "properties": {
               "items": {
                 "type": "array",
-                "items": {"$ref": "#/components/schemas/AccountDetails"}
+                "items": {
+                  "$ref": "#/components/schemas/AccountDetails"
+                }
               }
             }
           }
@@ -2365,7 +4094,9 @@
       },
       "RolePage": {
         "allOf": [
-          {"$ref": "#/components/schemas/PageMetadata"},
+          {
+            "$ref": "#/components/schemas/PageMetadata"
+          },
           {
             "type": "object",
             "required": [
@@ -2374,7 +4105,9 @@
             "properties": {
               "items": {
                 "type": "array",
-                "items": {"$ref": "#/components/schemas/RoleDetails"}
+                "items": {
+                  "$ref": "#/components/schemas/RoleDetails"
+                }
               }
             }
           }
@@ -2382,7 +4115,9 @@
       },
       "SessionPage": {
         "allOf": [
-          {"$ref": "#/components/schemas/PageMetadata"},
+          {
+            "$ref": "#/components/schemas/PageMetadata"
+          },
           {
             "type": "object",
             "required": [
@@ -2391,7 +4126,9 @@
             "properties": {
               "items": {
                 "type": "array",
-                "items": {"$ref": "#/components/schemas/ActiveSession"}
+                "items": {
+                  "$ref": "#/components/schemas/ActiveSession"
+                }
               }
             }
           }
@@ -2405,9 +4142,16 @@
           "roleId"
         ],
         "properties": {
-          "username": {"$ref": "#/components/schemas/Username"},
-          "displayName": {"$ref": "#/components/schemas/DisplayName"},
-          "roleId": {"type": "string", "format": "uuid"}
+          "username": {
+            "$ref": "#/components/schemas/Username"
+          },
+          "displayName": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "roleId": {
+            "type": "string",
+            "format": "uuid"
+          }
         }
       },
       "ActorDirectoryEntry": {
@@ -2629,6 +4373,884 @@
             ]
           }
         ]
+      },
+      "EdgeSettings": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
+      "EdgeEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "siteId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "siteName": {
+            "type": "string"
+          },
+          "lifecycle": {
+            "type": "string",
+            "enum": [
+              "unprovisioned",
+              "pending",
+              "expired",
+              "active",
+              "revoked"
+            ]
+          },
+          "connection": {
+            "type": "string",
+            "enum": [
+              "never",
+              "online",
+              "offline"
+            ]
+          },
+          "lastSeenAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "sampledAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "quality": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "good",
+              "uncertain",
+              "bad",
+              null
+            ]
+          },
+          "deviceStatus": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "ready",
+              "degraded",
+              null
+            ]
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "siteId",
+          "siteName",
+          "lifecycle",
+          "connection",
+          "lastSeenAt",
+          "sampledAt",
+          "quality",
+          "deviceStatus",
+          "createdBy",
+          "createdAt",
+          "updatedBy",
+          "updatedAt",
+          "version"
+        ]
+      },
+      "EdgePage": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PageMetadata"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/EdgeEntry"
+                }
+              }
+            },
+            "required": [
+              "items"
+            ]
+          }
+        ]
+      },
+      "CreateEdge": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "siteId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "siteId"
+        ]
+      },
+      "EditEdge": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "name",
+          "version"
+        ]
+      },
+      "EdgeVersion": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "version"
+        ]
+      },
+      "SavedEdge": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id",
+          "version"
+        ]
+      },
+      "EdgeEnrollment": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "enrollmentCode": {
+            "type": "string",
+            "pattern": "^ae_[0-9a-f]{64}$"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "enrollmentCode",
+          "expiresAt"
+        ]
+      },
+      "EnrolledDevice": {
+        "type": "object",
+        "properties": {
+          "deviceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "siteId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "generation": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "deviceToken": {
+            "type": "string",
+            "pattern": "^ad_[0-9a-f]{64}$"
+          }
+        },
+        "required": [
+          "deviceId",
+          "organizationId",
+          "workspaceId",
+          "siteId",
+          "generation",
+          "deviceToken"
+        ]
+      },
+      "SignedEdgeConfiguration": {
+        "type": "object",
+        "properties": {
+          "payload": {
+            "type": "string",
+            "format": "byte"
+          },
+          "signature": {
+            "type": "string",
+            "format": "byte"
+          }
+        },
+        "required": [
+          "payload",
+          "signature"
+        ]
+      },
+      "EdgeHeartbeat": {
+        "type": "object",
+        "properties": {
+          "sequence": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "sampledAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "quality": {
+            "type": "string",
+            "enum": [
+              "good",
+              "uncertain",
+              "bad"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "degraded"
+            ]
+          }
+        },
+        "required": [
+          "sequence",
+          "sampledAt",
+          "quality",
+          "status"
+        ]
+      },
+      "CreateChannel": {
+        "type": "object",
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "gatewayId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "protocol": {
+            "type": "string",
+            "enum": [
+              "opc-ua",
+              "modbus-tcp",
+              "mqtt"
+            ]
+          },
+          "sourceRef": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9_.-]+$"
+          },
+          "unit": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "sourceKind": {
+            "type": "string",
+            "enum": [
+              "fixture",
+              "measured"
+            ]
+          },
+          "minIntervalSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600
+          }
+        },
+        "required": [
+          "assetId",
+          "gatewayId",
+          "code",
+          "name",
+          "protocol",
+          "sourceRef",
+          "unit",
+          "sourceKind",
+          "minIntervalSeconds"
+        ]
+      },
+      "ApproveChannel": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "approvalReference": {
+            "type": "string",
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "version",
+          "approvalReference"
+        ]
+      },
+      "ChannelEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "siteId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "gatewayId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "protocol": {
+            "type": "string",
+            "enum": [
+              "opc-ua",
+              "modbus-tcp",
+              "mqtt"
+            ]
+          },
+          "sourceRef": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9_.-]+$"
+          },
+          "unit": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "sourceKind": {
+            "type": "string",
+            "enum": [
+              "fixture",
+              "measured"
+            ]
+          },
+          "minIntervalSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600
+          },
+          "lifecycle": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "approved",
+              "retired"
+            ]
+          },
+          "approvalReference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approvedRevision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id",
+          "siteId",
+          "assetId",
+          "gatewayId",
+          "code",
+          "name",
+          "protocol",
+          "sourceRef",
+          "unit",
+          "sourceKind",
+          "minIntervalSeconds",
+          "lifecycle",
+          "approvalReference",
+          "approvedRevision",
+          "createdBy",
+          "createdAt",
+          "updatedBy",
+          "updatedAt",
+          "version"
+        ]
+      },
+      "ChannelPage": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PageMetadata"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ChannelEntry"
+                }
+              }
+            },
+            "required": [
+              "items"
+            ]
+          }
+        ]
+      },
+      "DeviceChannel": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "approvedRevision": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "protocol": {
+            "type": "string",
+            "enum": [
+              "opc-ua",
+              "modbus-tcp",
+              "mqtt"
+            ]
+          },
+          "sourceRef": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^[A-Za-z0-9_.-]+$"
+          },
+          "unit": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "sourceKind": {
+            "type": "string",
+            "enum": [
+              "fixture",
+              "measured"
+            ]
+          },
+          "minIntervalSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3600
+          }
+        },
+        "required": [
+          "id",
+          "approvedRevision",
+          "assetId",
+          "code",
+          "protocol",
+          "sourceRef",
+          "unit",
+          "sourceKind",
+          "minIntervalSeconds"
+        ]
+      },
+      "ObservationInput": {
+        "type": "object",
+        "properties": {
+          "channelId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "approvedRevision": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sequence": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Explicit UTC timestamp with Z or +00:00"
+          },
+          "value": {
+            "type": "number",
+            "format": "double"
+          },
+          "quality": {
+            "type": "string",
+            "enum": [
+              "good",
+              "uncertain",
+              "bad"
+            ]
+          }
+        },
+        "required": [
+          "channelId",
+          "approvedRevision",
+          "sequence",
+          "observedAt",
+          "value",
+          "quality"
+        ]
+      },
+      "ObservationBatch": {
+        "type": "object",
+        "properties": {
+          "samples": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 10,
+            "items": {
+              "$ref": "#/components/schemas/ObservationInput"
+            }
+          }
+        },
+        "required": [
+          "samples"
+        ]
+      },
+      "ObservationReceipt": {
+        "type": "object",
+        "properties": {
+          "accepted": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "duplicates": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "accepted",
+          "duplicates"
+        ]
+      },
+      "ObservationEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "channelId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "approvedRevision": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sequence": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Explicit UTC timestamp with Z or +00:00"
+          },
+          "value": {
+            "type": "number",
+            "format": "double"
+          },
+          "quality": {
+            "type": "string",
+            "enum": [
+              "good",
+              "uncertain",
+              "bad"
+            ]
+          },
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "gatewayId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "siteId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "channelCode": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string",
+            "enum": [
+              "opc-ua",
+              "modbus-tcp",
+              "mqtt"
+            ]
+          },
+          "sourceKind": {
+            "type": "string",
+            "enum": [
+              "fixture",
+              "measured"
+            ]
+          },
+          "unit": {
+            "type": "string"
+          },
+          "generation": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Explicit UTC timestamp with Z or +00:00"
+          }
+        },
+        "required": [
+          "id",
+          "channelId",
+          "approvedRevision",
+          "sequence",
+          "observedAt",
+          "value",
+          "quality",
+          "assetId",
+          "gatewayId",
+          "siteId",
+          "channelCode",
+          "protocol",
+          "sourceKind",
+          "unit",
+          "generation",
+          "receivedAt"
+        ]
+      },
+      "ObservationPage": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PageMetadata"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ObservationEntry"
+                }
+              }
+            },
+            "required": [
+              "items"
+            ]
+          }
+        ]
+      },
+      "CreateAsset": {
+        "type": "object",
+        "properties": {
+          "siteId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "planned",
+              "active",
+              "inactive"
+            ]
+          }
+        },
+        "required": [
+          "siteId",
+          "code",
+          "name",
+          "status"
+        ]
+      },
+      "EditAsset": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "planned",
+              "active",
+              "inactive"
+            ]
+          },
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "name",
+          "status",
+          "version"
+        ]
+      },
+      "ArchiveAsset": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "version"
+        ]
       }
     },
     "securitySchemes": {
@@ -2637,14 +5259,32 @@
         "scheme": "bearer",
         "bearerFormat": "opaque"
       },
-      "corePlatformIdentity": {"type":"http","scheme":"CorePlatform","description":"Machine API key; only the read-only asset routes, with live introspection and explicit mapping."}
+      "corePlatformIdentity": {
+        "type": "http",
+        "scheme": "CorePlatform",
+        "description": "Machine API key; only the read-only asset routes, with live introspection and explicit mapping."
+      },
+      "edgeEnrollment": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "Authorization",
+        "description": "EdgeEnrollment <one-time enrollment code>. This does not authorize any other API."
+      },
+      "edgeCredential": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "Authorization",
+        "description": "Edge <device token>. Only configuration and heartbeat routes accept it."
+      }
     },
     "responses": {
       "InvalidRequest": {
         "description": "Malformed or invalid request.",
         "content": {
           "application/problem+json": {
-            "schema": {"$ref": "#/components/schemas/ProblemDetails"}
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
           }
         }
       },
@@ -2661,7 +5301,9 @@
         "description": "No matching record in the authorized scope.",
         "content": {
           "application/problem+json": {
-            "schema": {"$ref": "#/components/schemas/ProblemDetails"}
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
           }
         }
       },
@@ -2669,7 +5311,9 @@
         "description": "The record changed, a unique value is in use, or the operation would violate an identity constraint.",
         "content": {
           "application/problem+json": {
-            "schema": {"$ref": "#/components/schemas/ProblemDetails"}
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
           }
         }
       },
@@ -2729,47 +5373,68 @@
         "name": "createdBy",
         "in": "query",
         "required": false,
-        "schema": {"type": "string", "format": "uuid"}
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
       },
       "UpdatedBy": {
         "name": "updatedBy",
         "in": "query",
         "required": false,
-        "schema": {"type": "string", "format": "uuid"}
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
       },
       "CreatedFrom": {
         "name": "createdFrom",
         "in": "query",
         "required": false,
-        "schema": {"type": "string", "format": "date-time"},
+        "schema": {
+          "type": "string",
+          "format": "date-time"
+        },
         "description": "Inclusive timestamp with an explicit offset."
       },
       "CreatedToExclusive": {
         "name": "createdToExclusive",
         "in": "query",
         "required": false,
-        "schema": {"type": "string", "format": "date-time"},
+        "schema": {
+          "type": "string",
+          "format": "date-time"
+        },
         "description": "Exclusive timestamp with an explicit offset."
       },
       "UpdatedFrom": {
         "name": "updatedFrom",
         "in": "query",
         "required": false,
-        "schema": {"type": "string", "format": "date-time"},
+        "schema": {
+          "type": "string",
+          "format": "date-time"
+        },
         "description": "Inclusive timestamp with an explicit offset."
       },
       "UpdatedToExclusive": {
         "name": "updatedToExclusive",
         "in": "query",
         "required": false,
-        "schema": {"type": "string", "format": "date-time"},
+        "schema": {
+          "type": "string",
+          "format": "date-time"
+        },
         "description": "Exclusive timestamp with an explicit offset."
       },
       "RecordId": {
         "name": "id",
         "in": "path",
         "required": true,
-        "schema": {"type": "string", "format": "uuid"}
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
       },
       "AccountSort": {
         "name": "sortBy",
@@ -2824,14 +5489,20 @@
         "in": "query",
         "required": true,
         "description": "Use the current record version returned by the API.",
-        "schema": {"type": "string", "format": "uuid"}
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
       },
       "SessionUser": {
         "name": "userId",
         "in": "query",
         "required": false,
         "description": "Defaults to the signed-in user. Selecting another user requires identity.manage.",
-        "schema": {"type": "string", "format": "uuid"}
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
       },
       "SessionSort": {
         "name": "sortBy",

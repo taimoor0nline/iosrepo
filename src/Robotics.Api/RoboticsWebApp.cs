@@ -1,3 +1,8 @@
+using Robotics.Api.Edge;
+using Robotics.Application.Assets;
+using Robotics.Infrastructure.Assets;
+using Robotics.Application.Edge;
+using Robotics.Infrastructure.Edge;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using System.Threading.RateLimiting;
@@ -39,6 +44,9 @@ public static class RoboticsWebApp
         builder.Services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.AddPolicy("edge", context => RateLimitPartition.GetFixedWindowLimiter(
+                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions { PermitLimit=120, Window=TimeSpan.FromMinutes(1), QueueLimit=0 }));
             options.AddPolicy("login", context => RateLimitPartition.GetFixedWindowLimiter(
                 context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions
@@ -54,6 +62,7 @@ public static class RoboticsWebApp
             builder.Services.AddDbContext<RegistryDbContext>(options => options.UseNpgsql(registryConnection));
             builder.Services.AddScoped<IRegistryStore, RegistryStore>();
             builder.Services.AddScoped<IAssetListReader, AssetListReader>();
+            builder.Services.AddScoped<IAssetManagement, PostgresAssetManagement>();
             builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(registryConnection));
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddScoped<PostgresLocalIdentity>();
@@ -62,6 +71,12 @@ public static class RoboticsWebApp
             builder.Services.AddScoped<IRoleAdministration, PostgresRoleAdministration>();
             builder.Services.AddScoped<ISessionManagement, PostgresSessionManagement>();
             builder.Services.AddScoped<IServiceAccounts, PostgresServiceAccounts>();
+            var edge = builder.Configuration.GetSection("Edge").Get<EdgeSettings>() ?? new EdgeSettings();
+            builder.Services.AddSingleton(edge);
+            builder.Services.AddSingleton(new EdgeConfigurationSigner(edge, TimeProvider.System));
+            builder.Services.AddScoped<IEdgeRegistry, PostgresEdgeRegistry>();
+            builder.Services.AddScoped<IChannelRegistry, PostgresChannelRegistry>();
+            builder.Services.AddScoped<IObservationStore, PostgresObservationStore>();
             var smtp = builder.Configuration.GetSection("Email").Get<SmtpSettings>() ?? new SmtpSettings();
             smtp.Validate();
             builder.Services.AddSingleton(smtp);
@@ -113,7 +128,11 @@ public static class RoboticsWebApp
             app.MapLocalIdentity();
             app.MapEmail();
             app.MapProtectedRegistry();
+            app.MapAssetManagement();
             app.MapWorkspaceAdministration();
+            app.MapEdge();
+            app.MapChannels();
+            app.MapObservationHistory();
         }
         app.MapPost("/kinematics/forward", async (ArmRequest arm, EngineClient engine, CancellationToken ct) =>
         {

@@ -20,6 +20,9 @@ import {
   Handshake,
   Layers,
   Link2,
+  Router,
+  Radio,
+  Activity,
 } from "lucide-react";
 import { api, type Me } from "../lib/api";
 import { ErrorState } from "./Ui";
@@ -48,6 +51,10 @@ export default function Shell({
           { href: "/roles", text: "Roles", icon: ShieldCheck },
           { href: "/services", text: "Service accounts", icon: KeyRound },
           { href: "/email", text: "Email", icon: Mail },
+          { href: "/gateways", text: "Gateways", icon: Router },
+          ...(!me.isPartner
+            ? [{ href: "/channels", text: "Observation channels", icon: Radio }]
+            : []),
           { href: "/workspace", text: "Workspace", icon: Building2 },
           { href: "/teams", text: "Teams", icon: UsersRound },
           { href: "/team-members", text: "Team memberships", icon: Link2 },
@@ -61,11 +68,26 @@ export default function Shell({
             icon: UsersRound,
           },
           { href: "/partner-sites", text: "Partner site grants", icon: Link2 },
-          { href: "/core-bindings", text:"CorePlatform bindings", icon:Link2 },
+          {
+            href: "/core-bindings",
+            text: "CorePlatform bindings",
+            icon: Link2,
+          },
         ]
       : []),
     ...(me.permissions.includes("registry.read")
-      ? [{ href: "/assets", text: "Assets", icon: Boxes }]
+      ? [
+          { href: "/assets", text: "Assets", icon: Boxes },
+          ...(!me.isPartner
+            ? [
+                {
+                  href: "/observations",
+                  text: "Telemetry history",
+                  icon: Activity,
+                },
+              ]
+            : []),
+        ]
       : []),
   ];
   async function logout() {

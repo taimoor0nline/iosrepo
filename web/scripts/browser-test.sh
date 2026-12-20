@@ -12,6 +12,11 @@ export AXONFORGE_API_URL=http://127.0.0.1:5080
 export AXONFORGE_WEB_ORIGIN=http://127.0.0.1:3200
 export AXONFORGE_INSECURE_LOCAL_COOKIE=true
 export Email__Enabled=false
+signing_dir=$(mktemp -d)
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$signing_dir/key.pem" 2>/dev/null
+export Edge__Enabled=true
+export Edge__SigningKeyPath="$signing_dir/key.pem"
+trap 'rm -rf -- "$signing_dir"' EXIT
 export Logging__LogLevel__Default=Warning
 api=(dotnet "${AXONFORGE_TEST_API_DLL:-../src/Robotics.Api/bin/Debug/net10.0/Robotics.Api.dll}")
 "${api[@]}" --migrate
@@ -21,7 +26,7 @@ unset AXONFORGE_BOOTSTRAP_PASSWORD
 api_pid=$!
 node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3200 > /tmp/axonforge-e2e-web.log 2>&1 &
 web_pid=$!
-trap 'kill "$api_pid" "$web_pid" 2>/dev/null || true' EXIT
+trap 'kill "$api_pid" "$web_pid" 2>/dev/null || true; rm -rf -- "$signing_dir"' EXIT
 for i in {1..60}; do
   if curl -fsS http://127.0.0.1:3200/login >/dev/null && curl -s -o /dev/null -w '%{http_code}' "$AXONFORGE_API_URL/api/v1/identity/me" | grep -q '^401$'; then break; fi
   sleep 1

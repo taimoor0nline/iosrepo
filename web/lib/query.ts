@@ -33,7 +33,10 @@ export function dayBoundary(date: string, next = false): string {
   const [y, m, d] = date.split("-").map(Number);
   return new Date(y, m - 1, d + (next ? 1 : 0)).toISOString();
 }
-export function queryString(q: Query, mode: "audit" | "sessions" = "audit") {
+export function queryString(
+  q: Query,
+  mode: "audit" | "sessions" | "observations" = "audit",
+) {
   const p = new URLSearchParams({
     page: String(q.page),
     pageSize: String(q.pageSize),
@@ -41,6 +44,16 @@ export function queryString(q: Query, mode: "audit" | "sessions" = "audit") {
     sortDirection: q.sortDirection,
   });
   if (mode === "sessions") return p.toString();
+  if (mode === "observations") {
+    if (q.search) p.set("search", q.search);
+    if (q.status) p.set("status", q.status);
+    if (q.createdFrom && q.createdTo && q.createdFrom > q.createdTo)
+      throw new Error("Start date must not be after end date.");
+    if (q.createdFrom) p.set("observedFrom", dayBoundary(q.createdFrom));
+    if (q.createdTo)
+      p.set("observedToExclusive", dayBoundary(q.createdTo, true));
+    return p.toString();
+  }
   for (const key of ["search", "status", "createdBy", "updatedBy"] as const)
     if (q[key]) p.set(key, q[key]);
   for (const prefix of ["created", "updated"] as const) {

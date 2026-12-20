@@ -155,11 +155,14 @@ export function DataTable<T extends { id: string }>({
   actions?: (row: T) => ReactNode;
   statuses?: string[];
   revision?: number;
-  mode?: "audit" | "sessions";
+  mode?: "audit" | "sessions" | "observations";
   extra?: string;
   actorNames?: boolean;
 }) {
-  const [q, setQ] = useState(() => defaults(sort)),
+  const [q, setQ] = useState(() => ({
+      ...defaults(sort),
+      ...(mode === "observations" ? { sortDirection: "desc" as const } : {}),
+    })),
     [draft, setDraft] = useState(() => defaults(sort)),
     [advanced, setAdvanced] = useState(false),
     [hidden, setHidden] = useState<string[]>([]),
@@ -259,7 +262,10 @@ export function DataTable<T extends { id: string }>({
     }
   }
   function clear() {
-    const clean = defaults(sort);
+    const clean = {
+      ...defaults(sort),
+      ...(mode === "observations" ? { sortDirection: "desc" as const } : {}),
+    };
     setDraft(clean);
     setQ(clean);
     setError("");
@@ -289,7 +295,7 @@ export function DataTable<T extends { id: string }>({
             apply();
           }}
         >
-          {mode === "audit" && (
+          {mode !== "sessions" && (
             <>
               <div className="flex-1 min-w-[160px]">
                 <Field label="Search">
@@ -303,12 +309,16 @@ export function DataTable<T extends { id: string }>({
               </div>
               {statuses && (
                 <div className="w-36">
-                  <Field label="Status">
+                  <Field label={mode === "observations" ? "Quality" : "Status"}>
                     <select
                       value={draft.status}
                       onChange={(e) => setFilter("status", e.target.value)}
                     >
-                      <option value="">All statuses</option>
+                      <option value="">
+                        {mode === "observations"
+                          ? "All qualities"
+                          : "All statuses"}
+                      </option>
                       {statuses.map((s) => (
                         <option key={s} value={s}>
                           {s}
@@ -368,17 +378,23 @@ export function DataTable<T extends { id: string }>({
             </div>
           </details>
         </form>
-        {mode === "audit" && advanced && (
+        {mode !== "sessions" && advanced && (
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 mt-3 pt-3 border-t border-line">
             <div className="grid grid-cols-2 gap-2">
-              <Field label="Created from">
+              <Field
+                label={
+                  mode === "observations" ? "Observed from" : "Created from"
+                }
+              >
                 <input
                   type="date"
                   value={draft.createdFrom}
                   onChange={(e) => setFilter("createdFrom", e.target.value)}
                 />
               </Field>
-              <Field label="Created to">
+              <Field
+                label={mode === "observations" ? "Observed to" : "Created to"}
+              >
                 <input
                   type="date"
                   value={draft.createdTo}
@@ -386,23 +402,25 @@ export function DataTable<T extends { id: string }>({
                 />
               </Field>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <Field label="Updated from">
-                <input
-                  type="date"
-                  value={draft.updatedFrom}
-                  onChange={(e) => setFilter("updatedFrom", e.target.value)}
-                />
-              </Field>
-              <Field label="Updated to">
-                <input
-                  type="date"
-                  value={draft.updatedTo}
-                  onChange={(e) => setFilter("updatedTo", e.target.value)}
-                />
-              </Field>
-            </div>
-            {actorNames && (
+            {mode === "audit" && (
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Updated from">
+                  <input
+                    type="date"
+                    value={draft.updatedFrom}
+                    onChange={(e) => setFilter("updatedFrom", e.target.value)}
+                  />
+                </Field>
+                <Field label="Updated to">
+                  <input
+                    type="date"
+                    value={draft.updatedTo}
+                    onChange={(e) => setFilter("updatedTo", e.target.value)}
+                  />
+                </Field>
+              </div>
+            )}
+            {actorNames && mode === "audit" && (
               <>
                 <ActorFilter
                   label="Created by"

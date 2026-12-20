@@ -78,4 +78,4 @@ separate integration work, the latter in R13. No change to CorePlatform or Simvo
 - Frontend build, ESLint, TypeScript and three frontend unit tests pass.
 - Final full backend regression: 69/69 passed against disposable PostgreSQL (no skips).
 - SMTP regression: actual API and durable queue delivered both test and password recovery messages to a disposable STARTTLS fixture; delivery status committed and recovery token consumed once. No external SMTP provider or production credentials used.
-- Local verification only: remote PR, merge and GitHub CI are pending.
+- GitHub CI subsequently passed and [PR #9](https://github.com/taimoor0nline/iosrepo/pull/9) merged into main as `75f880a75e23acafad73ea9f82119f446fb2c154`. Live external provider validation remains pending.
