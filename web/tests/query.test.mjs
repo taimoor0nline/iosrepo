@@ -234,3 +234,27 @@ test("telemetry capacity diagnostics are read-only", () => {
   assert.equal(permitted("GET", "telemetry-retention/capacity"), true);
   assert.equal(permitted("POST", "telemetry-retention/capacity"), false);
 });
+
+test("pilot report and virtual-only rehearsal routes are narrowly scoped", () => {
+  const id = "12345678-1234-1234-1234-123456789abc";
+  assert.equal(
+    permitted("GET", "engineering/project/" + id + "/pilot-evidence"),
+    true,
+  );
+  assert.equal(
+    permitted("POST", "engineering/project/" + id + "/pilot-evidence"),
+    false,
+  );
+  assert.equal(
+    permitted("POST", "engineering/project/" + id + "/run-rehearsal"),
+    true,
+  );
+  assert.equal(
+    permitted("POST", "engineering/project/" + id + "/command"),
+    false,
+  );
+  assert.equal(
+    permitted("POST", "engineering/validation/" + id + "/run-rehearsal"),
+    false,
+  );
+});

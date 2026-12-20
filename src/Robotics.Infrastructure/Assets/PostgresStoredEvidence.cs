@@ -48,7 +48,7 @@ public sealed class PostgresStoredEvidence(NpgsqlDataSource source,TimeProvider 
         if(request.Version==Guid.Empty)throw new ArgumentException("Version required.");
         var bytes=StoredEvidenceRules.Decode(request.Base64);var digest=StoredEvidenceRules.Digest(bytes);
         var filename=StoredEvidenceRules.FileName(request.FileName);
-        if(filename is "simulation-result.json" or "inspection-result.json")throw new ArgumentException("Reserved result manifest filename; use the result import operation.");
+        if(filename is "simulation-result.json" or "inspection-result.json" or "virtual-authority-rehearsal.json")throw new ArgumentException("Reserved result manifest filename; use the result import operation.");
         return writes.ExecuteAsync(actor,id,async(c,tx,now,next)=>{
             await using var guard=new NpgsqlCommand("""
               SELECT 1 FROM engineering_records e

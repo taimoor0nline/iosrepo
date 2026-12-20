@@ -106,3 +106,10 @@ jobs:
       - run: cargo build --manifest-path native/Cargo.toml --bin edge-agent
       - run: dotnet build src/Robotics.Api
       - run: python3 tests/edge/roundtrip.py
+
+  deployment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tests/deploy/compose-smoke.sh

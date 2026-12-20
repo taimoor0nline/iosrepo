@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using NpgsqlTypes;
@@ -18,7 +19,7 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
       SELECT e.id AS "Id",e.kind AS "Kind",e.project_id AS "ProjectId",p.code AS "ProjectCode",e.profile_id AS "ProfileId",e.profile_revision AS "ProfileRevision",
       e.code AS "Code",e.name AS "Name",e.reference AS "Reference",e.detail AS "Detail",e.category AS "Category",e.quantity AS "Quantity",
       e.unit AS "Unit",e.outcome AS "Outcome",e.digest AS "Digest",e.occurred_at AS "OccurredAt",
-      e.evidence_source AS "EvidenceSource",EXISTS(SELECT 1 FROM stored_evidence_artifacts a WHERE a.record_id=e.id AND a.filename IN ('simulation-result.json','inspection-result.json')) AS "ImportedResult",e.copied_from_id AS "CopiedFromId",e.copy_reference AS "CopyReference",e.lifecycle AS "Lifecycle",e.review_reference AS "ReviewReference",e.reviewed_by AS "ReviewedBy",e.reviewed_at AS "ReviewedAt",
+      e.evidence_source AS "EvidenceSource",EXISTS(SELECT 1 FROM stored_evidence_artifacts a WHERE a.record_id=e.id AND a.filename IN ('simulation-result.json','inspection-result.json','virtual-authority-rehearsal.json')) AS "ImportedResult",e.copied_from_id AS "CopiedFromId",e.copy_reference AS "CopyReference",e.lifecycle AS "Lifecycle",e.review_reference AS "ReviewReference",e.reviewed_by AS "ReviewedBy",e.reviewed_at AS "ReviewedAt",
       e.created_by AS "CreatedBy",e.created_at AS "CreatedAt",e.updated_by AS "UpdatedBy",e.updated_at AS "UpdatedAt",e.version AS "Version"
       FROM engineering_records e LEFT JOIN engineering_records p ON (p.organization_id,p.workspace_id,p.id)=(e.organization_id,e.workspace_id,e.project_id)
       WHERE e.organization_id=@org AND e.workspace_id=@work AND e.kind=@kind
@@ -31,6 +32,50 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
         var total=await all.LongCountAsync(ct);var count=await filtered.LongCountAsync(ct);
         var rows=await filtered.Skip(filters.Query.Offset).Take(filters.Query.PageSize).ToListAsync(ct);
         await tx.CommitAsync(ct);return new(rows,filters.Query.Page,filters.Query.PageSize,count,total);
+    }
+    public async Task<PilotEvidenceReport?> PilotReportAsync(RecordScope scope,Guid projectId,CancellationToken ct)
+    {
+        await using var connection=await source.OpenConnectionAsync(ct);
+        await using var tx=await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead,ct);
+        Guid profile,revision,asset;string code,projectLifecycle,profileLifecycle;
+        await using(var cmd=new NpgsqlCommand("""
+          SELECT e.code,e.lifecycle,e.profile_id,e.profile_revision,p.lifecycle,p.asset_id
+          FROM engineering_records e JOIN equipment_profiles p
+            ON (p.organization_id,p.workspace_id,p.id)=(e.organization_id,e.workspace_id,e.profile_id)
+          WHERE e.organization_id=@org AND e.workspace_id=@work AND e.id=@id AND e.kind='project'
+          """,connection,tx)){
+            Scope(cmd,scope);cmd.Parameters.AddWithValue("id",projectId);
+            await using var r=await cmd.ExecuteReaderAsync(ct);
+            if(!await r.ReadAsync(ct))return null;
+            code=r.GetString(0);projectLifecycle=r.GetString(1);profile=r.GetGuid(2);revision=r.GetGuid(3);
+            profileLifecycle=r.GetString(4);asset=r.GetGuid(5);
+        }
+        var checkedGates=new Dictionary<string,PilotGate>(StringComparer.Ordinal);
+        await using(var cmd=new NpgsqlCommand("""
+          SELECT category,count(*) FILTER (WHERE lifecycle='reviewed' AND outcome='pass'),
+            count(*) FILTER (WHERE lifecycle='reviewed' AND outcome<>'pass'),
+            count(*) FILTER (WHERE lifecycle='draft'),count(*) FILTER (WHERE lifecycle='retired')
+          FROM engineering_records
+          WHERE organization_id=@org AND workspace_id=@work AND project_id=@id AND profile_id=@profile AND profile_revision=@revision
+            AND kind='checklist' GROUP BY category
+          """,connection,tx)){
+            Scope(cmd,scope);cmd.Parameters.AddWithValue("id",projectId);cmd.Parameters.AddWithValue("profile",profile);cmd.Parameters.AddWithValue("revision",revision);
+            await using var r=await cmd.ExecuteReaderAsync(ct);
+            while(await r.ReadAsync(ct)){if(!r.IsDBNull(0)){var c=r.GetString(0);checkedGates[c]=new(c,r.GetInt64(1),r.GetInt64(2),r.GetInt64(3),r.GetInt64(4));}}
+        }
+        var validation=new List<PilotValidationGroup>();
+        await using(var cmd=new NpgsqlCommand("""
+          SELECT category,evidence_source,lifecycle,outcome,count(*) FROM engineering_records
+          WHERE organization_id=@org AND workspace_id=@work AND project_id=@id AND profile_id=@profile AND profile_revision=@revision AND kind='validation'
+          GROUP BY category,evidence_source,lifecycle,outcome ORDER BY category,evidence_source,lifecycle,outcome
+          """,connection,tx)){
+            Scope(cmd,scope);cmd.Parameters.AddWithValue("id",projectId);cmd.Parameters.AddWithValue("profile",profile);cmd.Parameters.AddWithValue("revision",revision);
+            await using var r=await cmd.ExecuteReaderAsync(ct);
+            while(await r.ReadAsync(ct))validation.Add(new(r.IsDBNull(0)?"unclassified":r.GetString(0),r.IsDBNull(1)?null:r.GetString(1),r.GetString(2),r.GetString(3),r.GetInt64(4)));
+        }
+        var gates=PilotEvidenceRequirements.Categories.Select(c=>checkedGates.GetValueOrDefault(c)??new(c,0,0,0,0)).ToArray();
+        await tx.CommitAsync(ct);
+        return new(1,"pilot-documentation-evidence",clock.GetUtcNow(),projectId,code,projectLifecycle,profile,revision,profileLifecycle,asset,gates,validation.ToArray());
     }
     private static void BindData(NpgsqlCommand c,EngineeringInput r)
     {
@@ -49,7 +94,24 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
         var manifest=ExternalResultRules.Parse(request,clock.GetUtcNow());
         return Create(actor,"validation",manifest.Record,manifest,ct);
     }
-    private Task<SavedIdentity> Create(SessionPrincipal actor,string kind,CreateEngineeringRecord r,ValidatedResultManifest? manifest,CancellationToken ct)
+    public async Task<VirtualRehearsalReceipt> RunRehearsalAsync(SessionPrincipal actor,Guid projectId,RunVirtualRehearsal request,CancellationToken ct)
+    {
+        if(request.Version==Guid.Empty)throw new ArgumentException("Project version required.");
+        var result=VirtualAuthorityRehearsal.Run(request.Scenario);
+        var project=await FindAsync(actor.Scope,"project",projectId,ct)??throw new KeyNotFoundException();
+        if(project.Version!=request.Version||project.Lifecycle=="retired")throw new RecordVersionConflictException();
+        var now=clock.GetUtcNow();
+        var evidence=new VirtualRehearsalEvidence(1,"virtual-authority-rehearsal","fixture",projectId,project.ProfileRevision,now,result);
+        var bytes=JsonSerializer.SerializeToUtf8Bytes(evidence,new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        if(bytes.Length>StoredEvidenceRules.MaxBytes)throw new InvalidOperationException("Fixture exceeds evidence limit.");
+        var data=new EngineeringInput(request.Code,request.Name,"virtual-authority:"+result.Scenario,
+            "Application-generated protocol fixture. No equipment connection or physical acceptance.","sil",null,null,result.Passed?"pass":"fail",
+            StoredEvidenceRules.Digest(bytes),now,"fixture");
+        var manifest=new ValidatedResultManifest(new(null,projectId,data),project.ProfileRevision,bytes,"virtual-authority-rehearsal.json");
+        var saved=await Create(actor,"validation",manifest.Record,manifest,ct,request.Version);
+        return new(saved.Id,saved.Version,result);
+    }
+    private Task<SavedIdentity> Create(SessionPrincipal actor,string kind,CreateEngineeringRecord r,ValidatedResultManifest? manifest,CancellationToken ct,Guid? projectVersion=null)
     {
         var data=EngineeringRules.Validate(kind,r.Data,clock.GetUtcNow());
         if(kind=="project"?(r.ProfileId is null||r.ProjectId is not null):(r.ProjectId is null||r.ProfileId is not null))throw new ArgumentException("Select an approved profile for a project, or an existing project for an engineering record.");
@@ -57,13 +119,14 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
         return writes.ExecuteAsync(actor,id,async(c,tx,now,next)=>{
             var parent=kind=="project"?
               "SELECT NULL::uuid AS project_id,id AS profile_id,approved_revision AS profile_revision FROM equipment_profiles WHERE organization_id=@org AND workspace_id=@work AND id=@parent AND lifecycle='approved'":
-              "SELECT e.id AS project_id,e.profile_id,e.profile_revision FROM engineering_records e JOIN equipment_profiles p ON (p.organization_id,p.workspace_id,p.id,p.approved_revision)=(e.organization_id,e.workspace_id,e.profile_id,e.profile_revision) WHERE e.organization_id=@org AND e.workspace_id=@work AND e.id=@parent AND e.kind='project' AND e.lifecycle<>'retired' AND p.lifecycle='approved'";
+              "SELECT e.id AS project_id,e.profile_id,e.profile_revision FROM engineering_records e JOIN equipment_profiles p ON (p.organization_id,p.workspace_id,p.id,p.approved_revision)=(e.organization_id,e.workspace_id,e.profile_id,e.profile_revision) WHERE e.organization_id=@org AND e.workspace_id=@work AND e.id=@parent AND e.kind='project' AND e.lifecycle<>'retired' AND p.lifecycle='approved' AND (@project_version IS NULL OR e.version=@project_version)";
             await using var cmd=new NpgsqlCommand($"""
               INSERT INTO engineering_records(id,organization_id,workspace_id,kind,project_id,profile_id,profile_revision,code,name,reference,detail,category,quantity,unit,outcome,digest,occurred_at,evidence_source,lifecycle,created_by,created_at,updated_by,updated_at,version)
               SELECT @id,@org,@work,@kind,project_id,profile_id,profile_revision,@code,@name,@reference,@detail,@category,@quantity,@unit,@outcome,@digest,@occurred,@source,'draft',@actor,@now,@actor,@now,@next FROM ({parent}) parent
               WHERE (@expected_revision IS NULL OR profile_revision=@expected_revision)
               """,c,tx);
             IdentityWrite.Bind(cmd,actor,id,now,next);BindData(cmd,data);cmd.Parameters.AddWithValue("kind",kind);cmd.Parameters.AddWithValue("parent",r.ProfileId??r.ProjectId!.Value);
+            cmd.Parameters.AddWithValue("project_version",NpgsqlDbType.Uuid,(object?)projectVersion??DBNull.Value);
             cmd.Parameters.AddWithValue("expected_revision",NpgsqlDbType.Uuid,(object?)manifest?.ProfileRevision??DBNull.Value);
             if(await cmd.ExecuteNonQueryAsync(ct)!=1)throw new KeyNotFoundException();
             if(manifest is not null)
@@ -79,7 +142,7 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
                 IdentityWrite.Bind(insert,actor,id,now,next);insert.Parameters.AddWithValue("file",manifest.FileName);
                 insert.Parameters.AddWithValue("digest",data.Digest!);insert.Parameters.AddWithValue("payload",manifest.Bytes);
                 await insert.ExecuteNonQueryAsync(ct);
-                return "engineering-result.imported";
+                return projectVersion is null?"engineering-result.imported":"engineering-rehearsal.executed";
             }
             return "engineering-record.created";
         },ct);
@@ -146,10 +209,13 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
               AND (e.project_id IS NULL OR EXISTS(SELECT 1 FROM engineering_records p WHERE (p.organization_id,p.workspace_id,p.id)=(e.organization_id,e.workspace_id,e.project_id) AND p.lifecycle<>'retired'))
               """;
             if(action=="edited"&&data?.Digest is not null)condition+=" AND (e.digest=@digest OR NOT EXISTS(SELECT 1 FROM stored_evidence_artifacts a WHERE a.record_id=e.id))";
-            if(kind=="validation"&&action=="edited")condition+=" AND NOT EXISTS(SELECT 1 FROM stored_evidence_artifacts a WHERE a.record_id=e.id AND a.filename IN ('simulation-result.json','inspection-result.json'))";
+            if(kind=="validation"&&action=="edited")condition+=" AND NOT EXISTS(SELECT 1 FROM stored_evidence_artifacts a WHERE a.record_id=e.id AND a.filename IN ('simulation-result.json','inspection-result.json','virtual-authority-rehearsal.json'))";
+            var independentReview=kind=="checklist"&&action=="reviewed";
+            if(independentReview)condition+=" AND (e.category IS NULL OR NOT(e.category=ANY(@independent)) OR (e.created_by<>@actor AND e.updated_by<>@actor))";
             if(kind=="validation"&&action=="reviewed")condition+=" AND e.evidence_source IS NOT NULL";
             await using var cmd=new NpgsqlCommand($"UPDATE engineering_records e SET {update},updated_by=@actor,updated_at=@now,version=@next WHERE e.organization_id=@org AND e.workspace_id=@work AND e.kind=@kind AND e.id=@id AND e.version=@expected AND {condition}",c,tx);
             IdentityWrite.Bind(cmd,actor,id,now,next);cmd.Parameters.AddWithValue("kind",kind);cmd.Parameters.AddWithValue("expected",version);
+            if(independentReview)cmd.Parameters.AddWithValue("independent",PilotEvidenceRequirements.IndependentReviewCategories.ToArray());
             if(data is not null)BindData(cmd,data);if(reference is not null)cmd.Parameters.AddWithValue("review",reference);
             if(await cmd.ExecuteNonQueryAsync(ct)!=1){
                 await using var exists=new NpgsqlCommand("SELECT 1 FROM engineering_records WHERE organization_id=@org AND workspace_id=@work AND kind=@kind AND id=@id",c,tx);

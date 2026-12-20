@@ -4206,6 +4206,114 @@
           }
         }
       }
+    },
+    "/api/v1/engineering/project/{id}/pilot-evidence": {
+      "get": {
+        "summary": "Read project pilot documentation evidence",
+        "description": "Scoped human registry reader. Repeatable-read snapshot of the exact project/approved-profile revision, checklist counts and separately classified reported validation records. This is not physical acceptance.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PilotEvidenceReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Record not found"
+          },
+          "409": {
+            "description": "Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/engineering/project/{id}/run-rehearsal": {
+      "post": {
+        "summary": "Run a virtual-only authority rehearsal",
+        "description": "Internal administrator; current project version and approved profile required. Runs a fixed synthetic scenario, records application-generated draft SIL/fixture evidence and exact digest-checked bytes atomically. No equipment output or command capability.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunVirtualRehearsal"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Authorized response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VirtualRehearsalReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Record not found"
+          },
+          "409": {
+            "description": "Conflict"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -7093,6 +7201,251 @@
           }
         },
         "additionalProperties": false
+      },
+      "PilotGate": {
+        "type": "object",
+        "required": [
+          "category",
+          "reviewedPass",
+          "reviewedOther",
+          "draft",
+          "retired"
+        ],
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "reviewedPass": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "reviewedOther": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "draft": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "retired": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "PilotValidationGroup": {
+        "type": "object",
+        "required": [
+          "category",
+          "evidenceSource",
+          "lifecycle",
+          "outcome",
+          "count"
+        ],
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "evidenceSource": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lifecycle": {
+            "enum": [
+              "draft",
+              "reviewed",
+              "retired"
+            ]
+          },
+          "outcome": {
+            "enum": [
+              "pass",
+              "fail",
+              "blocked"
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "PilotEvidenceReport": {
+        "type": "object",
+        "required": [
+          "schemaVersion",
+          "reportKind",
+          "generatedAt",
+          "projectId",
+          "projectCode",
+          "projectLifecycle",
+          "profileId",
+          "profileRevision",
+          "profileLifecycle",
+          "assetId",
+          "gates",
+          "validationGroups",
+          "physicalAcceptance"
+        ],
+        "properties": {
+          "schemaVersion": {
+            "const": 1
+          },
+          "reportKind": {
+            "const": "pilot-documentation-evidence"
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectCode": {
+            "type": "string"
+          },
+          "projectLifecycle": {
+            "type": "string"
+          },
+          "profileId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "profileRevision": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "profileLifecycle": {
+            "type": "string"
+          },
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "gates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PilotGate"
+            }
+          },
+          "validationGroups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PilotValidationGroup"
+            }
+          },
+          "physicalAcceptance": {
+            "const": "not-established-by-report"
+          }
+        }
+      },
+      "RunVirtualRehearsal": {
+        "type": "object",
+        "required": [
+          "version",
+          "scenario",
+          "code",
+          "name"
+        ],
+        "properties": {
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "scenario": {
+            "enum": [
+              "handover",
+              "duplicate-and-stale",
+              "lease-expiry",
+              "link-loss",
+              "local-authority-withdrawal"
+            ]
+          },
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      },
+      "VirtualRehearsalStep": {
+        "type": "object",
+        "required": [
+          "tick",
+          "event",
+          "actor",
+          "expected",
+          "actual"
+        ],
+        "properties": {
+          "tick": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "event": {
+            "type": "string"
+          },
+          "actor": {
+            "type": "string"
+          },
+          "expected": {
+            "type": "string"
+          },
+          "actual": {
+            "type": "string"
+          }
+        }
+      },
+      "VirtualRehearsalResult": {
+        "type": "object",
+        "required": [
+          "scenario",
+          "passed",
+          "steps"
+        ],
+        "properties": {
+          "scenario": {
+            "type": "string"
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VirtualRehearsalStep"
+            }
+          }
+        }
+      },
+      "VirtualRehearsalReceipt": {
+        "type": "object",
+        "required": [
+          "id",
+          "version",
+          "result"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "result": {
+            "$ref": "#/components/schemas/VirtualRehearsalResult"
+          }
+        }
       }
     },
     "securitySchemes": {
