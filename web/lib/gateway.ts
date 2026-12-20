@@ -25,7 +25,10 @@ const routes: [string, RegExp][] = [
   ["GET", new RegExp("^robot-models/" + id + "/structure$")],
   ["POST", new RegExp("^robot-models/" + id + "/structure$")],
   ["GET", /^fleet$/],
-  ["GET", new RegExp("^telemetry-retention(/status|/" + id + "/preview)?$")],
+  [
+    "GET",
+    new RegExp("^telemetry-retention(/status|/capacity|/" + id + "/preview)?$"),
+  ],
   ["POST", new RegExp("^telemetry-retention(/" + id + "/purge)?$")],
   ["PUT", new RegExp("^telemetry-retention/" + id + "(/schedule)?$")],
   ["GET", /^advisories\/(rules|events)$/],
@@ -77,7 +80,7 @@ const routes: [string, RegExp][] = [
   [
     "POST",
     new RegExp(
-      "^identity/(login|logout|password/(change|reset)|users|roles|services|users/" +
+      "^identity/(login|logout|password/(change|reset|recovery-request)|users|roles|services|users/" +
         id +
         "/(recovery|unlock)|services/" +
         id +

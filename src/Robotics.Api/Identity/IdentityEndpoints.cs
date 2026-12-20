@@ -1,4 +1,5 @@
 using Robotics.Application.Identity;
+using Robotics.Application.Integrations;
 using Robotics.Domain.Records;
 
 namespace Robotics.Api.Identity;
@@ -20,6 +21,12 @@ public static class IdentityEndpoints
             var session = await service.SignInAsync(request.Username, request.Password, ct);
             return session is null ? Results.Unauthorized() : Results.Ok(session);
         }).AllowAnonymous().RequireRateLimiting("login");
+
+        group.MapPost("/federated-exchange",async (FederatedExchangeRequest request,IFederatedIdentity federation,CancellationToken ct)=>
+        {
+            var session=await federation.ExchangeAsync(request.AccessToken,ct);
+            return session is null?Results.Unauthorized():Results.Ok(session);
+        }).AllowAnonymous().RequireRateLimiting("federated-exchange");
 
         group.MapGet("/me", (HttpContext context) =>
         {

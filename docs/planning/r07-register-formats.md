@@ -1,0 +1,5 @@
+# R07 — Additional read-only Modbus TCP profiles
+
+An operator-owned local mapping can optionally select registerTable input (previous default, function 04) or holding (function 03), and registerFormat u16 (previous default), i16, u32-be, i32-be, f32-be, u32-word-swap, i32-word-swap or f32-word-swap. The decoder explicitly reads one or two words; swapped formats exchange the two 16-bit words, not bytes within each word. Apply the existing reviewed finite scale. Reject register overflow, unexpected word count, nonfinite readings and any unsupported format. No write function is implemented. Source references and units still must match approved cloud channel revisions; the equipment register map, word order, unit and scale must come from the approved OEM/gateway reference, not autodetection or user guesses.
+
+Correct the edge channel parser to accept the previously documented modbus-rtu MQTT bridge option. This is not a native serial driver. CI includes pure format tests and an independent loopback Modbus fixture covering a signed holding-register sample and the prior input-register sample; real OEM profiles and external gateways still need acceptance.

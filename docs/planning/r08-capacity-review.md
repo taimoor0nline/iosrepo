@@ -1,0 +1,5 @@
+# R08 — Telemetry capacity review
+
+Workspace administrators can calculate a read-only summary of approved-channel maximum sampling rates (ceiling of 86,400 seconds divided by each approved interval), active scheduled retention, evidence holds, approved channels without effective schedules and schedules whose theoretical daily sample count exceeds the daily bounded purge budget. These are planning bounds, not throughput or disk benchmarks. A separate deployment flag reports whether scheduling actually runs. Last-24-hour retained record counts are indexed by workspace and receipt timestamp; fixture and measured-source counts are independent, each bounded at 100,000 with a cap indicator. These are not lifetime receipt counters: previously purged rows are absent.
+
+The report is scoped and admin-only, leaves retention and evidence unchanged, exposes no global database statistics and uses short query timeouts. The additional scoped receipt index is migration-managed, so a large live installation should plan the index build during maintenance. Use actual device sampling, workload and storage benchmarks in consolidated validation.

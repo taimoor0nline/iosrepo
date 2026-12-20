@@ -4,19 +4,31 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api } from "../lib/api";
 import { Field, ErrorState } from "./Ui";
-export default function AuthForm({ reset = false }: { reset?: boolean }) {
+export default function AuthForm({
+  reset = false,
+  forgot = false,
+}: {
+  reset?: boolean;
+  forgot?: boolean;
+}) {
   const [username, setUsername] = useState(""),
     [password, setPassword] = useState(""),
     [token, setToken] = useState(""),
     [error, setError] = useState(""),
+    [requested, setRequested] = useState(false),
     [busy, setBusy] = useState(false);
   const router = useRouter();
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (busy) return;
+    if (busy || requested) return;
     setBusy(true);
     setError("");
     try {
+      if (forgot) {
+        await api("identity/password/recovery-request", "POST", { username });
+        setRequested(true);
+        return;
+      }
       await api(
         reset ? "identity/password/reset" : "identity/login",
         "POST",
@@ -42,7 +54,7 @@ export default function AuthForm({ reset = false }: { reset?: boolean }) {
         </div>
         <form onSubmit={submit} className="panel grid gap-4 p-6">
           <h2 className="text-xl font-semibold">
-            {reset ? "Reset password" : "Sign in"}
+            {forgot ? "Forgot password" : reset ? "Reset password" : "Sign in"}
           </h2>
           {error && <ErrorState error={error} />}
           {reset ? (
@@ -64,29 +76,49 @@ export default function AuthForm({ reset = false }: { reset?: boolean }) {
               />
             </Field>
           )}
-          <Field label={reset ? "New password" : "Password"}>
-            <input
-              required
-              type="password"
-              minLength={reset ? 15 : undefined}
-              maxLength={128}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete={reset ? "new-password" : "current-password"}
-            />
-          </Field>
-          <button className="btn btn-primary" disabled={busy}>
-            {busy ? "Please wait…" : reset ? "Reset password" : "Sign in"}
+          {!forgot && (
+            <Field label={reset ? "New password" : "Password"}>
+              <input
+                required
+                type="password"
+                minLength={reset ? 15 : undefined}
+                maxLength={128}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete={reset ? "new-password" : "current-password"}
+              />
+            </Field>
+          )}
+          {requested && (
+            <p role="status">
+              If email recovery is available for your account, a recovery code
+              will be sent to your verified address.
+            </p>
+          )}
+          <button className="btn btn-primary" disabled={busy || requested}>
+            {busy
+              ? "Please wait…"
+              : forgot
+                ? "Request recovery code"
+                : reset
+                  ? "Reset password"
+                  : "Sign in"}
           </button>
           <Link
             className="text-accent underline"
-            href={reset ? "/login" : "/reset"}
+            href={reset || forgot ? "/login" : "/forgot"}
           >
-            {reset ? "Return to sign in" : "Use a recovery token"}
+            {reset || forgot ? "Return to sign in" : "Forgot password"}
           </Link>
+          {!reset && (
+            <Link className="text-accent underline" href="/reset">
+              Use a recovery token
+            </Link>
+          )}
           {reset && (
             <p className="text-xs text-muted">
-              Request a recovery token from your verified administrator.
+              Use the token sent to your verified email or issued by your
+              administrator.
             </p>
           )}
         </form>

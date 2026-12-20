@@ -7,6 +7,45 @@ use serde::Deserialize;
 use tokio_modbus::{client::{tcp,Reader},Slave};
 use super::{broker::Broker,observations::Sample,state::{State,Store}};
 
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all="kebab-case")]
+enum RegisterTable { #[default] Input, Holding }
+
+#[derive(Clone, Copy, Default, Deserialize)]
+enum RegisterFormat {
+    #[default] #[serde(rename="u16")] U16,
+    #[serde(rename="i16")] I16,
+    #[serde(rename="u32-be")] U32Be,
+    #[serde(rename="i32-be")] I32Be,
+    #[serde(rename="f32-be")] F32Be,
+    #[serde(rename="u32-word-swap")] U32Swap,
+    #[serde(rename="i32-word-swap")] I32Swap,
+    #[serde(rename="f32-word-swap")] F32Swap,
+}
+impl RegisterFormat {
+    fn count(self)->u16 {match self{Self::U16|Self::I16=>1,_=>2}}
+    fn fits(self,register:u16)->bool {register.checked_add(self.count()-1).is_some()}
+    fn decode(self,words:&[u16])->Result<f64,&'static str>{
+        if words.len()!=self.count() as usize{return Err("Unexpected Modbus response")}
+        let value=match self{
+            Self::U16=>f64::from(words[0]),
+            Self::I16=>f64::from(words[0] as i16),
+            _=>{
+                let bits=if matches!(self,Self::U32Swap|Self::I32Swap|Self::F32Swap){
+                    (u32::from(words[1])<<16)|u32::from(words[0])
+                }else{(u32::from(words[0])<<16)|u32::from(words[1])};
+                match self {
+                    Self::U32Be|Self::U32Swap=>f64::from(bits),
+                    Self::I32Be|Self::I32Swap=>f64::from(bits as i32),
+                    Self::F32Be|Self::F32Swap=>f64::from(f32::from_bits(bits)),
+                    _=>unreachable!(),
+                }
+            }
+        };
+        if !value.is_finite(){return Err("Non-finite Modbus observation")}
+        Ok(value)
+    }
+}
 #[derive(Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 struct Mapping {
@@ -16,6 +55,8 @@ struct Mapping {
     endpoint:SocketAddr,
     #[serde(default)] unit_id:Option<u8>,
     #[serde(default)] register:Option<u16>,
+    #[serde(default)] register_table:Option<RegisterTable>,
+    #[serde(default)] register_format:Option<RegisterFormat>,
     #[serde(default)] scale:Option<f64>,
     #[serde(default)] broker:Option<Broker>,
     unit:String,
@@ -42,7 +83,7 @@ impl Connectors {
             refs.insert(m.source_ref.as_str()) &&
             m.endpoint.port()!=0 && !m.endpoint.ip().is_unspecified() && !m.endpoint.ip().is_multicast() &&
             (m.source_kind!="fixture" || m.endpoint.ip().is_loopback()) &&
-            (if m.protocol=="modbus-tcp" {m.broker.is_none()&&m.unit_id.is_some_and(|id|(1..=247).contains(&id))&&m.register.is_some()&&m.scale.is_some_and(|s|s.is_finite()&&s!=0.0&&s.abs()<=1e9)} else {m.unit_id.is_none()&&m.register.is_none()&&m.scale.is_none()&&m.broker.as_ref().is_some_and(|b|b.valid(&m.protocol,&m.source_kind))}) &&
+            (if m.protocol=="modbus-tcp" {m.broker.is_none()&&m.unit_id.is_some_and(|id|(1..=247).contains(&id))&&m.register.is_some_and(|r|m.register_format.unwrap_or_default().fits(r))&&m.scale.is_some_and(|s|s.is_finite()&&s!=0.0&&s.abs()<=1e9)} else {m.unit_id.is_none()&&m.register.is_none()&&m.register_table.is_none()&&m.register_format.is_none()&&m.scale.is_none()&&m.broker.as_ref().is_some_and(|b|b.valid(&m.protocol,&m.source_kind))}) &&
             !m.unit.is_empty() && m.unit.len()<=128) {
             return Err("Invalid or duplicate read-only local connector mapping");
         }
@@ -70,10 +111,14 @@ impl Connectors {
             let value=runtime.block_on(async {
                 tokio::time::timeout(Duration::from_secs(2),async {
                     let mut client=tcp::connect_slave(mapping.endpoint,Slave(mapping.unit_id.ok_or("Missing Modbus unit")?)).await.map_err(|_|"Modbus read unavailable")?;
-                    let words=client.read_input_registers(mapping.register.ok_or("Missing Modbus register")?,1).await
-                        .map_err(|_|"Modbus read unavailable")?.map_err(|_|"Modbus device rejected read")?;
-                    if words.len()!=1{return Err("Unexpected Modbus response")}
-                    let value=f64::from(words[0])*mapping.scale.ok_or("Missing Modbus scale")?;
+                    let register=mapping.register.ok_or("Missing Modbus register")?;
+                    let format=mapping.register_format.unwrap_or_default();
+                    let response=match mapping.register_table.unwrap_or_default() {
+                        RegisterTable::Input=>client.read_input_registers(register,format.count()).await,
+                        RegisterTable::Holding=>client.read_holding_registers(register,format.count()).await,
+                    };
+                    let words=response.map_err(|_|"Modbus read unavailable")?.map_err(|_|"Modbus device rejected read")?;
+                    let value=format.decode(&words)?*mapping.scale.ok_or("Missing Modbus scale")?;
                     if !value.is_finite(){return Err("Invalid scaled observation")}
                     Ok(value)
                 }).await.map_err(|_|"Modbus read timed out")?
@@ -85,5 +130,26 @@ impl Connectors {
             collected+=1;
         }
         Ok(collected)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn register_decoding_is_explicit_bounded_and_finite(){
+        assert_eq!(RegisterFormat::U16.decode(&[65535]).unwrap(),65535.0);
+        assert_eq!(RegisterFormat::I16.decode(&[65535]).unwrap(),-1.0);
+        assert_eq!(RegisterFormat::I32Be.decode(&[0xffff,0xfffe]).unwrap(),-2.0);
+        assert_eq!(RegisterFormat::I32Swap.decode(&[0xfffe,0xffff]).unwrap(),-2.0);
+        assert_eq!(RegisterFormat::U32Be.decode(&[0x0001,0x0002]).unwrap(),65538.0);
+        assert_eq!(RegisterFormat::U32Swap.decode(&[0x0002,0x0001]).unwrap(),65538.0);
+        assert_eq!(RegisterFormat::F32Be.decode(&[0x3fc0,0]).unwrap(),1.5);
+        assert_eq!(RegisterFormat::F32Swap.decode(&[0,0x3fc0]).unwrap(),1.5);
+        assert!(RegisterFormat::F32Be.decode(&[0x7f80,0]).is_err());
+        assert!(RegisterFormat::F32Be.decode(&[0x7fc0,0]).is_err());
+        assert!(RegisterFormat::I32Be.decode(&[0]).is_err());
+        assert!(RegisterFormat::I16.fits(u16::MAX));
+        assert!(!RegisterFormat::U32Be.fits(u16::MAX));
     }
 }
