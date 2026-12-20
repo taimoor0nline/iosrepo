@@ -46,3 +46,5 @@ references, result exchange and digital twin capture contracts, explicit
 measurement provenance review, and live cross-product operational testing.
 The current provider catalog interface does not establish a results exchange
 contract. No physical command output is added.
+
+The [browser controller rehearsal iteration](r10-controller-training.md) records local training inputs only. It is not a provider launch, exchange or results endpoint.
