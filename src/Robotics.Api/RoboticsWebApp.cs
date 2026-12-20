@@ -90,6 +90,7 @@ public static class RoboticsWebApp
             builder.Services.AddScoped<IEquipmentProfiles, PostgresEquipmentProfiles>();
             builder.Services.AddScoped<IEngineeringRecords, PostgresEngineeringRecords>();
             builder.Services.AddScoped<IAssetHandoff,PostgresAssetHandoff>();
+            builder.Services.AddScoped<ICaptureUsage,PostgresCaptureUsage>();
             builder.Services.AddScoped<IRobotModels,PostgresRobotModels>();
             builder.Services.AddScoped<IStoredEvidence,PostgresStoredEvidence>();
             builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(registryConnection));

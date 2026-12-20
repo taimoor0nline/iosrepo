@@ -1,5 +1,6 @@
 using Robotics.Api.Identity;
 using Robotics.Application.Identity;
+using Robotics.Application.Edge;
 using Robotics.Application.Integrations;
 using Robotics.Application.Workspaces;
 using static Robotics.Api.Identity.SessionAuthenticationHandler;
@@ -14,6 +15,14 @@ public static class WorkspaceEndpoints
         group.AddEndpointFilter(AdministrationEndpoints.HandleErrors);
         group.MapGet("/commercial-status",async (ICommercialStatus commercial,HttpContext ctx,CancellationToken ct)=>
             Results.Ok(await commercial.ReadAsync(VerifiedSession(ctx).Scope,ct)));
+        group.MapGet("/capture-usage",async(ICaptureUsage usage,HttpContext ctx,CancellationToken ct)=>{
+            var principal=VerifiedSession(ctx);
+            if(principal.IsService||principal.IsPartner)return Results.Forbid();
+            var query=ctx.Request.Query;
+            if(query.Count!=2||!query.TryGetValue("from",out var from)||from.Count!=1||!query.TryGetValue("toExclusive",out var to)||to.Count!=1)
+                throw new ArgumentException("Explicit UTC from and toExclusive required.");
+            return Results.Ok(await usage.ReadAsync(principal.Scope,ObservationTime.Parse(from.ToString()),ObservationTime.Parse(to.ToString()),ct));
+        });
         group.MapGet("/context",async (IWorkspaceCatalog catalog,HttpContext ctx,CancellationToken ct)=>
         {
             var result=await catalog.ContextAsync(VerifiedSession(ctx).Scope,ct);

@@ -289,6 +289,45 @@ def main():
             refuse("queue",{**sample,"observedAt":datetime.datetime.now(datetime.timezone.utc).isoformat()})
             assert (state_dir/"state.json").stat().st_mode & 0o077 == 0
             print("Rust edge agent: TLS enrollment, signed configuration, durable offline observations, lost-receipt recovery, restart, and revocation passed")
+            # Native desktop CLI uses the exact same runtime as the GUI, but a
+            # separate enrollment and durable state. Test the real server path.
+            desktop_bin=os.environ.get("AXONFORGE_TEST_DESKTOP_BIN","native/target/debug/axonforge-desktop-cli")
+            desktop=api(api_origin,"edge-management","POST",{"siteId":site,"code":"DESKTOP","name":"Desktop simulation fixture"},"Bearer",session,201)
+            def add_desktop_channel(code,source):
+                record=api(api_origin,"channels","POST",{"assetId":asset,"gatewayId":desktop["id"],"code":code,
+                    "name":"Desktop "+source,"protocol":"mqtt","sourceRef":"desktop."+source,"unit":"Cel",
+                    "sourceKind":source,"minIntervalSeconds":1},"Bearer",session,201)
+                rev=api(api_origin,"channels/"+record["id"]+"/approve","POST",{"version":record["version"],"approvalReference":"DESKTOP-FIXTURE"},"Bearer",session)
+                return {"channelId":record["id"],"approvedRevision":rev["version"],"value":31.5}
+            simulated=add_desktop_channel("DESK-SIM","fixture")
+            measured=add_desktop_channel("DESK-MEASURED","measured")
+            desktop_dir=root/"desktop-state"
+            desktop_env={**client_env,"AXONFORGE_DESKTOP_STATE_DIR":str(desktop_dir)}
+            def desk(cmd, data=None, ok=True):
+                res=subprocess.run([desktop_bin,cmd],input=data,text=True,env=desktop_env,capture_output=True,timeout=30)
+                assert (res.returncode==0)==ok,(cmd,res.stderr)
+                return res.stdout.strip()
+            assert desk("enroll",desktop["enrollmentCode"]+"\n")=="enrolled"
+            assert desk("sync")=="online"
+            snapshot=json.loads(desk("status"))
+            assert snapshot["identity"]["deviceId"]==desktop["id"]
+            assert len(snapshot["fixtureChannels"])==1 and snapshot["fixtureChannels"][0]["id"]==simulated["channelId"]
+            assert "ad_" not in json.dumps(snapshot)
+            desk("queue-fixture",json.dumps(measured),False)
+            desk("queue-fixture",json.dumps({**simulated,"approvedRevision":str(uuid.uuid4())}),False)
+            server.shutdown();server.server_close();server=None
+            assert desk("sync")=="offline"
+            assert desk("queue-fixture",json.dumps(simulated))=="queued"
+            assert json.loads(desk("status"))["queue"]["pending"]==1
+            server=start(port)
+            assert desk("sync")=="online"
+            assert json.loads(desk("status"))["queue"]["pending"]==0
+            rows=api(api_origin,"observations?channelId="+simulated["channelId"],scheme="Bearer",token=session)["items"]
+            assert len(rows)==1 and rows[0]["sourceKind"]=="fixture" and rows[0]["value"]==31.5
+            api(api_origin,"edge-management/"+desktop["id"]+"/revoke","POST",{"version":desktop["version"]},"Bearer",session)
+            assert desk("sync")=="revoked"
+            desk("queue-fixture",json.dumps(simulated),False)
+            print("Desktop agent: TLS enrollment, fixture-only channel filtering, offline restart and upload, redacted status, and revocation passed")
         finally:
             if server:
                 server.shutdown();server.server_close()

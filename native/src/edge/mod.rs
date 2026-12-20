@@ -11,8 +11,12 @@ pub mod observations;
 pub mod connectors;
 #[cfg(unix)]
 mod broker;
-#[cfg(unix)]
+#[cfg(any(unix,windows))]
+mod platform_store;
+#[cfg(any(unix,windows))]
 pub mod state;
+#[cfg(any(unix,windows))]
+pub mod desktop;
 #[cfg(unix)]
 pub mod artifacts;
 

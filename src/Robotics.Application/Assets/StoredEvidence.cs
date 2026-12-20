@@ -10,15 +10,17 @@ public sealed record EvidenceVerification(Guid RecordId,string State,string? Fil
 public sealed record EvidenceDownload(string FileName,string Digest,string Base64);
 public static class StoredEvidenceRules
 {
-    public const int MaxBytes=16384;
-    public const int WorkspaceQuotaBytes=16*1024*1024;
+    public const int MaxBytes=1024*1024;
+    public const int ManifestMaxBytes=16384;
+    public const int MaxRequestBytes=1536*1024;
+    public const int WorkspaceQuotaBytes=64*1024*1024;
     public static string Kind(string kind)=>kind is "validation" or "firmware"?kind:throw new KeyNotFoundException();
-    public static byte[] Decode(string? base64)
+    public static byte[] Decode(string? base64,int maxBytes=MaxBytes)
     {
-        if(string.IsNullOrEmpty(base64)||base64.Length>((MaxBytes+2)/3)*4)throw new ArgumentException("Evidence must be 1–16 KiB.");
+        if(string.IsNullOrEmpty(base64)||base64.Length>((maxBytes+2)/3)*4)throw new ArgumentException("Evidence is empty or exceeds the allowed byte limit.");
         byte[] bytes;
         try {bytes=Convert.FromBase64String(base64);}catch(FormatException){throw new ArgumentException("Invalid evidence encoding.");}
-        if(bytes.Length is <1 or >MaxBytes)throw new ArgumentException("Evidence must be 1–16 KiB.");
+        if(bytes.Length<1||bytes.Length>maxBytes)throw new ArgumentException("Evidence is empty or exceeds the allowed byte limit.");
         return bytes;
     }
     public static string Digest(byte[] bytes)=>Convert.ToHexStringLower(SHA256.HashData(bytes));

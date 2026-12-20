@@ -20,8 +20,9 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
       e.code AS "Code",e.name AS "Name",e.reference AS "Reference",e.detail AS "Detail",e.category AS "Category",e.quantity AS "Quantity",
       e.unit AS "Unit",e.outcome AS "Outcome",e.digest AS "Digest",e.occurred_at AS "OccurredAt",
       e.evidence_source AS "EvidenceSource",EXISTS(SELECT 1 FROM stored_evidence_artifacts a WHERE a.record_id=e.id AND a.filename IN ('simulation-result.json','inspection-result.json','virtual-authority-rehearsal.json','joint-calibration.json')) AS "ImportedResult",e.copied_from_id AS "CopiedFromId",e.copy_reference AS "CopyReference",e.lifecycle AS "Lifecycle",e.review_reference AS "ReviewReference",e.reviewed_by AS "ReviewedBy",e.reviewed_at AS "ReviewedAt",
-      e.created_by AS "CreatedBy",e.created_at AS "CreatedAt",e.updated_by AS "UpdatedBy",e.updated_at AS "UpdatedAt",e.version AS "Version"
+      e.created_by AS "CreatedBy",e.created_at AS "CreatedAt",e.updated_by AS "UpdatedBy",e.updated_at AS "UpdatedAt",e.version AS "Version",e.test_case_id AS "TestCaseId",e.test_case_version AS "TestCaseVersion",c.code AS "TestCaseCode",e.rollback_reference AS "RollbackReference"
       FROM engineering_records e LEFT JOIN engineering_records p ON (p.organization_id,p.workspace_id,p.id)=(e.organization_id,e.workspace_id,e.project_id)
+      LEFT JOIN engineering_records c ON (c.organization_id,c.workspace_id,c.id)=(e.organization_id,e.workspace_id,e.test_case_id)
       WHERE e.organization_id=@org AND e.workspace_id=@work AND e.kind=@kind
       """,new NpgsqlParameter("org",scope.OrganizationId),new NpgsqlParameter("work",scope.WorkspaceId),new NpgsqlParameter("kind",EngineeringRules.Kind(kind)));
     public Task<EngineeringEntry?> FindAsync(RecordScope scope,string kind,Guid id,CancellationToken ct)=>Rows(scope,kind).SingleOrDefaultAsync(x=>x.Id==id,ct);
@@ -40,7 +41,7 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
         var project=await Rows(scope,"project").SingleOrDefaultAsync(x=>x.Id==projectId,ct);
         if(project is null)return null;
         var records=new List<EngineeringEntry>();
-        foreach(var kind in new[]{"component","bom","checklist","robot-model","firmware","validation","handover"})
+        foreach(var kind in new[]{"component","bom","checklist","robot-model","firmware","validation","handover","test-case"})
         {
             var rows=await Rows(scope,kind).Where(x=>x.ProjectId==project.Id&&x.ProfileId==project.ProfileId&&x.ProfileRevision==project.ProfileRevision)
                 .OrderBy(x=>x.Code).ThenBy(x=>x.Id).Take(maxRecords-records.Count+1).ToListAsync(ct);
@@ -194,6 +195,31 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
             return "engineering-record.created";
         },ct);
     }
+    public Task<SavedIdentity> LinkTestCaseAsync(SessionPrincipal actor,Guid validationId,LinkValidationCase request,CancellationToken ct)
+    {
+        if(request.Version==Guid.Empty||request.TestCaseId==Guid.Empty||request.TestCaseVersion==Guid.Empty)throw new ArgumentException("Current evidence and reviewed test case versions required.");
+        var reference=IdentityRules.Name(request.RollbackReference,120);
+        return writes.ExecuteAsync(actor,validationId,async(c,tx,now,next)=>{
+            await using var command=new NpgsqlCommand("""
+              UPDATE engineering_records e SET test_case_id=@case,test_case_version=@case_version,rollback_reference=@reference,
+                version=@next,updated_by=@actor,updated_at=@now
+              WHERE e.organization_id=@org AND e.workspace_id=@work AND e.id=@id AND e.version=@expected
+                AND e.kind='validation' AND e.lifecycle='draft' AND e.test_case_id IS NULL AND e.evidence_source IS NOT NULL
+                AND EXISTS(SELECT 1 FROM engineering_records r WHERE
+                  (r.organization_id,r.workspace_id,r.project_id,r.profile_id,r.profile_revision,r.category)=
+                  (e.organization_id,e.workspace_id,e.project_id,e.profile_id,e.profile_revision,e.category)
+                  AND r.id=@case AND r.version=@case_version AND r.kind='test-case' AND r.lifecycle='reviewed')
+                AND EXISTS(SELECT 1 FROM equipment_profiles p WHERE
+                  (p.organization_id,p.workspace_id,p.id,p.approved_revision)=(e.organization_id,e.workspace_id,e.profile_id,e.profile_revision) AND p.lifecycle='approved')
+                AND EXISTS(SELECT 1 FROM engineering_records p WHERE
+                  (p.organization_id,p.workspace_id,p.id)=(e.organization_id,e.workspace_id,e.project_id) AND p.lifecycle<>'retired')
+              """,c,tx);
+            IdentityWrite.Bind(command,actor,validationId,now,next);command.Parameters.AddWithValue("case",request.TestCaseId);
+            command.Parameters.AddWithValue("case_version",request.TestCaseVersion);command.Parameters.AddWithValue("expected",request.Version);command.Parameters.AddWithValue("reference",reference);
+            if(await command.ExecuteNonQueryAsync(ct)!=1)throw new RecordVersionConflictException();
+            return "engineering-validation.case-linked";
+        },ct);
+    }
     public Task<ReusedBomReceipt> ReuseBomAsync(SessionPrincipal actor,Guid targetId,ReuseReviewedBom r,CancellationToken ct)=>ReuseRequirements(actor,targetId,r,false,ct);
     public Task<ReusedBomReceipt> ReuseChecklistAsync(SessionPrincipal actor,Guid targetId,ReuseReviewedBom r,CancellationToken ct)=>ReuseRequirements(actor,targetId,r,true,ct);
     private async Task<ReusedBomReceipt> ReuseRequirements(SessionPrincipal actor,Guid targetId,ReuseReviewedBom r,bool checklist,CancellationToken ct)
@@ -267,10 +293,16 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
               AND (e.project_id IS NULL OR EXISTS(SELECT 1 FROM engineering_records p WHERE (p.organization_id,p.workspace_id,p.id)=(e.organization_id,e.workspace_id,e.project_id) AND p.lifecycle<>'retired'))
               """;
             if(action=="edited"&&data?.Digest is not null)condition+=" AND (e.digest=@digest OR NOT EXISTS(SELECT 1 FROM stored_evidence_artifacts a WHERE a.record_id=e.id))";
-            if(kind=="validation"&&action=="edited")condition+=" AND NOT EXISTS(SELECT 1 FROM stored_evidence_artifacts a WHERE a.record_id=e.id AND a.filename IN ('simulation-result.json','inspection-result.json','virtual-authority-rehearsal.json','joint-calibration.json'))";
+            if(kind=="validation"&&action=="edited")condition+=" AND e.test_case_id IS NULL AND NOT EXISTS(SELECT 1 FROM stored_evidence_artifacts a WHERE a.record_id=e.id AND a.filename IN ('simulation-result.json','inspection-result.json','virtual-authority-rehearsal.json','joint-calibration.json'))";
             var independentReview=kind=="checklist"&&action=="reviewed";
             if(independentReview)condition+=" AND (e.category IS NULL OR NOT(e.category=ANY(@independent)) OR (e.created_by<>@actor AND e.updated_by<>@actor))";
-            if(kind=="validation"&&action=="reviewed")condition+=" AND e.evidence_source IS NOT NULL";
+            if(kind=="test-case"&&action=="reviewed")condition+=" AND e.created_by<>@actor AND e.updated_by<>@actor";
+            if(kind=="validation"&&action=="reviewed")condition+="""
+               AND e.evidence_source IS NOT NULL AND (e.test_case_id IS NULL OR (
+                 e.created_by<>@actor AND e.updated_by<>@actor
+                 AND EXISTS(SELECT 1 FROM engineering_records r WHERE r.id=e.test_case_id AND r.version=e.test_case_version AND r.lifecycle='reviewed')
+                 AND (e.evidence_source='not-executed' OR EXISTS(SELECT 1 FROM stored_evidence_artifacts a WHERE a.record_id=e.id AND a.digest=e.digest AND encode(sha256(a.payload),'hex')=e.digest))))
+               """;
             await using var cmd=new NpgsqlCommand($"UPDATE engineering_records e SET {update},updated_by=@actor,updated_at=@now,version=@next WHERE e.organization_id=@org AND e.workspace_id=@work AND e.kind=@kind AND e.id=@id AND e.version=@expected AND {condition}",c,tx);
             IdentityWrite.Bind(cmd,actor,id,now,next);cmd.Parameters.AddWithValue("kind",kind);cmd.Parameters.AddWithValue("expected",version);
             if(independentReview)cmd.Parameters.AddWithValue("independent",PilotEvidenceRequirements.IndependentReviewCategories.ToArray());

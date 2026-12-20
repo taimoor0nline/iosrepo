@@ -17,7 +17,7 @@ public static class ExternalResultRules
     };
     public static ValidatedResultManifest Parse(ImportResultManifest request,DateTimeOffset now)
     {
-        var bytes=StoredEvidenceRules.Decode(request.Base64);
+        var bytes=StoredEvidenceRules.Decode(request.Base64,StoredEvidenceRules.ManifestMaxBytes);
         ExternalResultManifest result;
         try
         {

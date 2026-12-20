@@ -132,6 +132,11 @@ export default function Shell({
                   icon: ClipboardCheck,
                 },
                 {
+                  href: "/validation-test-cases",
+                  text: "Validation test cases",
+                  icon: ClipboardCheck,
+                },
+                {
                   href: "/validation-evidence",
                   text: "Validation evidence",
                   icon: ClipboardCheck,

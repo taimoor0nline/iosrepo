@@ -16,7 +16,7 @@ public sealed class R24StoredEvidenceTests
         var profileId=profile.GetProperty("id").GetGuid();
         await Read(await f.H.Client.PostAsJsonAsync("/api/v1/equipment-profiles/"+profileId+"/approve",new {version=profile.GetProperty("version").GetGuid(),approvalReference="REVIEW"}));
         var project=await Read(await f.H.Client.PostAsJsonAsync("/api/v1/engineering/project",new {profileId,data=new {code="PROJ",name="Project",reference="R",detail="Fixture project"}}));
-        var bytes="Example simulator evidence"u8.ToArray();
+        var bytes=Enumerable.Range(0,65536).Select(i=>(byte)(i%251)).ToArray();
         var digest=StoredEvidenceRules.Digest(bytes);
         var data=new {code="TEST",name="SIL",reference="Fixture run",detail="Report",category="sil",outcome="pass",digest,occurredAt=DateTimeOffset.UtcNow,evidenceSource="fixture"};
         var record=await Read(await f.H.Client.PostAsJsonAsync("/api/v1/engineering/validation",new {projectId=project.GetProperty("id").GetGuid(),data}));
@@ -26,7 +26,7 @@ public sealed class R24StoredEvidenceTests
         Assert.Equal("not-stored",(await Read(await f.H.Client.GetAsync(route+"/artifact"))).GetProperty("state").GetString());
         object File(byte[] payload,Guid v)=>new {version=v,fileName="fixture.txt",base64=Convert.ToBase64String(payload)};
         Assert.Equal(HttpStatusCode.Conflict,(await f.H.Client.PostAsJsonAsync(route+"/artifact",File("wrong"u8.ToArray(),version))).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest,(await f.H.Client.PostAsJsonAsync(route+"/artifact",File(new byte[16385],version))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,(await f.H.Client.PostAsJsonAsync(route+"/artifact",File(new byte[StoredEvidenceRules.MaxBytes+1],version))).StatusCode);
         var saved=await Read(await f.H.Client.PostAsJsonAsync(route+"/artifact",File(bytes,version)));
         var verified=await Read(await f.H.Client.GetAsync(route+"/artifact"));
         Assert.Equal("verified",verified.GetProperty("state").GetString());
