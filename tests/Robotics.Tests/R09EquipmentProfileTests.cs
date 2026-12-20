@@ -56,6 +56,17 @@ public sealed class R09EquipmentProfileTests
         viewer.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",vlogin.GetProperty("token").GetString());
         Assert.Equal(HttpStatusCode.OK,(await viewer.GetAsync(Root+"/"+id)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden,(await viewer.PostAsJsonAsync(Root+"/"+id+"/retire",new {version=approvedVersion})).StatusCode);
+        var target=await f.Asset(await f.Site("TEMPLATE-SITE"),"TEMPLATE-ASSET");
+        var reuse=new {version=approvedVersion,assetId=target,revision=1,compatibilityReference="OEM-COMPAT-01"};
+        Assert.Equal(HttpStatusCode.Forbidden,(await viewer.PostAsJsonAsync(Root+"/"+id+"/reuse",reuse)).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict,(await other.PostAsJsonAsync(Root+"/"+id+"/reuse",reuse)).StatusCode);
+        var copied=await Read(await f.H.Client.PostAsJsonAsync(Root+"/"+id+"/reuse",reuse));
+        var copy=await Read(await f.H.Client.GetAsync(Root+"/"+copied.GetProperty("id").GetGuid()));
+        Assert.Equal("draft",copy.GetProperty("lifecycle").GetString());
+        Assert.Equal(id,copy.GetProperty("copiedFromId").GetGuid());
+        Assert.Equal("OEM-COMPAT-01",copy.GetProperty("compatibilityReference").GetString());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null,copy.GetProperty("approvedRevision").ValueKind);
+        Assert.Equal(HttpStatusCode.Conflict,(await f.H.Client.PostAsJsonAsync(Root+"/"+id+"/reuse",reuse)).StatusCode);
         await Read(await f.H.Client.PostAsJsonAsync(Root+"/"+id+"/retire",new {version=approvedVersion}));
         var retired=await Read(await f.H.Client.GetAsync(Root+"/"+id));
         Assert.Equal("retired",retired.GetProperty("lifecycle").GetString());

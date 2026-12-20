@@ -23,7 +23,11 @@ import { MutationForm, RecordDetails } from "./Forms";
 import { Lookup } from "./Workspace";
 import { useIdentity } from "./Shell";
 import BomReuse from "./BomReuse";
-import { StoredEvidenceAttach, StoredEvidenceSummary } from "./StoredEvidence";
+import {
+  ResultManifestImport,
+  StoredEvidenceAttach,
+  StoredEvidenceSummary,
+} from "./StoredEvidence";
 import { ArtifactDigest, UrdfAttach, UrdfSummary } from "./RobotStructures";
 
 export const engineeringModules = {
@@ -50,6 +54,7 @@ type Row = Audited & {
   unit: string | null;
   outcome: string | null;
   evidenceSource: string | null;
+  importedResult: boolean;
   copiedFromId: string | null;
   copyReference: string | null;
   digest: string | null;
@@ -85,7 +90,7 @@ const categories: Record<string, string[]> = {
     "rp2350",
     "other",
   ],
-  validation: ["sil", "hil", "bench", "site"],
+  validation: ["sil", "hil", "bench", "site", "inspection"],
 };
 const labels: Record<string, [string, string]> = {
   project: ["Scope / document reference", "Project objective and scope"],
@@ -144,6 +149,7 @@ export default function Engineering({ module }: { module: Module }) {
     | "urdf"
     | "reuse"
     | "artifact"
+    | "import-result"
     | null
   >(null);
   const [row, setRow] = useState<Row | null>(null),
@@ -296,6 +302,8 @@ export default function Engineering({ module }: { module: Module }) {
     { key: "lifecycle", label: "Status", sort: true, cell: (x) => x.lifecycle },
     ...auditColumns<Row>(),
   ];
+  if (action === "import-result")
+    return <ResultManifestImport close={close} saved={saved} />;
   if (action === "create" || action === "edit")
     return (
       <>
@@ -440,6 +448,10 @@ export default function Engineering({ module }: { module: Module }) {
                         External simulation
                       </option>
                     </>
+                  ) : form.category === "inspection" ? (
+                    <option value="external-perception">
+                      External inspection / perception
+                    </option>
                   ) : (
                     <option value="measured">Measured hardware evidence</option>
                   )}
@@ -581,6 +593,13 @@ export default function Engineering({ module }: { module: Module }) {
       <PageHeader
         title={title}
         create={manage ? () => open("create") : undefined}
+        actions={
+          manage && kind === "validation" ? (
+            <button className="btn" onClick={() => open("import-result")}>
+              <FileUp size={16} /> Import result
+            </button>
+          ) : undefined
+        }
       />
       {notice && (
         <p role="status" className="panel p-3 mb-3">
@@ -598,7 +617,7 @@ export default function Engineering({ module }: { module: Module }) {
             <IconButton label={"View " + r.name} click={() => open("view", r)}>
               <Eye size={16} />
             </IconButton>
-            {manage && r.lifecycle === "draft" && (
+            {manage && r.lifecycle === "draft" && !r.importedResult && (
               <>
                 <IconButton
                   label={"Edit " + r.name}
@@ -611,6 +630,7 @@ export default function Engineering({ module }: { module: Module }) {
             {manage && r.lifecycle !== "retired" && (
               <RowMenu label={"More actions for " + r.name}>
                 {r.lifecycle === "draft" &&
+                  !r.importedResult &&
                   (kind === "firmware" ||
                     (kind === "validation" &&
                       r.evidenceSource !== "not-executed")) && (

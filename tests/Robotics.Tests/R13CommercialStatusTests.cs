@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Robotics.Domain.Records;
+using Robotics.Application.Integrations;
 using Xunit;
 
 namespace Robotics.Tests;
@@ -11,10 +12,29 @@ namespace Robotics.Tests;
 public sealed class R13CommercialStatusTests
 {
     [Fact]
+    public async Task Standalone_capture_never_calls_provider_and_opt_in_requires_enabled_integration()
+    {
+        var status=new StubStatus();
+        var scope=new RecordScope(Guid.NewGuid(),Guid.NewGuid());
+        var policy=new CommercialCapturePolicy(new(),status,TimeProvider.System);
+        Assert.Equal(CaptureEntitlement.Allowed,await policy.CheckAsync(scope,default));
+        Assert.Equal(0,status.Calls);
+        Assert.Throws<InvalidOperationException>(()=>new CommercialSettings{EnforceSimulationCapture=true}.Validate(false));
+    }
+    private sealed class StubStatus:ICommercialStatus
+    {
+        public int Calls {get;private set;}
+        public Task<CommercialStatus> ReadAsync(RecordScope scope,CancellationToken ct)
+        {
+            Calls++;
+            return Task.FromResult(new CommercialStatus("unavailable",null,null,null,null,null));
+        }
+    }
+    [Fact]
     public async Task Tenant_bound_status_is_read_only_fresh_and_fails_closed_on_provider_error()
     {
         const string key="sk_commercial_fixture_not_real";
-        const string feature="axonforge.monitoring";
+        const string feature="axonforge.simulation-capture";
         var tenant=Guid.NewGuid();
         var scope=new RecordScope(Guid.NewGuid(),Guid.NewGuid());
         var file=Path.GetTempFileName();
@@ -38,7 +58,7 @@ public sealed class R13CommercialStatusTests
                 }));
             await upstream.StartAsync();
             await using var h=await IdentityHarness.CreateScopedAsync(scope,true,"--Commercial:Enabled=true",
-                "--Commercial:BaseUrl="+upstream.Urls.Single(),"--Commercial:AllowLoopbackFixture=true","--Commercial:FeatureCode="+feature,
+                "--Commercial:EnforceSimulationCapture=true","--Commercial:BaseUrl="+upstream.Urls.Single(),"--Commercial:AllowLoopbackFixture=true","--Commercial:FeatureCode="+feature,
                 "--Commercial:Mappings:0:TenantId="+tenant,"--Commercial:Mappings:0:OrganizationId="+scope.OrganizationId,
                 "--Commercial:Mappings:0:WorkspaceId="+scope.WorkspaceId,"--Commercial:Mappings:0:KeyFile="+file);
             const string path="/api/v1/workspace/commercial-status";
@@ -52,9 +72,14 @@ public sealed class R13CommercialStatusTests
             using var unauthenticated=new HttpClient{BaseAddress=h.Client.BaseAddress};
             Assert.Equal(HttpStatusCode.Unauthorized,(await unauthenticated.GetAsync(path)).StatusCode);
             Assert.Equal(20,(await Status("active")).GetProperty("ceiling").GetInt32());
+            var capture="/api/v1/integrations/handoff/assets/"+Guid.NewGuid()+"/capture?channelId="+Guid.NewGuid()+"&observedFrom=2026-12-19T00:00:00Z&observedToExclusive=2026-12-20T00:00:00Z";
+            // Valid entitlement passes the commercial gate; unknown asset remains a scoped 404.
+            Assert.Equal(HttpStatusCode.NotFound,(await h.Client.GetAsync(capture)).StatusCode);
             enabled=false;await Status("not-entitled");
+            Assert.Equal(HttpStatusCode.Forbidden,(await h.Client.GetAsync(capture)).StatusCode);
             active=false;await Status("inactive");
             active=enabled=true;wrongTenant=true;await Status("unavailable");
+            Assert.Equal(HttpStatusCode.ServiceUnavailable,(await h.Client.GetAsync(capture)).StatusCode);
             wrongTenant=false;expired=true;await Status("unavailable");
             expired=false;available=false;await Status("unavailable");
             available=true;File.Delete(file);await Status("unavailable");

@@ -66,7 +66,8 @@ test("equipment profile revision is reviewed and locked through the real registr
     .getByRole("row")
     .filter({
       has: page.getByRole("cell", { name: "Motor documentation", exact: true }),
-    });
+    })
+    .filter({ has: page.getByRole("cell", { name: "1", exact: true }) });
   await expect(
     row.getByRole("cell", { name: "approved", exact: true }),
   ).toBeVisible();
@@ -77,6 +78,31 @@ test("equipment profile revision is reviewed and locked through the real registr
     .getByRole("button", { name: "View Motor documentation", exact: true })
     .click();
   await expect(page.getByText("VIRTUAL-REVIEW", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Close dialog", exact: true }).click();
+  await row
+    .getByRole("button", {
+      name: "Reuse profile Motor documentation",
+      exact: true,
+    })
+    .click();
+  await page.getByLabel("New revision", { exact: true }).fill("2");
+  await page
+    .getByLabel("Compatibility review reference", { exact: true })
+    .fill("E2E-COMPAT");
+  await page.getByRole("button", { name: "Create draft", exact: true }).click();
+  const copied = page
+    .getByRole("row")
+    .filter({
+      has: page.getByRole("cell", { name: "Motor documentation", exact: true }),
+    })
+    .filter({ has: page.getByRole("cell", { name: "2", exact: true }) });
+  await expect(
+    copied.getByRole("cell", { name: "draft", exact: true }),
+  ).toBeVisible();
+  await copied
+    .getByRole("button", { name: "View Motor documentation", exact: true })
+    .click();
+  await expect(page.getByText("E2E-COMPAT", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Close dialog", exact: true }).click();
   await row
     .getByRole("button", { name: "Retire Motor documentation", exact: true })

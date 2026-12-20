@@ -158,6 +158,7 @@ public static class RoboticsWebApp
             var commercial=builder.Configuration.GetSection("Commercial").Get<CommercialSettings>()??new CommercialSettings();
             var commercialOrigin=commercial.Validate(builder.Environment.IsDevelopment());
             builder.Services.AddSingleton(commercial);
+            builder.Services.AddScoped<CommercialCapturePolicy>();
             builder.Services.AddHttpClient<ICommercialStatus,CorePlatformCommercialStatus>(client=>
             {
                 client.BaseAddress=commercialOrigin;

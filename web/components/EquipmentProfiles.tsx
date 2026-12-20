@@ -1,6 +1,6 @@
 "use client";
 import { useState, type FormEvent } from "react";
-import { Eye, Pencil, ShieldCheck, Ban } from "lucide-react";
+import { Eye, Pencil, ShieldCheck, Ban, CopyPlus } from "lucide-react";
 import { api, type Audited } from "../lib/api";
 import { DataTable, auditColumns, timestamp, type Column } from "./DataTable";
 import {
@@ -28,6 +28,8 @@ type Profile = Audited & {
   approvedRevision: string | null;
   approvedAt: string | null;
   approvedBy: string | null;
+  copiedFromId: string | null;
+  compatibilityReference: string | null;
 };
 const root = "equipment-profiles";
 const initial = {
@@ -66,7 +68,7 @@ export default function EquipmentProfiles() {
   const me = useIdentity();
   const manage = me.permissions.includes("identity.manage");
   const [action, setAction] = useState<
-    "create" | "view" | "edit" | "approve" | "retire" | null
+    "create" | "view" | "edit" | "approve" | "retire" | "reuse" | null
   >(null);
   const [row, setRow] = useState<Profile | null>(null);
   const [form, setForm] = useState(initial);
@@ -103,6 +105,13 @@ export default function EquipmentProfiles() {
   }
   async function save() {
     if (action === "create") await api(root, "POST", form);
+    else if (row && action === "reuse")
+      await api(root + "/" + row.id + "/reuse", "POST", {
+        version: row.version,
+        assetId: form.assetId,
+        revision: form.revision,
+        compatibilityReference: approval,
+      });
     else if (row && action === "edit")
       await api(root + "/" + row.id, "PUT", {
         version: row.version,
@@ -218,6 +227,14 @@ export default function EquipmentProfiles() {
                 </IconButton>
               </>
             )}
+            {manage && x.lifecycle === "approved" && (
+              <IconButton
+                label={"Reuse profile " + x.name}
+                click={() => open("reuse", x)}
+              >
+                <CopyPlus size={16} />
+              </IconButton>
+            )}
             {manage && x.lifecycle !== "retired" && (
               <IconButton
                 label={"Retire " + x.name}
@@ -240,6 +257,8 @@ export default function EquipmentProfiles() {
               ["Model", row.model ?? "—"],
               ["Document / SOP reference", row.documentReference ?? "—"],
               ["Lifecycle", row.lifecycle],
+              ["Derived from profile", row.copiedFromId ?? "—"],
+              ["Compatibility review", row.compatibilityReference ?? "—"],
               ["Approval reference", row.approvalReference ?? "—"],
               ["Approved revision", row.approvedRevision ?? "—"],
               ["Approved by", row.approvedBy ?? "—"],
@@ -247,6 +266,45 @@ export default function EquipmentProfiles() {
             ]}
           />
         </Modal>
+      )}
+      {action === "reuse" && row && (
+        <MutationForm
+          title="Reuse approved profile as draft"
+          close={close}
+          save={save}
+          label="Create draft"
+        >
+          <p>
+            {row.manufacturer} / {row.model}. Confirm the target machine
+            compatibility; no approval is copied.
+          </p>
+          <Lookup
+            endpoint="assets"
+            label="Target asset"
+            value={form.assetId}
+            change={(v) => setForm((f) => ({ ...f, assetId: v }))}
+          />
+          <Field label="New revision">
+            <input
+              type="number"
+              min={1}
+              max={2147483647}
+              required
+              value={form.revision}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, revision: Number(e.target.value) }))
+              }
+            />
+          </Field>
+          <Field label="Compatibility review reference">
+            <input
+              required
+              maxLength={120}
+              value={approval}
+              onChange={(e) => setApproval(e.target.value)}
+            />
+          </Field>
+        </MutationForm>
       )}
       {action === "edit" && row && (
         <MutationForm title="Edit draft profile" close={close} save={save}>

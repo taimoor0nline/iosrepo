@@ -7,6 +7,7 @@ namespace Robotics.Application.Assets;
 public sealed record AttachEvidence(Guid Version,string FileName,string Base64);
 public sealed record EvidenceVerification(Guid RecordId,string State,string? FileName,int? Size,string? DeclaredDigest,string? StoredDigest,
     Guid? AttachedBy,DateTimeOffset? AttachedAt);
+public sealed record EvidenceDownload(string FileName,string Digest,string Base64);
 public static class StoredEvidenceRules
 {
     public const int MaxBytes=16384;
@@ -32,5 +33,6 @@ public static class StoredEvidenceRules
 public interface IStoredEvidence
 {
     Task<EvidenceVerification> VerifyAsync(RecordScope scope,string kind,Guid id,CancellationToken ct);
+    Task<EvidenceDownload> DownloadAsync(RecordScope scope,string kind,Guid id,CancellationToken ct);
     Task<SavedIdentity> AttachAsync(SessionPrincipal actor,string kind,Guid id,AttachEvidence request,CancellationToken ct);
 }

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState, type FormEvent } from "react";
+import { Download } from "lucide-react";
 import { api } from "../lib/api";
 import { Details, ErrorState, Field, FormActions, PageHeader } from "./Ui";
 import { timestamp } from "./DataTable";
@@ -24,7 +25,37 @@ export function StoredEvidenceSummary({
   id: string;
 }) {
   const [data, setData] = useState<Verification | null>(null),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [downloading, setDownloading] = useState(false),
+    [downloadError, setDownloadError] = useState("");
+  async function download() {
+    setDownloading(true);
+    setDownloadError("");
+    try {
+      const artifact = await api<{
+        fileName: string;
+        digest: string;
+        base64: string;
+      }>(endpoint(kind, id) + "/download");
+      if (artifact.digest !== data?.storedDigest)
+        throw Error("Artifact digest changed.");
+      const bytes = Uint8Array.from(atob(artifact.base64), (ch) =>
+        ch.charCodeAt(0),
+      );
+      const url = URL.createObjectURL(
+        new Blob([bytes], { type: "application/octet-stream" }),
+      );
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = artifact.fileName;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setDownloadError((e as Error).message);
+    } finally {
+      setDownloading(false);
+    }
+  }
   useEffect(() => {
     const c = new AbortController();
     api<Verification>(endpoint(kind, id), "GET", undefined, c.signal)
@@ -64,6 +95,19 @@ export function StoredEvidenceSummary({
               ]}
             />
           )}
+          {data.state === "verified" && (
+            <div>
+              <button
+                type="button"
+                className="btn"
+                disabled={downloading}
+                onClick={download}
+              >
+                <Download size={16} /> Download verified bytes
+              </button>
+            </div>
+          )}
+          {downloadError && <ErrorState error={downloadError} />}
           <p className="text-sm text-muted">
             Integrity does not establish authenticity, test execution or
             hardware acceptance.
@@ -135,6 +179,69 @@ export function StoredEvidenceAttach({
           }}
           busy={busy}
           label="Verify and store"
+        />
+      </form>
+    </>
+  );
+}
+
+export function ResultManifestImport({
+  close,
+  saved,
+}: {
+  close: () => void;
+  saved: () => void;
+}) {
+  const [file, setFile] = useState<File | null>(null),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!file || busy) return;
+    if (file.size < 1 || file.size > 16384) {
+      setError("Select a JSON manifest up to 16 KiB.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      await api("engineering/validation/import-result", "POST", {
+        base64: btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join("")),
+      });
+      saved();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <PageHeader title="Import external result" />
+      <form className="panel p-5 max-w-4xl grid gap-4" onSubmit={submit}>
+        <p>
+          Import a version 1 simulation or inspection JSON manifest linked to an
+          existing project and approved profile revision. The original bytes are
+          stored as draft evidence; the external result is not a physical
+          acceptance.
+        </p>
+        <Field label="Result manifest (JSON, up to 16 KiB)">
+          <input
+            type="file"
+            accept=".json,application/json"
+            required
+            disabled={busy}
+            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+          />
+        </Field>
+        {error && <ErrorState error={error} />}
+        <FormActions
+          close={() => {
+            if (!file || window.confirm("Discard selected file?")) close();
+          }}
+          busy={busy}
+          label="Import draft"
         />
       </form>
     </>

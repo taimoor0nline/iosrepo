@@ -4,9 +4,11 @@ import { X, Plus, MoreHorizontal } from "lucide-react";
 export function PageHeader({
   title,
   create,
+  actions,
 }: {
   title: string;
   create?: () => void;
+  actions?: ReactNode;
 }) {
   return (
     <header className="flex items-center justify-between gap-3 mb-5">
@@ -14,10 +16,15 @@ export function PageHeader({
         <p className="text-xs text-muted mb-1">Administration / {title}</p>
         <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
       </div>
-      {create && (
-        <button className="btn btn-primary" onClick={create}>
-          <Plus size={16} /> Create
-        </button>
+      {(create || actions) && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {actions}
+          {create && (
+            <button className="btn btn-primary" onClick={create}>
+              <Plus size={16} /> Create
+            </button>
+          )}
+        </div>
       )}
     </header>
   );

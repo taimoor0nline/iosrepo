@@ -10,7 +10,7 @@ public sealed record EditEngineeringRecord(Guid Version,EngineeringInput Data);
 public sealed record ReviewEngineeringRecord(Guid Version,string ReviewReference);
 public sealed record EngineeringEntry(Guid Id,string Kind,Guid? ProjectId,string? ProjectCode,Guid ProfileId,Guid ProfileRevision,string Code,string Name,
     string Reference,string Detail,string? Category,decimal? Quantity,string? Unit,string? Outcome,string? Digest,DateTimeOffset? OccurredAt,
-    string? EvidenceSource,Guid? CopiedFromId,string? CopyReference,string Lifecycle,string? ReviewReference,Guid? ReviewedBy,DateTimeOffset? ReviewedAt,
+    string? EvidenceSource,bool ImportedResult,Guid? CopiedFromId,string? CopyReference,string Lifecycle,string? ReviewReference,Guid? ReviewedBy,DateTimeOffset? ReviewedAt,
     Guid CreatedBy,DateTimeOffset CreatedAt,Guid UpdatedBy,DateTimeOffset UpdatedAt,Guid Version):IDirectoryEntry;
 
 public static class EngineeringRules
@@ -34,7 +34,7 @@ public static class EngineeringRules
             "checklist"=>category is "inspection" or "installation" or "commissioning" or "risk-review",
             "robot-model"=>category is "arm" or "mobile" or "quadruped" or "biped" or "other",
             "firmware"=>category is "esp32" or "stm32" or "arduino" or "raspberry-pi" or "jetson" or "rp2040" or "rp2350" or "other",
-            "validation"=>category is "sil" or "hil" or "bench" or "site",
+            "validation"=>category is "sil" or "hil" or "bench" or "site" or "inspection",
             _=>category is null
         };
         if(!validCategory)throw new ArgumentException("Invalid record category.");
@@ -45,6 +45,7 @@ public static class EngineeringRules
         if(kind=="validation"){
             var validSource=r.EvidenceSource=="not-executed"&&outcome=="blocked"||
                 category=="sil"&&(r.EvidenceSource is "fixture" or "external-simulation")||
+                category=="inspection"&&r.EvidenceSource=="external-perception"||
                 (category is "hil" or "bench" or "site") && r.EvidenceSource=="measured";
             if(!validSource)throw new ArgumentException("Declare evidence provenance; simulated evidence cannot be recorded as a physical pass.");
         }else if(r.EvidenceSource is not null)throw new ArgumentException("Evidence source is only valid for validation records.");
@@ -66,6 +67,7 @@ public interface IEngineeringRecords
     Task<PageResult<EngineeringEntry>> ListAsync(RecordScope scope,string kind,DirectoryFilters filters,CancellationToken ct);
     Task<EngineeringEntry?> FindAsync(RecordScope scope,string kind,Guid id,CancellationToken ct);
     Task<SavedIdentity> CreateAsync(SessionPrincipal actor,string kind,CreateEngineeringRecord r,CancellationToken ct);
+    Task<SavedIdentity> ImportResultAsync(SessionPrincipal actor,ImportResultManifest request,CancellationToken ct);
     Task<SavedIdentity> EditAsync(SessionPrincipal actor,string kind,Guid id,EditEngineeringRecord r,CancellationToken ct);
     Task<SavedIdentity> ReviewAsync(SessionPrincipal actor,string kind,Guid id,ReviewEngineeringRecord r,CancellationToken ct);
     Task<ReusedBomReceipt> ReuseBomAsync(SessionPrincipal actor,Guid targetId,ReuseReviewedBom r,CancellationToken ct);
