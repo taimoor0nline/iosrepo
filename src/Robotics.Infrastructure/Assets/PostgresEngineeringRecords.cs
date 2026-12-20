@@ -86,6 +86,10 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
                 Scope(exists,actor.Scope);exists.Parameters.AddWithValue("kind",kind);exists.Parameters.AddWithValue("id",id);
                 if(await exists.ExecuteScalarAsync(ct) is null)throw new KeyNotFoundException();throw new RecordVersionConflictException();
             }
+            if(kind=="robot-model"&&action=="edited"&&data is not null){
+                await using var stale=new NpgsqlCommand("DELETE FROM robot_model_structures WHERE organization_id=@org AND workspace_id=@work AND record_id=@id AND digest<>@digest",c,tx);
+                Scope(stale,actor.Scope);stale.Parameters.AddWithValue("id",id);stale.Parameters.AddWithValue("digest",data.Digest!);await stale.ExecuteNonQueryAsync(ct);
+            }
             return "engineering-record."+action;
         },ct);
     }
