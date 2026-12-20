@@ -158,29 +158,52 @@ test("equipment profiles allow only the scoped management workflow", () => {
 });
 
 test("scoped asset location and retention routes are allowed, not generic mutation", () => {
-  const id="12345678-1234-1234-1234-123456789abc";
-  assert.equal(permitted("PUT","assets/"+id+"/location"),true);
-  assert.equal(permitted("GET","telemetry-retention/status"),true);
-  assert.equal(permitted("PUT","telemetry-retention/"+id+"/schedule"),true);
-  assert.equal(permitted("POST","telemetry-retention/"+id+"/schedule"),false);
-  assert.equal(permitted("PUT","assets/"+id+"/operation"),false);
+  const id = "12345678-1234-1234-1234-123456789abc";
+  assert.equal(permitted("PUT", "assets/" + id + "/location"), true);
+  assert.equal(permitted("GET", "telemetry-retention/status"), true);
+  assert.equal(
+    permitted("PUT", "telemetry-retention/" + id + "/schedule"),
+    true,
+  );
+  assert.equal(
+    permitted("POST", "telemetry-retention/" + id + "/schedule"),
+    false,
+  );
+  assert.equal(permitted("PUT", "assets/" + id + "/operation"), false);
 });
 
 test("stored evidence routes are restricted to firmware and validation", () => {
-  const id="12345678-1234-1234-1234-123456789abc";
-  assert.equal(permitted("GET","engineering/validation/"+id+"/artifact"),true);
-  assert.equal(permitted("POST","engineering/firmware/"+id+"/artifact"),true);
-  assert.equal(permitted("POST","engineering/project/"+id+"/artifact"),false);
-  assert.equal(permitted("DELETE","engineering/validation/"+id+"/artifact"),false);
+  const id = "12345678-1234-1234-1234-123456789abc";
+  assert.equal(
+    permitted("GET", "engineering/validation/" + id + "/artifact"),
+    true,
+  );
+  assert.equal(
+    permitted("POST", "engineering/firmware/" + id + "/artifact"),
+    true,
+  );
+  assert.equal(
+    permitted("POST", "engineering/project/" + id + "/artifact"),
+    false,
+  );
+  assert.equal(
+    permitted("DELETE", "engineering/validation/" + id + "/artifact"),
+    false,
+  );
 });
 
 test("trend report is read only through the gateway", () => {
-  assert.equal(permitted("GET","observations/trend"),true);
-  assert.equal(permitted("POST","observations/trend"),false);
+  assert.equal(permitted("GET", "observations/trend"), true);
+  assert.equal(permitted("POST", "observations/trend"), false);
 });
 
 test("channel template reuse remains a named scoped route", () => {
-  const id="12345678-1234-1234-1234-123456789abc";
-  assert.equal(permitted("POST","channels/"+id+"/reuse"),true);
-  assert.equal(permitted("PUT","channels/"+id+"/reuse"),false);
+  const id = "12345678-1234-1234-1234-123456789abc";
+  assert.equal(permitted("POST", "channels/" + id + "/reuse"), true);
+  assert.equal(permitted("PUT", "channels/" + id + "/reuse"), false);
+});
+test("commercial verification is read-only through the BFF", () => {
+  assert.equal(permitted("GET", "workspace/commercial-status"), true);
+  assert.equal(permitted("POST", "workspace/commercial-status"), false);
+  assert.equal(permitted("PUT", "workspace/commercial-status"), false);
 });

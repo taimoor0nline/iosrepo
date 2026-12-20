@@ -1,5 +1,6 @@
 using Robotics.Api.Identity;
 using Robotics.Application.Identity;
+using Robotics.Application.Integrations;
 using Robotics.Application.Workspaces;
 using static Robotics.Api.Identity.SessionAuthenticationHandler;
 
@@ -11,6 +12,8 @@ public static class WorkspaceEndpoints
     {
         var group=app.MapGroup("/api/v1/workspace").RequireAuthorization(Permissions.IdentityManage);
         group.AddEndpointFilter(AdministrationEndpoints.HandleErrors);
+        group.MapGet("/commercial-status",async (ICommercialStatus commercial,HttpContext ctx,CancellationToken ct)=>
+            Results.Ok(await commercial.ReadAsync(VerifiedSession(ctx).Scope,ct)));
         group.MapGet("/context",async (IWorkspaceCatalog catalog,HttpContext ctx,CancellationToken ct)=>
         {
             var result=await catalog.ContextAsync(VerifiedSession(ctx).Scope,ct);

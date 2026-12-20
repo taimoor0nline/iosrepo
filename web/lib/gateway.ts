@@ -57,7 +57,12 @@ const routes: [string, RegExp][] = [
   ["GET", new RegExp("^edge-management(/(settings|" + id + "))?$")],
   ["POST", new RegExp("^edge-management(/" + id + "/(enrollment|revoke))?$")],
   ["PUT", new RegExp("^edge-management/" + id + "$")],
-  ["GET", new RegExp("^workspace/(context|" + catalog + "(/" + id + ")?)$")],
+  [
+    "GET",
+    new RegExp(
+      "^workspace/(commercial-status|context|" + catalog + "(/" + id + ")?)$",
+    ),
+  ],
   ["POST", new RegExp("^workspace/" + catalog + "$")],
   ["PUT", new RegExp("^workspace/(context|" + namedCatalog + "/" + id + ")$")],
   ["DELETE", new RegExp("^workspace/" + catalog + "/" + id + "$")],
