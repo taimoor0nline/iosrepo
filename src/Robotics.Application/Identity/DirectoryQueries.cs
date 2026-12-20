@@ -203,6 +203,22 @@ public sealed record DirectoryFilters(ListQuery Query, string? SortBy, string? S
         };
     }
 
+    public IOrderedQueryable<FleetEntry> Fleet(IQueryable<FleetEntry> scoped)
+    {
+        var rows=Audit(scoped);
+        if(Status is not null){
+            if(Status is not ("recent-measured" or "stale-measured" or "fixture-only" or "no-data"))throw new ArgumentException("Invalid telemetry status.");
+            rows=rows.Where(x=>x.DataStatus==Status);
+        }
+        if(Query.Search?.ToLowerInvariant() is {} term)rows=rows.Where(x=>x.Code.ToLower().Contains(term)||x.Name.ToLower().Contains(term)||x.SiteName.ToLower().Contains(term));
+        return SortBy switch {
+            null or "code"=>Sort(rows,x=>x.Code),"name"=>Sort(rows,x=>x.Name),"siteName"=>Sort(rows,x=>x.SiteName),"assetStatus"=>Sort(rows,x=>x.AssetStatus),
+            "dataStatus"=>Sort(rows,x=>x.DataStatus),"approvedChannels"=>Sort(rows,x=>x.ApprovedChannels),"measuredChannels"=>Sort(rows,x=>x.MeasuredChannels),
+            "onlineGateways"=>Sort(rows,x=>x.OnlineGateways),"lastGoodMeasuredAt"=>Sort(rows,x=>x.LastGoodMeasuredAt),"lastGoodFixtureAt"=>Sort(rows,x=>x.LastGoodFixtureAt),
+            "unacknowledgedAdvisories"=>Sort(rows,x=>x.UnacknowledgedAdvisories),"retrofitProjects"=>Sort(rows,x=>x.RetrofitProjects),_=>SortAudit(rows)
+        };
+    }
+
     private IQueryable<T> Audit<T>(IQueryable<T> rows) where T : IDirectoryEntry
     {
         var audit = Query.Audit;
