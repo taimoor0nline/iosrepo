@@ -66,6 +66,11 @@ public static class RoboticsWebApp
             options.AddPolicy("edge", context => RateLimitPartition.GetFixedWindowLimiter(
                 context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit=120, Window=TimeSpan.FromMinutes(1), QueueLimit=0 }));
+            // Anonymous entry points have separate budgets; recovery requests cannot exhaust the login bucket.
+            foreach(var lane in new[]{"public-recovery","federated-exchange"})
+                options.AddPolicy(lane,context=>RateLimitPartition.GetFixedWindowLimiter(
+                    context.Connection.RemoteIpAddress?.ToString()??"unknown",
+                    _=>new FixedWindowRateLimiterOptions{PermitLimit=20,Window=TimeSpan.FromMinutes(1),QueueLimit=0}));
             options.AddPolicy("login", context => RateLimitPartition.GetFixedWindowLimiter(
                 context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions

@@ -26,7 +26,7 @@ public static class IdentityEndpoints
         {
             var session=await federation.ExchangeAsync(request.AccessToken,ct);
             return session is null?Results.Unauthorized():Results.Ok(session);
-        }).AllowAnonymous().RequireRateLimiting("login");
+        }).AllowAnonymous().RequireRateLimiting("federated-exchange");
 
         group.MapGet("/me", (HttpContext context) =>
         {

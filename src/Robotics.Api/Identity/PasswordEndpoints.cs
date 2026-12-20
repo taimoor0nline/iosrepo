@@ -26,7 +26,7 @@ public static class PasswordEndpoints
         {
             await recovery.RequestAsync(request.Username, ct);
             return Results.Accepted(value:new { accepted=true });
-        }).AllowAnonymous().RequireRateLimiting("login");
+        }).AllowAnonymous().RequireRateLimiting("public-recovery");
 
         group.MapPost("/password/reset", async (ResetPasswordRequest request,
             IPasswordRecovery passwords, CancellationToken ct) =>

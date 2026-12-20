@@ -27,7 +27,7 @@ public sealed class PostgresSelfServiceRecovery(NpgsqlDataSource source, EmailOu
             WHERE a.username=@username AND a.enabled AND a.deleted_at IS NULL AND p.kind=0
               AND a.verified_email IS NOT NULL AND NOT (@manage=ANY(r.permissions))
               AND (a.recovery_expires_at IS NULL OR a.recovery_expires_at<=@now)
-            FOR UPDATE OF a
+            FOR UPDATE OF a,r
             """,connection,tx);
         find.Parameters.AddWithValue("username",normalized);
         find.Parameters.AddWithValue("manage",Permissions.IdentityManage);

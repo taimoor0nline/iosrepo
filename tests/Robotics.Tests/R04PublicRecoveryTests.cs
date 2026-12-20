@@ -52,5 +52,12 @@ public sealed class R04PublicRecoveryTests
         }
         (await h.Anonymous.PostAsJsonAsync("/api/v1/identity/password/reset",new ResetPasswordRequest(token,"Replacement fixture password 987"))).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.BadRequest,(await h.Anonymous.PostAsJsonAsync("/api/v1/identity/password/reset",new ResetPasswordRequest(token,"Replacement fixture password 987"))).StatusCode);
+        // Exhausting anonymous recovery has its own rate limit; it cannot consume the sign-in budget.
+        for(var i=0;i<17;i++)
+            Assert.Equal(HttpStatusCode.Accepted,(await h.Anonymous.PostAsJsonAsync(publicRequest,new{username="nobody"})).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests,(await h.Anonymous.PostAsJsonAsync(publicRequest,new{username="nobody"})).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await h.Anonymous.PostAsJsonAsync("/api/v1/identity/login",
+            new{username="recover.user",password="Replacement fixture password 987"})).StatusCode);
+
     }
 }

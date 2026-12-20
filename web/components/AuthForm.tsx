@@ -20,7 +20,7 @@ export default function AuthForm({
   const router = useRouter();
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (busy) return;
+    if (busy || requested) return;
     setBusy(true);
     setError("");
     try {

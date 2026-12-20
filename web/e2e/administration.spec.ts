@@ -26,6 +26,11 @@ test("connected administration workflows, grid filters, authorization and respon
     "If email recovery is available",
   );
   await page.getByRole("link", { name: "Return to sign in" }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(
+    page.getByRole("heading", { name: "Sign in", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
   await page.getByLabel("Username").fill("e2e-admin");
   await page.getByLabel("Password", { exact: true }).fill(adminPassword);
   await page.getByRole("button", { name: "Sign in" }).click();
