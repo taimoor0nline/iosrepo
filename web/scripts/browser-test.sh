@@ -43,6 +43,7 @@ cleanup() {
 }
 trap cleanup EXIT
 start_api() {
+  local i
   "${api[@]}" --urls "$AXONFORGE_API_URL" > /tmp/axonforge-e2e-api.log 2>&1 &
   api_pid=$!
   for i in {1..60}; do
