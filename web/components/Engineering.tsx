@@ -1,12 +1,28 @@
 "use client";
 import { useState, type FormEvent } from "react";
-import { Eye, Pencil, ShieldCheck, Ban, ArrowLeft, FileUp } from "lucide-react";
+import {
+  Eye,
+  Pencil,
+  ShieldCheck,
+  Ban,
+  ArrowLeft,
+  FileUp,
+  CopyPlus,
+} from "lucide-react";
 import { api, type Audited } from "../lib/api";
 import { DataTable, auditColumns, timestamp, type Column } from "./DataTable";
-import { ErrorState, Field, FormActions, IconButton, PageHeader } from "./Ui";
+import {
+  ErrorState,
+  Field,
+  FormActions,
+  IconButton,
+  PageHeader,
+  RowMenu,
+} from "./Ui";
 import { MutationForm, RecordDetails } from "./Forms";
 import { Lookup } from "./Workspace";
 import { useIdentity } from "./Shell";
+import BomReuse from "./BomReuse";
 import { ArtifactDigest, UrdfAttach, UrdfSummary } from "./RobotStructures";
 
 export const engineeringModules = {
@@ -33,6 +49,8 @@ type Row = Audited & {
   unit: string | null;
   outcome: string | null;
   evidenceSource: string | null;
+  copiedFromId: string | null;
+  copyReference: string | null;
   digest: string | null;
   occurredAt: string | null;
   lifecycle: string;
@@ -117,7 +135,7 @@ export default function Engineering({ module }: { module: Module }) {
   const me = useIdentity(),
     manage = me.permissions.includes("identity.manage");
   const [action, setAction] = useState<
-    "create" | "edit" | "view" | "review" | "retire" | "urdf" | null
+    "create" | "edit" | "view" | "review" | "retire" | "urdf" | "reuse" | null
   >(null);
   const [row, setRow] = useState<Row | null>(null),
     [form, setForm] = useState<Form>(blank);
@@ -125,11 +143,13 @@ export default function Engineering({ module }: { module: Module }) {
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [refresh, setRefresh] = useState(0);
+  const [notice, setNotice] = useState("");
   const outcome = kind === "checklist" || kind === "validation",
     digest =
       kind === "robot-model" || kind === "firmware" || kind === "validation";
   function open(a: typeof action, r: Row | null = null) {
     setAction(a);
+    setNotice("");
     setRow(r);
     setError("");
     setReview("");
@@ -452,6 +472,19 @@ export default function Engineering({ module }: { module: Module }) {
         </form>
       </>
     );
+  if (action === "reuse" && row)
+    return (
+      <BomReuse
+        target={row}
+        close={close}
+        saved={(count) => {
+          setNotice(
+            count + " draft BOM lines created; review them in Retrofit BOM.",
+          );
+          saved();
+        }}
+      />
+    );
   if (action === "urdf" && row)
     return <UrdfAttach row={row} close={close} saved={saved} />;
   if (action === "view" && row)
@@ -505,6 +538,18 @@ export default function Engineering({ module }: { module: Module }) {
               ...(digest
                 ? [["Declared SHA-256", row.digest ?? "—"] as [string, string]]
                 : []),
+              ...(kind === "bom"
+                ? [
+                    ["Derived from BOM record", row.copiedFromId ?? "—"] as [
+                      string,
+                      string,
+                    ],
+                    [
+                      "Compatibility review reference",
+                      row.copyReference ?? "—",
+                    ] as [string, string],
+                  ]
+                : []),
               ["Status", row.lifecycle],
               ["Review reference", row.reviewReference ?? "—"],
               ["Reviewed by", row.reviewedBy ?? "—"],
@@ -521,6 +566,11 @@ export default function Engineering({ module }: { module: Module }) {
         title={title}
         create={manage ? () => open("create") : undefined}
       />
+      {notice && (
+        <p role="status" className="panel p-3 mb-3">
+          {notice}
+        </p>
+      )}
       <DataTable
         endpoint={root}
         columns={columns}
@@ -540,29 +590,45 @@ export default function Engineering({ module }: { module: Module }) {
                 >
                   <Pencil size={16} />
                 </IconButton>
-                {kind === "robot-model" && (
-                  <IconButton
-                    label={"Import URDF " + r.name}
-                    click={() => open("urdf", r)}
-                  >
-                    <FileUp size={16} />
-                  </IconButton>
-                )}
-                <IconButton
-                  label={"Review " + r.name}
-                  click={() => open("review", r)}
-                >
-                  <ShieldCheck size={16} />
-                </IconButton>
               </>
             )}
             {manage && r.lifecycle !== "retired" && (
-              <IconButton
-                label={"Retire " + r.name}
-                click={() => open("retire", r)}
-              >
-                <Ban size={16} />
-              </IconButton>
+              <RowMenu label={"More actions for " + r.name}>
+                {r.lifecycle === "draft" && kind === "robot-model" && (
+                  <button
+                    type="button"
+                    className="btn justify-start"
+                    onClick={() => open("urdf", r)}
+                  >
+                    <FileUp size={16} /> Import URDF
+                  </button>
+                )}
+                {r.lifecycle === "draft" && kind === "project" && (
+                  <button
+                    type="button"
+                    className="btn justify-start"
+                    onClick={() => open("reuse", r)}
+                  >
+                    <CopyPlus size={16} /> Reuse reviewed BOM
+                  </button>
+                )}
+                {r.lifecycle === "draft" && (
+                  <button
+                    type="button"
+                    className="btn justify-start"
+                    onClick={() => open("review", r)}
+                  >
+                    <ShieldCheck size={16} /> Review
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn justify-start"
+                  onClick={() => open("retire", r)}
+                >
+                  <Ban size={16} /> Retire
+                </button>
+              </RowMenu>
             )}
           </>
         )}

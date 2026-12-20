@@ -18,7 +18,7 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
       SELECT e.id AS "Id",e.kind AS "Kind",e.project_id AS "ProjectId",p.code AS "ProjectCode",e.profile_id AS "ProfileId",e.profile_revision AS "ProfileRevision",
       e.code AS "Code",e.name AS "Name",e.reference AS "Reference",e.detail AS "Detail",e.category AS "Category",e.quantity AS "Quantity",
       e.unit AS "Unit",e.outcome AS "Outcome",e.digest AS "Digest",e.occurred_at AS "OccurredAt",
-      e.evidence_source AS "EvidenceSource",e.lifecycle AS "Lifecycle",e.review_reference AS "ReviewReference",e.reviewed_by AS "ReviewedBy",e.reviewed_at AS "ReviewedAt",
+      e.evidence_source AS "EvidenceSource",e.copied_from_id AS "CopiedFromId",e.copy_reference AS "CopyReference",e.lifecycle AS "Lifecycle",e.review_reference AS "ReviewReference",e.reviewed_by AS "ReviewedBy",e.reviewed_at AS "ReviewedAt",
       e.created_by AS "CreatedBy",e.created_at AS "CreatedAt",e.updated_by AS "UpdatedBy",e.updated_at AS "UpdatedAt",e.version AS "Version"
       FROM engineering_records e LEFT JOIN engineering_records p ON (p.organization_id,p.workspace_id,p.id)=(e.organization_id,e.workspace_id,e.project_id)
       WHERE e.organization_id=@org AND e.workspace_id=@work AND e.kind=@kind
@@ -60,6 +60,49 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
             if(await cmd.ExecuteNonQueryAsync(ct)!=1)throw new KeyNotFoundException();
             return "engineering-record.created";
         },ct);
+    }
+    public async Task<ReusedBomReceipt> ReuseBomAsync(SessionPrincipal actor,Guid targetId,ReuseReviewedBom r,CancellationToken ct)
+    {
+        if(targetId==Guid.Empty||r.SourceProjectId==Guid.Empty||targetId==r.SourceProjectId||r.Version==Guid.Empty)throw new ArgumentException("Distinct source and target projects and target version required.");
+        var prefix=IdentityRules.Name(r.CodePrefix,48);var reference=IdentityRules.Name(r.CompatibilityReference,120);
+        if(!prefix.All(ch=>char.IsAsciiLetterOrDigit(ch)||ch is '-' or '_' or '.'))throw new ArgumentException("Invalid BOM code prefix.");
+        var copied=new List<Guid>();
+        var saved=await writes.ExecuteAsync(actor,targetId,async(c,tx,now,next)=>{
+            await using var guard=new NpgsqlCommand("""
+              SELECT t.profile_id,t.profile_revision
+              FROM engineering_records t JOIN engineering_records s ON (s.organization_id,s.workspace_id)=(t.organization_id,t.workspace_id)
+              JOIN equipment_profiles tp ON (tp.organization_id,tp.workspace_id,tp.id,tp.approved_revision)=(t.organization_id,t.workspace_id,t.profile_id,t.profile_revision)
+              JOIN equipment_profiles sp ON (sp.organization_id,sp.workspace_id,sp.id,sp.approved_revision)=(s.organization_id,s.workspace_id,s.profile_id,s.profile_revision)
+              WHERE t.organization_id=@org AND t.workspace_id=@work AND t.id=@id AND t.kind='project' AND t.lifecycle='draft' AND t.version=@expected
+              AND s.id=@source AND s.kind='project' AND s.lifecycle='reviewed' AND tp.lifecycle='approved' AND sp.lifecycle='approved'
+              AND tp.manufacturer=sp.manufacturer AND tp.model=sp.model FOR UPDATE OF t
+              """,c,tx);
+            Scope(guard,actor.Scope);guard.Parameters.AddWithValue("id",targetId);guard.Parameters.AddWithValue("source",r.SourceProjectId);guard.Parameters.AddWithValue("expected",r.Version);
+            Guid profile,revision;
+            await using(var row=await guard.ExecuteReaderAsync(ct)){if(!await row.ReadAsync(ct))throw new ArgumentException("Select a reviewed source and draft target with approved profiles for the same manufacturer/model.");profile=row.GetGuid(0);revision=row.GetGuid(1);}
+            await using var count=new NpgsqlCommand("""
+              SELECT count(*) FROM (SELECT 1 FROM engineering_records WHERE organization_id=@org AND workspace_id=@work AND project_id=@source AND kind='bom' AND lifecycle='reviewed' LIMIT 101) q
+              """,c,tx);
+            Scope(count,actor.Scope);count.Parameters.AddWithValue("source",r.SourceProjectId);
+            if(Convert.ToInt64(await count.ExecuteScalarAsync(ct)) is <1 or >100)throw new ArgumentException("Reuse requires 1–100 reviewed source BOM lines.");
+            // Only specifications are copied. No serial inventory, approvals, inspection outcomes or validation evidence.
+            await using var insert=new NpgsqlCommand("""
+              INSERT INTO engineering_records(id,organization_id,workspace_id,kind,project_id,profile_id,profile_revision,code,name,reference,detail,quantity,unit,lifecycle,created_by,created_at,updated_by,updated_at,version,copied_from_id,copy_reference)
+              SELECT gen_random_uuid(),@org,@work,'bom',@id,@profile,@revision,@prefix||'-'||lpad(row_number() OVER(ORDER BY code,id)::text,3,'0'),
+                name,reference,detail,quantity,unit,'draft',@actor,@now,@actor,@now,gen_random_uuid(),id,@copy
+              FROM engineering_records WHERE organization_id=@org AND workspace_id=@work AND project_id=@source AND kind='bom' AND lifecycle='reviewed' RETURNING id
+              """,c,tx);
+            IdentityWrite.Bind(insert,actor,targetId,now,next);
+            insert.Parameters.AddWithValue("profile",profile);insert.Parameters.AddWithValue("revision",revision);insert.Parameters.AddWithValue("source",r.SourceProjectId);
+            insert.Parameters.AddWithValue("prefix",prefix);insert.Parameters.AddWithValue("copy",reference);
+            await using(var rows=await insert.ExecuteReaderAsync(ct)){while(await rows.ReadAsync(ct))copied.Add(rows.GetGuid(0));}
+            foreach(var id in copied)await RecordEvent(c,tx,actor.Scope,actor.ActorId,id,"engineering-bom.reused",now,ct);
+            await using var update=new NpgsqlCommand("UPDATE engineering_records SET version=@next,updated_at=@now,updated_by=@actor WHERE organization_id=@org AND workspace_id=@work AND id=@id AND version=@expected",c,tx);
+            IdentityWrite.Bind(update,actor,targetId,now,next);update.Parameters.AddWithValue("expected",r.Version);
+            if(await update.ExecuteNonQueryAsync(ct)!=1)throw new RecordVersionConflictException();
+            return "engineering-project.bom-reused";
+        },ct);
+        return new(saved.Id,saved.Version,copied.Count);
     }
     public Task<SavedIdentity> EditAsync(SessionPrincipal actor,string kind,Guid id,EditEngineeringRecord r,CancellationToken ct)=>
       Change(actor,kind,id,r.Version,"edited",EngineeringRules.Validate(kind,r.Data,clock.GetUtcNow()),null,ct);

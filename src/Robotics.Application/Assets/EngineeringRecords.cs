@@ -10,7 +10,7 @@ public sealed record EditEngineeringRecord(Guid Version,EngineeringInput Data);
 public sealed record ReviewEngineeringRecord(Guid Version,string ReviewReference);
 public sealed record EngineeringEntry(Guid Id,string Kind,Guid? ProjectId,string? ProjectCode,Guid ProfileId,Guid ProfileRevision,string Code,string Name,
     string Reference,string Detail,string? Category,decimal? Quantity,string? Unit,string? Outcome,string? Digest,DateTimeOffset? OccurredAt,
-    string? EvidenceSource,string Lifecycle,string? ReviewReference,Guid? ReviewedBy,DateTimeOffset? ReviewedAt,
+    string? EvidenceSource,Guid? CopiedFromId,string? CopyReference,string Lifecycle,string? ReviewReference,Guid? ReviewedBy,DateTimeOffset? ReviewedAt,
     Guid CreatedBy,DateTimeOffset CreatedAt,Guid UpdatedBy,DateTimeOffset UpdatedAt,Guid Version):IDirectoryEntry;
 
 public static class EngineeringRules
@@ -59,6 +59,8 @@ public static class EngineeringRules
             Unit=r.Unit?.Trim(),Digest=r.Digest?.ToLowerInvariant()};
     }
 }
+public sealed record ReuseReviewedBom(Guid Version,Guid SourceProjectId,string CodePrefix,string CompatibilityReference);
+public sealed record ReusedBomReceipt(Guid Id,Guid Version,int CopiedRecords);
 public interface IEngineeringRecords
 {
     Task<PageResult<EngineeringEntry>> ListAsync(RecordScope scope,string kind,DirectoryFilters filters,CancellationToken ct);
@@ -66,5 +68,6 @@ public interface IEngineeringRecords
     Task<SavedIdentity> CreateAsync(SessionPrincipal actor,string kind,CreateEngineeringRecord r,CancellationToken ct);
     Task<SavedIdentity> EditAsync(SessionPrincipal actor,string kind,Guid id,EditEngineeringRecord r,CancellationToken ct);
     Task<SavedIdentity> ReviewAsync(SessionPrincipal actor,string kind,Guid id,ReviewEngineeringRecord r,CancellationToken ct);
+    Task<ReusedBomReceipt> ReuseBomAsync(SessionPrincipal actor,Guid targetId,ReuseReviewedBom r,CancellationToken ct);
     Task<SavedIdentity> RetireAsync(SessionPrincipal actor,string kind,Guid id,ChangeEquipmentProfile r,CancellationToken ct);
 }
