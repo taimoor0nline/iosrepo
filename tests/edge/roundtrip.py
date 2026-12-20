@@ -132,6 +132,10 @@ def main():
                 result=subprocess.run([rust,command], input=stdin,text=True,env=client_env,capture_output=True,timeout=20)
                 assert result.returncode == 0, (command, result.stderr)
                 return result.stdout.strip()
+            def refuse(command, sample):
+                result=subprocess.run([rust,command], input=json.dumps(sample)+"\n",text=True,
+                    env=client_env,capture_output=True,timeout=20)
+                assert result.returncode != 0, "Invalid local sample was accepted"
             run("enroll",reg["enrollmentCode"]+"\n")
             assert run("once") == "online"
             detail=api(api_origin,"edge-management/"+reg["id"],scheme="Bearer",token=session)
@@ -143,7 +147,11 @@ def main():
                 "observedAt":observed.isoformat(),"value":27.25,"quality":"good"}
             # A local read-only simulator can enqueue while disconnected. This command creates
             # an observation, not a machine command. The server is deliberately unreachable.
+            refuse("queue",{**sample,"channelId":str(uuid.uuid4())})
+            refuse("queue",{**sample,"approvedRevision":str(uuid.uuid4())})
+            refuse("queue",{**sample,"quality":"invalid"})
             assert run("queue",json.dumps(sample)+"\n") == "queued"
+            refuse("queue",sample)  # Duplicate time violates approved minimum interval.
             assert run("once")=="offline"
             sample["observedAt"]=(observed+datetime.timedelta(seconds=5)).isoformat()
             sample["value"]=28.5
@@ -163,6 +171,7 @@ def main():
             api(api_origin,"edge-management/"+reg["id"]+"/revoke","POST",{"version":reg["version"]},"Bearer",session)
             assert run("once")=="revoked"
             assert run("once")=="revoked"
+            refuse("queue",{**sample,"observedAt":datetime.datetime.now(datetime.timezone.utc).isoformat()})
             assert (state_dir/"state.json").stat().st_mode & 0o077 == 0
             print("Rust edge agent: TLS enrollment, signed configuration, durable offline observations, lost-receipt recovery, restart, and revocation passed")
         finally:

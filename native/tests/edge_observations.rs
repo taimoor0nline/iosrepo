@@ -1,0 +1,28 @@
+use chrono::{Duration, TimeZone, Utc};
+use robotics_engine::edge::observations::{Channel, ChannelLease, Queue, Sample, MAX_PENDING};
+use uuid::Uuid;
+
+#[test]
+fn bounded_queue_preserves_all_pending_records_and_sequence_at_capacity() {
+    let now=Utc.with_ymd_and_hms(2026,12,20,12,0,0).unwrap();
+    let id=Uuid::from_u128(1);
+    let revision=Uuid::from_u128(2);
+    let lease=ChannelLease { expires_at:now+Duration::hours(1), channels:vec![Channel {
+        id, approved_revision:revision, source_kind:"fixture".into(),min_interval_seconds:5
+    }] };
+    let sample=|i:usize|Sample { channel_id:id,approved_revision:revision,observed_at:now-Duration::hours(1)+Duration::seconds(i as i64*5),value:i as f64,quality:"good".into() };
+    let mut queue=Queue::default();
+    for i in 0..MAX_PENDING { queue.accept(sample(i),&lease,now).unwrap(); }
+    assert_eq!(queue.pending.len(),64);
+    assert!(queue.accept(sample(64),&lease,now).is_err());
+    assert_eq!(queue.pending[0].sequence,1);
+    assert_eq!(queue.pending[63].sequence,64);
+    assert_eq!(queue.pending[63].value,63.0);
+    let bytes=serde_json::to_vec(&queue).unwrap();
+    let mut resumed:Queue=serde_json::from_slice(&bytes).unwrap();
+    assert!(resumed.valid());
+    resumed.pending.drain(..10);
+    resumed.accept(sample(64),&lease,now).unwrap();
+    assert_eq!(resumed.pending.last().unwrap().sequence,65);
+    assert_eq!(resumed.pending.first().unwrap().sequence,11);
+}

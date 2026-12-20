@@ -13,6 +13,8 @@ CorePlatform's existing README describes a reusable control plane per product de
 
 ## Deployment and trust boundaries
 
+See [SaaS edge and controller integration](saas-edge-and-controller-integration.md) for customer-side installation, supported/proposed controller boundaries and the separate physical commissioning gates.
+
 - Standalone: local identity, organizations, teams, workspaces, application database and local Rust runtime. CorePlatform is optional.
 - Integrated: verify identity and tenant mapping against supported CorePlatform API/token mechanisms; use server-to-server scoped credentials and cache entitlements with explicit expiry. Commercial outages cannot bypass local authorization or invalidate safe-stop capability.
 - UI uses Next.js App Router and a shared Tailwind CSS 4 component system aligned with CorePlatform's frontend stack. Use a same-origin authenticated application API/BFF design; never expose edge runtime credentials in browser clients.
