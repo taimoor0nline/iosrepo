@@ -25,7 +25,7 @@ CorePlatform's existing README describes a reusable control plane per product de
 
 Existing: native/, src/Robotics.Api/, src/Robotics.Domain/, src/Robotics.Application/, src/Robotics.Infrastructure/, tests/Robotics.Tests/.
 
-R02 supplies the scoped PostgreSQL registry, migrations, audit evidence and application/query contracts with explicit dependency direction. Actor/workspace anchors are not an identity provider. Registry HTTP routes stay unmapped until R03. R04 introduces the Next.js frontend and shared components. Later runtime crates will isolate transport, model, numerical algorithms and safety interfaces where the need is demonstrated. Do not scatter empty projects or fake modules.
+R02 supplies the scoped PostgreSQL registry, migrations, audit evidence and application/query contracts with explicit dependency direction. Actor/workspace anchors are not an identity provider. R03 iteration 1 exposes only authenticated asset reads and local identity routes; other registry operations remain unmapped. R04 introduces the Next.js frontend and shared components. Later runtime crates will isolate transport, model, numerical algorithms and safety interfaces where the need is demonstrated. Do not scatter empty projects or fake modules.
 
 ## Safety and validation
 
@@ -44,3 +44,4 @@ R03 covers local login/logout, password recovery, session revocation, user creat
 - Application owns tenant/site/workspace, asset configuration, commissioning/change approvals, versioned profiles, telemetry retention, alerts, diagnostic evidence, audit and reports. Separate equipment approval from ordinary CRUD roles; preserve local protection and ownership.
 - Use existing digital-twin/analysis/training/perception services as optional data consumers. Provide versioned export/handoff with equipment identity, revision, units, timestamps and evidence provenance. Do not deploy private source or dependency credentials in public repository.
 - The later equipment-specific control lane must be separately commissioned and evaluated by qualified engineers. No default write path, generic PLC/ECU command console, Internet actuator interface or safety-controller replacement. Avoid creating a parallel SCADA or general simulator.
+

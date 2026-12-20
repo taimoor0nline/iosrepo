@@ -1,0 +1,92 @@
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.RateLimiting;
+using Npgsql;
+using Robotics.Api.Identity;
+using Robotics.Application.Identity;
+using Robotics.Infrastructure.Identity;
+using Microsoft.EntityFrameworkCore;
+using Robotics.Application.Lists;
+using Robotics.Application.Persistence;
+using Robotics.Infrastructure.Persistence;
+
+namespace Robotics.Api;
+
+public static class RoboticsWebApp
+{
+    public static WebApplication Build(string[] args)
+    {
+        var builder = WebApplication.CreateBuilder(args);
+        builder.Services.AddProblemDetails();
+        builder.Services.AddOpenApi();
+        builder.Services.AddAuthentication(SessionAuthenticationHandler.SchemeName)
+            .AddScheme<AuthenticationSchemeOptions, SessionAuthenticationHandler>(SessionAuthenticationHandler.SchemeName, _ => {});
+        builder.Services.AddAuthorization(options =>
+        {
+            options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
+            foreach (var permission in Permissions.All)
+                options.AddPolicy(permission, policy => policy.RequireAuthenticatedUser()
+                    .RequireClaim(SessionAuthenticationHandler.PermissionClaim, permission));
+        });
+        builder.Services.AddRateLimiter(options =>
+        {
+            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.AddFixedWindowLimiter("login", limiter =>
+            {
+                limiter.PermitLimit = 20;
+                limiter.Window = TimeSpan.FromMinutes(1);
+                limiter.QueueLimit = 0;
+            });
+        });
+        var registryConnection = builder.Configuration.GetConnectionString("Registry");
+        if (!string.IsNullOrWhiteSpace(registryConnection))
+        {
+            builder.Services.AddDbContext<RegistryDbContext>(options => options.UseNpgsql(registryConnection));
+            builder.Services.AddScoped<IRegistryStore, RegistryStore>();
+            builder.Services.AddScoped<IAssetListReader, AssetListReader>();
+            builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(registryConnection));
+            builder.Services.AddSingleton(TimeProvider.System);
+            builder.Services.AddScoped<PostgresLocalIdentity>();
+            builder.Services.AddScoped<ILocalIdentity>(sp => sp.GetRequiredService<PostgresLocalIdentity>());
+            builder.Services.AddScoped<IIdentityBootstrap>(sp => sp.GetRequiredService<PostgresLocalIdentity>());
+        }
+        builder.Services.AddHttpClient<EngineClient>(client =>
+        {
+            client.BaseAddress = new Uri(builder.Configuration["ROBOTICS_ENGINE_URL"] ?? "http://127.0.0.1:5081");
+            client.Timeout = TimeSpan.FromSeconds(3);
+        });
+        var app = builder.Build();
+        app.UseExceptionHandler();
+        app.Use(async (context, next) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            await next(context);
+        });
+        app.UseRateLimiter();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        if (app.Environment.IsDevelopment()) app.MapOpenApi().RequireAuthorization();
+        if (!string.IsNullOrWhiteSpace(registryConnection))
+        {
+            app.MapLocalIdentity();
+            app.MapProtectedRegistry();
+        }
+        app.MapPost("/kinematics/forward", async (ArmRequest arm, EngineClient engine, CancellationToken ct) =>
+        {
+            if (!arm.IsValid()) return Results.BadRequest("Lengths must be positive and all inputs finite.");
+            try
+            {
+                using var response = await engine.ForwardAsync(arm, ct);
+                if (response.StatusCode == System.Net.HttpStatusCode.BadRequest)
+                    return Results.BadRequest("Invalid kinematics input.");
+                if (!response.IsSuccessStatusCode) return Results.StatusCode(502);
+                var position = await response.Content.ReadFromJsonAsync<Position>(cancellationToken: ct);
+                return position is null ? Results.StatusCode(502) : Results.Ok(position);
+            }
+            catch (HttpRequestException) { return Results.StatusCode(503); }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return Results.StatusCode(504); }
+            catch (System.Text.Json.JsonException) { return Results.StatusCode(502); }
+        }).RequireAuthorization(Permissions.KinematicsUse);
+        return app;
+    }
+}

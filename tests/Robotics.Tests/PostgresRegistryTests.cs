@@ -1,3 +1,10 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using Robotics.Api;
+using Robotics.Api.Contracts;
+using Robotics.Application.Identity;
+using Robotics.Infrastructure.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -26,6 +33,124 @@ public sealed class PostgresRegistryTests
         await using var command = new NpgsqlCommand(
             "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('identity_accounts','identity_sessions','identity_roles','identity_events')", connection);
         Assert.Equal(4L, (long)(await command.ExecuteScalarAsync())!);
+    }
+
+    [Fact]
+    public async Task Bootstrap_login_permissions_expiry_and_revocation_are_persisted()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await using var context = database.Open();
+        await context.Database.MigrateAsync();
+        await using var source = NpgsqlDataSource.Create(database.ConnectionString);
+        var clock = new TestClock(Now);
+        var identity = new PostgresLocalIdentity(source, clock);
+        var scope = new RecordScope(Guid.NewGuid(), Guid.NewGuid());
+        const string password = "Test-long-passphrase-42";
+        await identity.BootstrapAsync(scope, "Admin", "Administrator", password);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            identity.BootstrapAsync(new RecordScope(Guid.NewGuid(), Guid.NewGuid()), "other", "Other", password));
+        Assert.Null(await identity.SignInAsync("unknown", password));
+        Assert.Null(await identity.SignInAsync("admin", "wrong-password"));
+        var issued = Assert.IsType<IssuedSession>(await identity.SignInAsync(" ADMIN ", password));
+        Assert.Equal(Now.AddHours(8), issued.ExpiresAt);
+        var principal = Assert.IsType<SessionPrincipal>(await identity.AuthenticateAsync(issued.Token));
+        Assert.Equal(scope, principal.Scope);
+        Assert.Equal("Administrator", principal.DisplayName);
+        Assert.True(principal.HasPermission(Permissions.RegistryRead));
+        Assert.False(principal.HasPermission("machine.actuation"));
+        Assert.Null(await identity.AuthenticateAsync("invalid"));
+        // Role permission changes must apply to already-issued sessions.
+        await using var connection = new NpgsqlConnection(database.ConnectionString);
+        await connection.OpenAsync();
+        await using (var permissions = new NpgsqlCommand("UPDATE identity_roles SET permissions=ARRAY['kinematics.use']", connection))
+            await permissions.ExecuteNonQueryAsync();
+        var restricted = Assert.IsType<SessionPrincipal>(await identity.AuthenticateAsync(issued.Token));
+        Assert.False(restricted.HasPermission(Permissions.RegistryRead));
+        Assert.True(restricted.HasPermission(Permissions.KinematicsUse));
+        // Only hashes are persisted, never the bearer secret.
+        await using (var token = new NpgsqlCommand("SELECT encode(token_hash,'hex') FROM identity_sessions", connection))
+            Assert.NotEqual(issued.Token, (string)(await token.ExecuteScalarAsync())!);
+        await identity.RevokeAsync(principal);
+        Assert.Null(await identity.AuthenticateAsync(issued.Token));
+        var second = Assert.IsType<IssuedSession>(await identity.SignInAsync("admin", password));
+        clock.UtcNow = Now.AddHours(8);
+        Assert.Null(await identity.AuthenticateAsync(second.Token));
+        var third = Assert.IsType<IssuedSession>(await identity.SignInAsync("admin", password));
+        await using (var disable = new NpgsqlCommand("UPDATE identity_accounts SET enabled=false", connection))
+            await disable.ExecuteNonQueryAsync();
+        Assert.Null(await identity.AuthenticateAsync(third.Token));
+        Assert.Null(await identity.SignInAsync("admin", password));
+        await using (var audit = new NpgsqlCommand("SELECT count(*) FROM identity_events WHERE action='session.revoked'", connection))
+            Assert.Equal(1L, (long)(await audit.ExecuteScalarAsync())!);
+        await using (var audit = new NpgsqlCommand("SELECT count(*) FROM identity_events WHERE action='login.denied'", connection))
+            Assert.Equal(3L, (long)(await audit.ExecuteScalarAsync())!);
+    }
+
+    [Fact]
+    public async Task Protected_http_routes_deny_anonymous_and_restricted_accounts_and_scope_asset_lists()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await using var db = database.Open();
+        await db.Database.MigrateAsync();
+        var scope = new RecordScope(Guid.NewGuid(), Guid.NewGuid());
+        var otherScope = new RecordScope(scope.OrganizationId, Guid.NewGuid());
+        const string password = "Test-long-passphrase-42";
+        await using var source = NpgsqlDataSource.Create(database.ConnectionString);
+        await new PostgresLocalIdentity(source, TimeProvider.System).BootstrapAsync(scope, "manager", "Manager", password);
+
+        var actor = await db.Actors.SingleAsync(x => x.WorkspaceId == scope.WorkspaceId);
+        var site = new SiteRecord(Guid.NewGuid(), scope, "S-01", "Local", actor.Id, Now);
+        var store = new RegistryStore(db);
+        store.Add(scope, site);
+        var local = new AssetRecord(Guid.NewGuid(), scope, site.Id, "LOCAL", "Local asset", AssetStatus.Active, actor.Id, Now);
+        store.Add(scope, local);
+        await store.SaveAsync(scope, Guid.NewGuid());
+        var (otherActor, otherSite) = await SeedScope(db, otherScope);
+        var hidden = new AssetRecord(Guid.NewGuid(), otherScope, otherSite, "HIDDEN", "Hidden asset", AssetStatus.Active, otherActor, Now);
+        store.Add(otherScope, hidden);
+        await store.SaveAsync(otherScope, Guid.NewGuid());
+
+        await using var app = RoboticsWebApp.Build(["--ConnectionStrings:Registry=" + database.ConnectionString,
+            "--environment=Production", "--urls=http://127.0.0.1:0"]);
+        await app.StartAsync();
+        try
+        {
+            using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/assets/")).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.PostAsJsonAsync("/kinematics/forward",
+                new { link1 = 1, link2 = 1, theta1 = 0, theta2 = 0 })).StatusCode);
+            var denied = await client.PostAsJsonAsync("/api/v1/identity/login", new { username = "manager", password = "wrong" });
+            Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
+            var login = await client.PostAsJsonAsync("/api/v1/identity/login", new { username = "manager", password });
+            Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+            Assert.True(login.Headers.CacheControl?.NoStore);
+            var token = await login.Content.ReadFromJsonAsync<IssuedSession>();
+            Assert.NotNull(token);
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token.Token);
+            var listResponse = await client.GetAsync("/api/v1/assets/?workspaceId=" + otherScope.WorkspaceId);
+            Assert.Equal(HttpStatusCode.OK, listResponse.StatusCode);
+            Assert.True(listResponse.Headers.CacheControl?.NoStore);
+            var list = await listResponse.Content.ReadFromJsonAsync<AssetListResponse>();
+            Assert.NotNull(list);
+            Assert.Equal(local.Id, Assert.Single(list.Items).Id);
+            Assert.Equal(1L, list.UnfilteredCount);
+            Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/v1/assets/" + hidden.Id)).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/v1/assets/?pageSize=10000")).StatusCode);
+            await using var connection = new NpgsqlConnection(database.ConnectionString);
+            await connection.OpenAsync();
+            await using (var permissions = new NpgsqlCommand("UPDATE identity_roles SET permissions=ARRAY['kinematics.use']", connection))
+                await permissions.ExecuteNonQueryAsync();
+            Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/v1/assets/")).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, (await client.PostAsync("/api/v1/identity/logout", null)).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/identity/me")).StatusCode);
+        }
+        finally { await app.StopAsync(); }
+    }
+
+    private sealed class TestClock(DateTimeOffset now) : TimeProvider
+    {
+        public DateTimeOffset UtcNow { get; set; } = now;
+        public override DateTimeOffset GetUtcNow() => UtcNow;
     }
 
     [Fact]
@@ -89,7 +214,7 @@ public sealed class PostgresRegistryTests
         context.ChangeTracker.Clear();
         await context.Database.MigrateAsync();
         await context.Database.MigrateAsync();
-        Assert.Equal(2, (await context.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(3, (await context.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Equal("Before upgrade", (await store.FindAsync<AssetRecord>(scope, asset.Id))!.Name);
 
         await using var connection = new NpgsqlConnection(database.ConnectionString);

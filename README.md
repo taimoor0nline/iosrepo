@@ -8,7 +8,7 @@ The first commercial target is a read-only monitoring and retrofit-readiness pil
 
 ## Status
 
-The current implementation includes planar two-link kinematics served by a Rust HTTP process and an ASP.NET Core API, plus the R02 domain/application and PostgreSQL registry foundation. It does not connect to or operate physical robots. The web UI, authentication, registry HTTP endpoints and hardware support remain planned.
+The current implementation includes planar two-link kinematics served by a Rust HTTP process and an ASP.NET Core API, plus the R02 domain/application and PostgreSQL registry foundation. It does not connect to or operate physical robots. R03 iteration 1 adds standalone local identity, revocable sessions and protected asset reads; identity administration, the web UI and hardware support remain planned.
 
 ## Technology
 
@@ -27,15 +27,17 @@ cargo run --manifest-path native/Cargo.toml
 dotnet run --project src/Robotics.Api --urls http://localhost:5080
 ~~~
 
+First complete [database setup and local identity bootstrap](docs/api/local-identity.md), then obtain a session token through the documented login route.
+
 ~~~sh
-curl -X POST http://localhost:5080/kinematics/forward -H 'Content-Type: application/json' -d '{"link1":0.12,"link2":0.1,"shoulder":0,"elbow":0}'
+curl -X POST http://localhost:5080/kinematics/forward -H "Authorization: Bearer $AXONFORGE_SESSION_TOKEN" -H 'Content-Type: application/json' -d '{"link1":0.12,"link2":0.1,"shoulder":0,"elbow":0}'
 ~~~
 
 Lengths are metres, angles radians. Expected x=0.22, y=0. The Rust service binds to loopback port 5081. ROBOTICS_ENGINE_URL configures the API engine address. Both services are for local development only.
 
 ## PostgreSQL registry
 
-See [database setup and migrations](docs/deployment/postgresql.md) and [R02 registry contract](docs/api/registry-contract.md). Registry APIs remain unmapped until R03 authorization is available.
+See [database setup and migrations](docs/deployment/postgresql.md) and [R02 registry contract](docs/api/registry-contract.md). The initial protected asset reads and local identity setup are documented in [R03 local identity](docs/api/local-identity.md). Other registry routes remain unmapped.
 
 ## Tests
 
@@ -58,3 +60,4 @@ AxonForge is the first software delivery priority. The 24-batch roadmap preserve
 - [Migration notes](docs/migration.md)
 
 AxonForge is the working product name, pending name clearance. No upstream source or hardware assets are incorporated. See the provenance inventory for release and hardware validation gates.
+
