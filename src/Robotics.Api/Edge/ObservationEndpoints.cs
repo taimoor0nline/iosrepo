@@ -23,6 +23,17 @@ public static class ObservationEndpoints
             var range=new DateRange(ObservationTime.Parse(q["observedFrom"]),ObservationTime.Parse(q["observedToExclusive"]));
             return Results.Ok(export?await store.ExportAsync(principal.Scope,id,range,ct):await store.RecordAsync(principal.Scope,id,range,ct));
         }
+        group.MapGet("/trend",async(HttpContext ctx,IObservationStore store,CancellationToken ct)=>{
+            var principal=VerifiedSession(ctx);
+            if(principal.IsService||principal.IsPartner)return Results.Forbid();
+            var q=ctx.Request.Query;
+            if(q.Count!=4||q.Any(k=>k.Value.Count!=1||k.Key is not ("channelId" or "observedFrom" or "observedToExclusive" or "bucketMinutes"))||
+                !Guid.TryParse(q["channelId"],out var id)||id==Guid.Empty||!int.TryParse(q["bucketMinutes"],out var minutes))
+                throw new ArgumentException("Specify one channel, both UTC bounds and a supported bucket size.");
+            TelemetryTrends.ValidateBucket(minutes);
+            var range=new DateRange(ObservationTime.Parse(q["observedFrom"]),ObservationTime.Parse(q["observedToExclusive"]));
+            return Results.Ok(TelemetryTrends.Create(await store.ExportAsync(principal.Scope,id,range,ct),minutes));
+        });
         group.MapGet("/recording",(HttpContext ctx,IObservationStore store,CancellationToken ct)=>Capture(ctx,store,ct,false));
         group.MapGet("/export",(HttpContext ctx,IObservationStore store,CancellationToken ct)=>Capture(ctx,store,ct,true));
         group.MapGet("/",async(HttpContext ctx,IObservationStore store,CancellationToken ct)=>

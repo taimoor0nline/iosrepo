@@ -50,7 +50,7 @@ const routes: [string, RegExp][] = [
   ["GET", new RegExp("^equipment-profiles(/" + id + ")?$")],
   ["POST", new RegExp("^equipment-profiles(/" + id + "/(approve|retire))?$")],
   ["PUT", new RegExp("^equipment-profiles/" + id + "$")],
-  ["GET", /^observations(\/(recording|export))?$/],
+  ["GET", /^observations(\/(recording|export|trend))?$/],
   ["GET", /^integrations\/simvora\/(capabilities|catalog)$/],
   ["GET", new RegExp("^channels(/" + id + ")?$")],
   ["POST", new RegExp("^channels(/" + id + "/(approve|retire))?$")],

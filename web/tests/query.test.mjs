@@ -173,3 +173,8 @@ test("stored evidence routes are restricted to firmware and validation", () => {
   assert.equal(permitted("POST","engineering/project/"+id+"/artifact"),false);
   assert.equal(permitted("DELETE","engineering/validation/"+id+"/artifact"),false);
 });
+
+test("trend report is read only through the gateway", () => {
+  assert.equal(permitted("GET","observations/trend"),true);
+  assert.equal(permitted("POST","observations/trend"),false);
+});
