@@ -27,12 +27,15 @@ type Report = {
   profileRevision: string;
   projectLifecycle: string;
   profileLifecycle: string;
+  industry: string;
   physicalAcceptance: string;
   gates: Gate[];
   validationGroups: Evidence[];
 };
 
 export default function PilotEvidence({ id }: { id: string }) {
+  const [exporting, setExporting] = useState(false),
+    [exportError, setExportError] = useState("");
   const [report, setReport] = useState<Report | null>(null),
     [error, setError] = useState(""),
     [refresh, setRefresh] = useState(0);
@@ -50,6 +53,35 @@ export default function PilotEvidence({ id }: { id: string }) {
       });
     return () => abort.abort();
   }, [id, refresh]);
+  async function downloadHandover() {
+    setExporting(true);
+    setExportError("");
+    try {
+      const data = await api<{
+        schemaVersion: number;
+        packageKind: string;
+        project: { id: string };
+      }>("engineering/project/" + id + "/handover-package");
+      if (
+        data.schemaVersion !== 1 ||
+        data.packageKind !== "project-documentation-handover" ||
+        data.project.id !== id
+      )
+        throw Error("Invalid handover package.");
+      const url = URL.createObjectURL(
+        new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
+      );
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "axonforge-project-handover-" + id + ".json";
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setExportError((e as Error).message);
+    } finally {
+      setExporting(false);
+    }
+  }
   function download() {
     if (!report) return;
     const url = URL.createObjectURL(
@@ -65,12 +97,21 @@ export default function PilotEvidence({ id }: { id: string }) {
     <section className="border-t border-line pt-4 grid gap-3">
       <div className="flex flex-wrap justify-between items-center gap-2">
         <h2 className="font-semibold">Pilot documentation evidence</h2>
+        <button
+          className="btn"
+          type="button"
+          disabled={exporting}
+          onClick={downloadHandover}
+        >
+          <Download size={16} /> Export handover package
+        </button>
         {report && (
           <button className="btn" type="button" onClick={download}>
             <Download size={16} /> Export report
           </button>
         )}
       </div>
+      {exportError && <ErrorState error={exportError} />}
       {error ? (
         <>
           <ErrorState error={error} />
@@ -94,9 +135,9 @@ export default function PilotEvidence({ id }: { id: string }) {
             by this report.
           </p>
           <p className="text-muted text-sm">
-            Profile: {report.profileLifecycle}; project:{" "}
-            {report.projectLifecycle}. Generated {timestamp(report.generatedAt)}
-            .
+            Industry: {report.industry}; profile: {report.profileLifecycle};
+            project: {report.projectLifecycle}. Generated{" "}
+            {timestamp(report.generatedAt)}.
           </p>
           <div className="overflow-x-auto">
             <table className="w-full text-sm text-left">

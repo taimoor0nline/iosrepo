@@ -258,3 +258,31 @@ test("pilot report and virtual-only rehearsal routes are narrowly scoped", () =>
     false,
   );
 });
+
+test("handover, calibration and checklist reuse routes remain narrowly scoped", () => {
+  const id = "12345678-1234-1234-1234-123456789abc";
+  assert.equal(
+    permitted("GET", "engineering/project/" + id + "/handover-package"),
+    true,
+  );
+  assert.equal(
+    permitted("POST", "engineering/project/" + id + "/handover-package"),
+    false,
+  );
+  assert.equal(
+    permitted("POST", "engineering/robot-model/" + id + "/record-calibration"),
+    true,
+  );
+  assert.equal(
+    permitted("POST", "engineering/project/" + id + "/record-calibration"),
+    false,
+  );
+  assert.equal(
+    permitted("POST", "engineering/project/" + id + "/reuse-checklist"),
+    true,
+  );
+  assert.equal(
+    permitted("GET", "engineering/project/" + id + "/reuse-checklist"),
+    false,
+  );
+});

@@ -18,6 +18,11 @@ public static class EngineeringEndpoints
         group.MapGet("/{id:guid}",async(string kind,Guid id,HttpContext ctx,IEngineeringRecords records,CancellationToken ct)=>{
             var row=await records.FindAsync(VerifiedSession(ctx).Scope,kind,id,ct);return row is null?Results.NotFound():Results.Ok(row);
         });
+        group.MapGet("/{id:guid}/handover-package",async(string kind,Guid id,HttpContext ctx,IEngineeringRecords records,CancellationToken ct)=>{
+            if(kind!="project")return Results.NotFound();
+            var package=await records.HandoverPackageAsync(VerifiedSession(ctx).Scope,id,ct);
+            return package is null?Results.NotFound():Results.Ok(package);
+        });
         group.MapGet("/{id:guid}/pilot-evidence",async(string kind,Guid id,HttpContext ctx,IEngineeringRecords records,CancellationToken ct)=>{
             if(kind!="project")return Results.NotFound();
             var report=await records.PilotReportAsync(VerifiedSession(ctx).Scope,id,ct);
@@ -36,10 +41,19 @@ public static class EngineeringEndpoints
             var row=await records.CreateAsync(VerifiedSession(ctx),kind,r,ct);return Results.Created("/api/v1/engineering/"+kind+"/"+row.Id,row);
         });
         admin.MapPut("/{id:guid}",async(string kind,Guid id,EditEngineeringRecord r,HttpContext ctx,IEngineeringRecords records,CancellationToken ct)=>Results.Ok(await records.EditAsync(VerifiedSession(ctx),kind,id,r,ct)));
+        admin.MapPost("/{id:guid}/record-calibration",async(string kind,Guid id,RecordJointCalibration r,HttpContext ctx,IEngineeringRecords records,CancellationToken ct)=>{
+            if(kind!="robot-model")return Results.NotFound();
+            var result=await records.RecordCalibrationAsync(VerifiedSession(ctx),id,r,ct);
+            return Results.Created("/api/v1/engineering/validation/"+result.Id,result);
+        });
         admin.MapPost("/{id:guid}/run-rehearsal",async(string kind,Guid id,RunVirtualRehearsal r,HttpContext ctx,IEngineeringRecords records,CancellationToken ct)=>{
             if(kind!="project")return Results.NotFound();
             var result=await records.RunRehearsalAsync(VerifiedSession(ctx),id,r,ct);
             return Results.Created("/api/v1/engineering/validation/"+result.Id,result);
+        });
+        admin.MapPost("/{id:guid}/reuse-checklist",async(string kind,Guid id,ReuseReviewedBom r,HttpContext ctx,IEngineeringRecords records,CancellationToken ct)=>{
+            if(kind!="project")return Results.NotFound();
+            return Results.Ok(await records.ReuseChecklistAsync(VerifiedSession(ctx),id,r,ct));
         });
         admin.MapPost("/{id:guid}/reuse-bom",async(string kind,Guid id,ReuseReviewedBom r,HttpContext ctx,IEngineeringRecords records,CancellationToken ct)=>{
             if(kind!="project")return Results.NotFound();

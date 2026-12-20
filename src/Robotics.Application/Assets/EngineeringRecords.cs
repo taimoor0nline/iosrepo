@@ -30,6 +30,7 @@ public static class EngineeringRules
         if(!code.All(ch=>char.IsAsciiLetterOrDigit(ch)||ch is '-' or '_' or '.'))throw new ArgumentException("Code must contain letters, numbers, dot, hyphen or underscore.");
         var category=r.Category;var outcome=r.Outcome;
         var validCategory=kind switch {
+            "project"=>category is null||PilotEvidenceRequirements.Industries.Contains(category,StringComparer.Ordinal),
             "component"=>category is "plc" or "ecu" or "gateway" or "sensor" or "actuator" or "controller" or "other",
             "checklist"=>category is not null&&PilotEvidenceRequirements.Categories.Contains(category,StringComparer.Ordinal),
             "robot-model"=>category is "arm" or "mobile" or "quadruped" or "biped" or "other",
@@ -65,13 +66,16 @@ public sealed record ReusedBomReceipt(Guid Id,Guid Version,int CopiedRecords);
 public interface IEngineeringRecords
 {
     Task<PageResult<EngineeringEntry>> ListAsync(RecordScope scope,string kind,DirectoryFilters filters,CancellationToken ct);
+    Task<ProjectHandoverPackage?> HandoverPackageAsync(RecordScope scope,Guid projectId,CancellationToken ct);
     Task<PilotEvidenceReport?> PilotReportAsync(RecordScope scope,Guid projectId,CancellationToken ct);
     Task<EngineeringEntry?> FindAsync(RecordScope scope,string kind,Guid id,CancellationToken ct);
     Task<SavedIdentity> CreateAsync(SessionPrincipal actor,string kind,CreateEngineeringRecord r,CancellationToken ct);
+    Task<JointCalibrationReceipt> RecordCalibrationAsync(SessionPrincipal actor,Guid modelId,RecordJointCalibration request,CancellationToken ct);
     Task<VirtualRehearsalReceipt> RunRehearsalAsync(SessionPrincipal actor,Guid projectId,RunVirtualRehearsal request,CancellationToken ct);
     Task<SavedIdentity> ImportResultAsync(SessionPrincipal actor,ImportResultManifest request,CancellationToken ct);
     Task<SavedIdentity> EditAsync(SessionPrincipal actor,string kind,Guid id,EditEngineeringRecord r,CancellationToken ct);
     Task<SavedIdentity> ReviewAsync(SessionPrincipal actor,string kind,Guid id,ReviewEngineeringRecord r,CancellationToken ct);
+    Task<ReusedBomReceipt> ReuseChecklistAsync(SessionPrincipal actor,Guid targetId,ReuseReviewedBom r,CancellationToken ct);
     Task<ReusedBomReceipt> ReuseBomAsync(SessionPrincipal actor,Guid targetId,ReuseReviewedBom r,CancellationToken ct);
     Task<SavedIdentity> RetireAsync(SessionPrincipal actor,string kind,Guid id,ChangeEquipmentProfile r,CancellationToken ct);
 }

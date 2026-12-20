@@ -4314,6 +4314,173 @@
           }
         }
       }
+    },
+    "/api/v1/engineering/project/{id}/handover-package": {
+      "get": {
+        "summary": "Export project documentation handover",
+        "description": "Scoped reader; snapshot of the current project and at most 500 records bound to its exact profile revision. Declared digests are not artifact verification.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectHandoverPackage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Record not found"
+          },
+          "409": {
+            "description": "Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/engineering/robot-model/{id}/record-calibration": {
+      "post": {
+        "summary": "Record draft joint comparison",
+        "description": "Internal administrator; reviewed URDF model version required. Computes reported numerical comparison, stores draft evidence with model digest. Does not calibrate or operate hardware.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordJointCalibration"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Authorized response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JointCalibrationReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Record not found"
+          },
+          "409": {
+            "description": "Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/engineering/project/{id}/reuse-checklist": {
+      "post": {
+        "summary": "Reuse reviewed checklist categories",
+        "description": "Internal administrator; reviewed source and draft target projects with same industry and approved manufacturer/model. Copies categories only as new blocked drafts with source lineage.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReuseReviewedRequirements"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReuseRequirementsReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Record not found"
+          },
+          "409": {
+            "description": "Conflict"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -7287,7 +7454,8 @@
           "assetId",
           "gates",
           "validationGroups",
-          "physicalAcceptance"
+          "physicalAcceptance",
+          "industry"
         ],
         "properties": {
           "schemaVersion": {
@@ -7339,6 +7507,16 @@
           },
           "physicalAcceptance": {
             "const": "not-established-by-report"
+          },
+          "industry": {
+            "type": "string",
+            "enum": [
+              "general",
+              "construction",
+              "mining",
+              "manufacturing",
+              "oil-gas"
+            ]
           }
         }
       },
@@ -7444,6 +7622,454 @@
           },
           "result": {
             "$ref": "#/components/schemas/VirtualRehearsalResult"
+          }
+        }
+      },
+      "EngineeringEntry": {
+        "type": "object",
+        "required": [
+          "id",
+          "profileId",
+          "profileRevision",
+          "createdBy",
+          "updatedBy",
+          "version",
+          "kind",
+          "code",
+          "name",
+          "reference",
+          "detail",
+          "lifecycle",
+          "projectId",
+          "copiedFromId",
+          "reviewedBy",
+          "projectCode",
+          "category",
+          "unit",
+          "outcome",
+          "digest",
+          "evidenceSource",
+          "copyReference",
+          "reviewReference",
+          "occurredAt",
+          "reviewedAt",
+          "quantity",
+          "importedResult",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "profileId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "profileRevision": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "updatedBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "lifecycle": {
+            "type": "string"
+          },
+          "projectId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "copiedFromId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewedBy": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "projectCode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evidenceSource": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "copyReference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewReference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "occurredAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reviewedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "importedResult": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ProjectHandoverPackage": {
+        "type": "object",
+        "required": [
+          "schemaVersion",
+          "packageKind",
+          "generatedAt",
+          "industry",
+          "project",
+          "records",
+          "physicalAcceptance",
+          "digestMeaning"
+        ],
+        "properties": {
+          "schemaVersion": {
+            "const": 1
+          },
+          "packageKind": {
+            "const": "project-documentation-handover"
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "industry": {
+            "type": "string",
+            "enum": [
+              "general",
+              "construction",
+              "mining",
+              "manufacturing",
+              "oil-gas"
+            ]
+          },
+          "project": {
+            "$ref": "#/components/schemas/EngineeringEntry"
+          },
+          "records": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "$ref": "#/components/schemas/EngineeringEntry"
+            }
+          },
+          "physicalAcceptance": {
+            "const": "not-established-by-package"
+          },
+          "digestMeaning": {
+            "const": "declared-record-digests-not-independent-artifact-verification"
+          }
+        }
+      },
+      "RecordJointCalibration": {
+        "type": "object",
+        "required": [
+          "version",
+          "code",
+          "name",
+          "jointName",
+          "reference",
+          "evidenceSource",
+          "expected",
+          "observed",
+          "tolerance",
+          "observedAt"
+        ],
+        "properties": {
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "jointName": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "evidenceSource": {
+            "enum": [
+              "fixture",
+              "measured"
+            ]
+          },
+          "expected": {
+            "type": "number"
+          },
+          "observed": {
+            "type": "number"
+          },
+          "tolerance": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "observedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "JointCalibrationResult": {
+        "type": "object",
+        "required": [
+          "jointName",
+          "unit",
+          "expected",
+          "observed",
+          "tolerance",
+          "deviation",
+          "outcome"
+        ],
+        "properties": {
+          "jointName": {
+            "type": "string"
+          },
+          "unit": {
+            "enum": [
+              "rad",
+              "m"
+            ]
+          },
+          "expected": {
+            "type": "number"
+          },
+          "observed": {
+            "type": "number"
+          },
+          "tolerance": {
+            "type": "number"
+          },
+          "deviation": {
+            "type": "number"
+          },
+          "outcome": {
+            "enum": [
+              "pass",
+              "fail"
+            ]
+          }
+        }
+      },
+      "JointCalibrationReceipt": {
+        "type": "object",
+        "required": [
+          "id",
+          "version",
+          "result"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "result": {
+            "$ref": "#/components/schemas/JointCalibrationResult"
+          }
+        }
+      },
+      "ReuseReviewedRequirements": {
+        "type": "object",
+        "required": [
+          "version",
+          "sourceProjectId",
+          "codePrefix",
+          "compatibilityReference"
+        ],
+        "properties": {
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceProjectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "codePrefix": {
+            "type": "string"
+          },
+          "compatibilityReference": {
+            "type": "string"
+          }
+        }
+      },
+      "ReuseRequirementsReceipt": {
+        "type": "object",
+        "required": [
+          "id",
+          "version",
+          "copiedRecords"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "copiedRecords": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
           }
         }
       }

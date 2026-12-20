@@ -11,6 +11,7 @@ import {
   Play,
 } from "lucide-react";
 import PilotEvidence from "./PilotEvidence";
+import CalibrationEvidence from "./CalibrationEvidence";
 import VirtualRehearsal from "./VirtualRehearsal";
 import { api, type Audited } from "../lib/api";
 import { DataTable, auditColumns, timestamp, type Column } from "./DataTable";
@@ -79,8 +80,16 @@ const independentReviewCategories = [
   "protective-function-review",
   "operator-qualification",
   "site-security-review",
+  "mobile-platform-review",
+  "hydraulic-isolation-review",
+  "field-communications-review",
+  "operational-envelope-review",
+  "process-interface-review",
+  "hazardous-area-review",
+  "customer-handover-review",
 ];
 const categories: Record<string, string[]> = {
+  project: ["general", "construction", "mining", "manufacturing", "oil-gas"],
   component: [
     "plc",
     "ecu",
@@ -166,9 +175,11 @@ export default function Engineering({ module }: { module: Module }) {
     | "retire"
     | "urdf"
     | "reuse"
+    | "reuse-checklist"
     | "artifact"
     | "import-result"
     | "rehearsal"
+    | "calibration"
     | null
   >(null);
   const [row, setRow] = useState<Row | null>(null),
@@ -194,7 +205,7 @@ export default function Engineering({ module }: { module: Module }) {
             name: r.name,
             reference: r.reference,
             detail: r.detail,
-            category: r.category ?? "",
+            category: r.category ?? (kind === "project" ? "general" : ""),
             quantity: r.quantity == null ? "" : String(r.quantity),
             unit: r.unit ?? "",
             outcome: r.outcome ?? "",
@@ -210,7 +221,7 @@ export default function Engineering({ module }: { module: Module }) {
               : "",
             parent: r.projectId ?? r.profileId,
           }
-        : blank,
+        : { ...blank, category: kind === "project" ? "general" : "" },
     );
   }
   function close() {
@@ -276,7 +287,7 @@ export default function Engineering({ module }: { module: Module }) {
       ? [
           {
             key: "category",
-            label: "Category",
+            label: kind === "project" ? "Industry" : "Category",
             sort: true,
             cell: (x: Row) => x.category,
           },
@@ -371,8 +382,9 @@ export default function Engineering({ module }: { module: Module }) {
               />
             </Field>
             {categories[kind] && (
-              <Field label="Category">
+              <Field label={kind === "project" ? "Industry" : "Category"}>
                 <select
+                  aria-label={kind === "project" ? "Industry" : "Category"}
                   required
                   value={form.category}
                   onChange={(e) => {
@@ -514,14 +526,33 @@ export default function Engineering({ module }: { module: Module }) {
         </form>
       </>
     );
-  if (action === "reuse" && row)
+  if (action === "calibration" && row)
+    return (
+      <CalibrationEvidence
+        model={row}
+        close={close}
+        saved={(outcome) => {
+          setNotice(
+            "Draft joint calibration " +
+              outcome +
+              " recorded; see Validation evidence.",
+          );
+          saved();
+        }}
+      />
+    );
+  if ((action === "reuse" || action === "reuse-checklist") && row)
     return (
       <BomReuse
         target={row}
+        checklist={action === "reuse-checklist"}
         close={close}
         saved={(count) => {
           setNotice(
-            count + " draft BOM lines created; review them in Retrofit BOM.",
+            count +
+              (action === "reuse-checklist"
+                ? " blocked draft requirements created; see Inspection & commissioning records."
+                : " draft BOM lines created; review them in Retrofit BOM."),
           );
           saved();
         }}
@@ -584,9 +615,9 @@ export default function Engineering({ module }: { module: Module }) {
               ...(digest
                 ? [["Declared SHA-256", row.digest ?? "—"] as [string, string]]
                 : []),
-              ...(kind === "bom"
+              ...(kind === "bom" || kind === "checklist"
                 ? [
-                    ["Derived from BOM record", row.copiedFromId ?? "—"] as [
+                    ["Derived from record", row.copiedFromId ?? "—"] as [
                       string,
                       string,
                     ],
@@ -673,6 +704,15 @@ export default function Engineering({ module }: { module: Module }) {
                       <FileUp size={16} /> Verify and store evidence
                     </button>
                   )}
+                {r.lifecycle === "reviewed" && kind === "robot-model" && (
+                  <button
+                    type="button"
+                    className="btn justify-start"
+                    onClick={() => open("calibration", r)}
+                  >
+                    <FileUp size={16} /> Record joint calibration
+                  </button>
+                )}
                 {r.lifecycle === "draft" && kind === "robot-model" && (
                   <button
                     type="button"
@@ -689,6 +729,15 @@ export default function Engineering({ module }: { module: Module }) {
                     onClick={() => open("rehearsal", r)}
                   >
                     <Play size={16} /> Run virtual rehearsal
+                  </button>
+                )}
+                {r.lifecycle === "draft" && kind === "project" && (
+                  <button
+                    type="button"
+                    className="btn justify-start"
+                    onClick={() => open("reuse-checklist", r)}
+                  >
+                    <CopyPlus size={16} /> Reuse checklist requirements
                   </button>
                 )}
                 {r.lifecycle === "draft" && kind === "project" && (

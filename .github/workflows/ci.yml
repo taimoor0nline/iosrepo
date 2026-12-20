@@ -113,3 +113,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash tests/deploy/compose-smoke.sh
+
+  embedded-fixture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: thumbv6m-none-eabi
+      - run: bash tests/embedded/cross-build.sh /tmp/axonforge-embedded-build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: embedded-thumbv6m-fixture
+          path: /tmp/axonforge-embedded-build/
+          if-no-files-found: error
