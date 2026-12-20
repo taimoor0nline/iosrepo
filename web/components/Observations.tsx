@@ -206,7 +206,7 @@ function RecordingDialog({
 }: {
   row: Observation;
   close: () => void;
-  mode: "download" | "replay";
+  mode: "download" | "replay" | "export";
 }) {
   const [from, setFrom] = useState(() => localTime(row.observedAt, -60));
   const [to, setTo] = useState(() => localTime(row.observedAt, 60));
@@ -220,9 +220,13 @@ function RecordingDialog({
       !Number.isFinite(start.valueOf()) ||
       !Number.isFinite(end.valueOf()) ||
       end <= start ||
-      end.valueOf() - start.valueOf() > 24 * 60 * 60 * 1000
+      end.valueOf() - start.valueOf() >
+        (mode === "export" ? 168 : 24) * 60 * 60 * 1000
     ) {
-      setError("Select a valid time range of up to 24 hours.");
+      setError(
+        "Select a valid time range of up to " +
+          (mode === "export" ? "7 days." : "24 hours."),
+      );
       return;
     }
     setBusy(true);
@@ -234,14 +238,20 @@ function RecordingDialog({
         observedToExclusive: end.toISOString(),
       });
       const data = await api<Recording>(
-        "observations/recording?" + query.toString(),
+        "observations/" +
+          (mode === "export" ? "export" : "recording") +
+          "?" +
+          query.toString(),
       );
       if (
         data.schemaVersion !== 1 ||
-        data.recordingKind !== "recorded-telemetry" ||
+        data.recordingKind !==
+          (mode === "export"
+            ? "recorded-telemetry-export"
+            : "recorded-telemetry") ||
         data.channelId !== row.channelId ||
         !Array.isArray(data.entries) ||
-        data.entries.length > 1000
+        data.entries.length > (mode === "export" ? 10000 : 1000)
       )
         throw Error("Unsupported recording response.");
       if (mode === "replay") {
@@ -254,7 +264,11 @@ function RecordingDialog({
       );
       const a = document.createElement("a");
       a.href = url;
-      a.download = "axonforge-recording-" + row.channelId + ".json";
+      a.download =
+        "axonforge-" +
+        (mode === "export" ? "export-" : "recording-") +
+        row.channelId +
+        ".json";
       a.click();
       URL.revokeObjectURL(url);
       close();
@@ -265,7 +279,13 @@ function RecordingDialog({
   }
   return (
     <Modal
-      title={mode === "download" ? "Download recording" : "Replay recording"}
+      title={
+        mode === "export"
+          ? "Export telemetry"
+          : mode === "download"
+            ? "Download recording"
+            : "Replay recording"
+      }
       close={close}
       busy={busy}
     >
@@ -305,14 +325,16 @@ function RecordingDialog({
           </Field>
           <p className="text-xs text-muted">
             Times use {Intl.DateTimeFormat().resolvedOptions().timeZone}.
-            Maximum 1,000 observations in a 24-hour window. Recorded data is not
-            live telemetry.
+            {mode === "export"
+              ? "Maximum 10,000 observations in a 7-day window."
+              : "Maximum 1,000 observations in a 24-hour window."}{" "}
+            Recorded data is not live telemetry.
           </p>
           {error && <ErrorState error={error} />}
           <FormActions
             close={close}
             busy={busy}
-            label={mode === "download" ? "Download" : "Load recording"}
+            label={mode !== "replay" ? "Download" : "Load recording"}
           />
         </form>
       )}
@@ -323,7 +345,7 @@ export default function Observations() {
   const [row, setRow] = useState<Observation | null>(null);
   const [recording, setRecording] = useState<{
     row: Observation;
-    mode: "download" | "replay";
+    mode: "download" | "replay" | "export";
   } | null>(null);
   return (
     <>
@@ -346,6 +368,12 @@ export default function Observations() {
             <IconButton
               label={"Download recording " + x.channelCode + " " + x.sequence}
               click={() => setRecording({ row: x, mode: "download" })}
+            >
+              <Download size={16} />
+            </IconButton>
+            <IconButton
+              label={"Export telemetry " + x.channelCode + " " + x.sequence}
+              click={() => setRecording({ row: x, mode: "export" })}
             >
               <Download size={16} />
             </IconButton>

@@ -189,6 +189,20 @@ public sealed record DirectoryFilters(ListQuery Query, string? SortBy, string? S
         };
     }
 
+    public IOrderedQueryable<RetentionPolicy> Retention(IQueryable<RetentionPolicy> scoped)
+    {
+        var rows=Audit(scoped);
+        if(Status is not null){
+            if(Status is not ("enabled" or "disabled"))throw new ArgumentException("Invalid retention status.");
+            var enabled=Status=="enabled";rows=rows.Where(x=>x.Enabled==enabled);
+        }
+        if(Query.Search?.ToLowerInvariant() is {} term)rows=rows.Where(x=>x.ChannelCode.ToLower().Contains(term));
+        return SortBy switch {
+            null or "channelCode"=>Sort(rows,x=>x.ChannelCode),"enabled"=>Sort(rows,x=>x.Enabled),
+            "retentionDays"=>Sort(rows,x=>x.RetentionDays),"lastPurgeAt"=>Sort(rows,x=>x.LastPurgeAt),"totalPurged"=>Sort(rows,x=>x.TotalPurged),_=>SortAudit(rows)
+        };
+    }
+
     private IQueryable<T> Audit<T>(IQueryable<T> rows) where T : IDirectoryEntry
     {
         var audit = Query.Audit;

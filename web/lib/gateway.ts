@@ -6,6 +6,9 @@ const namedCatalog = "(teams|customers|sites|locations|partners)";
 const engineering =
   "(project|component|bom|checklist|robot-model|firmware|validation|handover)";
 const routes: [string, RegExp][] = [
+  ["GET", new RegExp("^telemetry-retention(/" + id + "/preview)?$")],
+  ["POST", new RegExp("^telemetry-retention(/" + id + "/purge)?$")],
+  ["PUT", new RegExp("^telemetry-retention/" + id + "$")],
   ["GET", /^advisories\/(rules|events)$/],
   [
     "POST",
@@ -28,7 +31,7 @@ const routes: [string, RegExp][] = [
   ["GET", new RegExp("^equipment-profiles(/" + id + ")?$")],
   ["POST", new RegExp("^equipment-profiles(/" + id + "/(approve|retire))?$")],
   ["PUT", new RegExp("^equipment-profiles/" + id + "$")],
-  ["GET", /^observations(\/recording)?$/],
+  ["GET", /^observations(\/(recording|export))?$/],
   ["GET", /^integrations\/simvora\/(capabilities|catalog)$/],
   ["GET", new RegExp("^channels(/" + id + ")?$")],
   ["POST", new RegExp("^channels(/" + id + "/(approve|retire))?$")],

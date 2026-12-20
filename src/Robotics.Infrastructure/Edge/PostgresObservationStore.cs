@@ -52,6 +52,9 @@ public sealed class PostgresObservationStore(NpgsqlDataSource source,RegistryDbC
                 if(!same) throw new RecordVersionConflictException();
                 duplicates++; continue;
             }
+            await using var purged=new NpgsqlCommand("SELECT 1 FROM purged_observation_keys WHERE channel_id=@channel AND generation=@generation AND sequence=@sequence",c,tx);
+            purged.Parameters.AddWithValue("channel",s.ChannelId);purged.Parameters.AddWithValue("generation",identity.Generation);purged.Parameters.AddWithValue("sequence",s.Sequence);
+            if(await purged.ExecuteScalarAsync(ct) is not null)throw new RecordVersionConflictException();
             await using var spacing=new NpgsqlCommand("""
                 SELECT 1 FROM observations WHERE channel_id=@channel
                 AND observed_at>@earliest AND observed_at<@latest LIMIT 1
@@ -94,11 +97,16 @@ public sealed class PostgresObservationStore(NpgsqlDataSource source,RegistryDbC
             WHERE o.organization_id=@org AND o.workspace_id=@work
             """,new NpgsqlParameter("org",scope.OrganizationId),new NpgsqlParameter("work",scope.WorkspaceId));
 
-    public async Task<ObservationRecording> RecordAsync(RecordScope scope,Guid channelId,DateRange range,CancellationToken ct)
+    public Task<ObservationRecording> RecordAsync(RecordScope scope,Guid channelId,DateRange range,CancellationToken ct)=>
+        CaptureAsync(scope,channelId,range,false,ct);
+    public Task<ObservationRecording> ExportAsync(RecordScope scope,Guid channelId,DateRange range,CancellationToken ct)=>
+        CaptureAsync(scope,channelId,range,true,ct);
+    private async Task<ObservationRecording> CaptureAsync(RecordScope scope,Guid channelId,DateRange range,bool export,CancellationToken ct)
     {
+        var limit=export?10000:1000;var hours=export?168:24;
         if(channelId==Guid.Empty || range.From is not { } from || range.ToExclusive is not { } to ||
-            to-from>TimeSpan.FromHours(24))
-            throw new ArgumentException("Recording requires a channel and a nonempty time range of at most 24 hours.");
+            to-from>TimeSpan.FromHours(hours))
+            throw new ArgumentException($"Capture requires a channel and a nonempty time range of at most {hours} hours.");
         await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead,ct);
         var channels=db.Database.SqlQueryRaw<Guid>("""
             SELECT id AS "Value" FROM observation_channels WHERE organization_id=@org AND workspace_id=@work AND id=@channel
@@ -106,12 +114,12 @@ public sealed class PostgresObservationStore(NpgsqlDataSource source,RegistryDbC
             new NpgsqlParameter("channel",channelId));
         if(!await channels.AnyAsync(ct)) throw new KeyNotFoundException();
         var rows=await Rows(scope).Where(o=>o.ChannelId==channelId && o.ObservedAt>=from && o.ObservedAt<to)
-            .OrderBy(o=>o.ObservedAt).ThenBy(o=>o.Id).Take(1001).ToListAsync(ct);
-        if(rows.Count>1000) throw new ArgumentException("Recording exceeds 1,000 observations; choose a shorter time range.");
+            .OrderBy(o=>o.ObservedAt).ThenBy(o=>o.Id).Take(limit+1).ToListAsync(ct);
+        if(rows.Count>limit) throw new ArgumentException($"Capture exceeds {limit} observations; choose a shorter time range.");
         var first=rows.Count==0?from:rows[0].ObservedAt;
         var entries=rows.Select(row=>new RecordedObservation((row.ObservedAt-first).Ticks/TimeSpan.TicksPerMillisecond,row)).ToArray();
         await tx.CommitAsync(ct);
-        return new(1,"recorded-telemetry",channelId,from,to,clock.GetUtcNow(),entries);
+        return new(1,export?"recorded-telemetry-export":"recorded-telemetry",channelId,from,to,clock.GetUtcNow(),entries);
     }
 
     public async Task<PageResult<ObservationEntry>> ReadAsync(RecordScope scope,ObservationFilters f,CancellationToken ct)

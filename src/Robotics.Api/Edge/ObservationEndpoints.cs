@@ -12,7 +12,7 @@ public static class ObservationEndpoints
     {
         var group=app.MapGroup("/api/v1/observations").RequireAuthorization(Permissions.RegistryRead);
         group.AddEndpointFilter(AdministrationEndpoints.HandleErrors);
-        group.MapGet("/recording",async(HttpContext ctx,IObservationStore store,CancellationToken ct)=>
+        async Task<IResult> Capture(HttpContext ctx,IObservationStore store,CancellationToken ct,bool export)
         {
             var principal=VerifiedSession(ctx);
             if(principal.IsService||principal.IsPartner) return Results.Forbid();
@@ -21,8 +21,10 @@ public static class ObservationEndpoints
                 !Guid.TryParse(q["channelId"],out var id)||id==Guid.Empty)
                 throw new ArgumentException("Specify one channel and both UTC recording bounds.");
             var range=new DateRange(ObservationTime.Parse(q["observedFrom"]),ObservationTime.Parse(q["observedToExclusive"]));
-            return Results.Ok(await store.RecordAsync(principal.Scope,id,range,ct));
-        });
+            return Results.Ok(export?await store.ExportAsync(principal.Scope,id,range,ct):await store.RecordAsync(principal.Scope,id,range,ct));
+        }
+        group.MapGet("/recording",(HttpContext ctx,IObservationStore store,CancellationToken ct)=>Capture(ctx,store,ct,false));
+        group.MapGet("/export",(HttpContext ctx,IObservationStore store,CancellationToken ct)=>Capture(ctx,store,ct,true));
         group.MapGet("/",async(HttpContext ctx,IObservationStore store,CancellationToken ct)=>
         {
             var principal=VerifiedSession(ctx);

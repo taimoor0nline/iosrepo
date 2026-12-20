@@ -19,6 +19,7 @@ public interface IObservationStore
 {
     Task<ObservationReceipt?> IngestAsync(string? token,ObservationBatch batch,CancellationToken ct);
     Task<PageResult<ObservationEntry>> ReadAsync(RecordScope scope,ObservationFilters filters,CancellationToken ct);
+    Task<ObservationRecording> ExportAsync(RecordScope scope,Guid channelId,DateRange range,CancellationToken ct);
     Task<ObservationRecording> RecordAsync(RecordScope scope,Guid channelId,DateRange range,CancellationToken ct);
 }
 public static class ObservationTime
