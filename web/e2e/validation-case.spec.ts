@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 
 test("validation case register, frozen linked draft and larger verified evidence", async ({
   page,
-}) => {
+}, testInfo) => {
   const base =
     (process.env.AXONFORGE_API_URL || "http://127.0.0.1:5080") + "/api/v1/";
   const password = process.env.AXONFORGE_E2E_PASSWORD!;
@@ -206,4 +206,32 @@ test("validation case register, frozen linked draft and larger verified evidence
     { version, reviewReference: "INDEPENDENT-REVIEW" },
     reviewer,
   );
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("link", { name: "Retrofit projects", exact: true }).click();
+  await page.getByRole("button", { name: "View Validation fixture project", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Test-case coverage", exact: true })).toBeVisible();
+  const coverage = page.getByRole("row").filter({
+    has: page.getByRole("rowheader", { name: "sil", exact: true }),
+  });
+  await expect(coverage.getByRole("cell")).toHaveText(["0", "0", "0", "1", "0"]);
+  await page.getByRole("button", { name: "Collapse navigation", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Expand navigation", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Retrofit projects", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Expand navigation", exact: true }).click();
+  for (const width of [1440, 1024, 768, 360]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(page.getByRole("heading", { name: "Test-case coverage", exact: true })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
+    await page.screenshot({ path: testInfo.outputPath("qa-pilot-" + width + ".png"), fullPage: true });
+  }
+  const nav = page.getByRole("navigation", { name: "Main navigation" });
+  await expect(nav).toBeHidden();
+  const open = page.getByRole("button", { name: "Open navigation", exact: true });
+  await expect(open).toHaveAttribute("aria-expanded", "false");
+  await open.click();
+  await expect(nav).toBeVisible();
+  await expect(page.getByRole("button", { name: "Close navigation" })).toHaveAttribute("aria-expanded", "true");
+  await nav.getByRole("link", { name: "Validation test cases", exact: true }).click();
+  await expect(nav).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Validation test cases", exact: true })).toBeVisible();
 });
