@@ -89,6 +89,46 @@ export default function Shell({
                   icon: ClipboardCheck,
                 },
                 {
+                  href: "/retrofit-projects",
+                  text: "Retrofit projects",
+                  icon: ClipboardCheck,
+                },
+                {
+                  href: "/component-inventory",
+                  text: "Components",
+                  icon: ClipboardCheck,
+                },
+                {
+                  href: "/retrofit-bom",
+                  text: "Retrofit BOM",
+                  icon: ClipboardCheck,
+                },
+                {
+                  href: "/commissioning-checklists",
+                  text: "Inspection & commissioning",
+                  icon: ClipboardCheck,
+                },
+                {
+                  href: "/robot-models",
+                  text: "Robot models",
+                  icon: ClipboardCheck,
+                },
+                {
+                  href: "/firmware-artifacts",
+                  text: "Firmware artifacts",
+                  icon: ClipboardCheck,
+                },
+                {
+                  href: "/validation-evidence",
+                  text: "Validation evidence",
+                  icon: ClipboardCheck,
+                },
+                {
+                  href: "/retrofit-handover",
+                  text: "Handover",
+                  icon: ClipboardCheck,
+                },
+                {
                   href: "/observations",
                   text: "Telemetry history",
                   icon: Activity,
