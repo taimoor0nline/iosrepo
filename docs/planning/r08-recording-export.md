@@ -21,3 +21,5 @@ read-only route; BFF read-only allowlist, connected browser download with
 actual disposable-database fixture data. Remaining: retention and storage
 policies, larger export jobs, playback visualization/training integration,
 and load/operational budget testing.
+
+The [interactive historical playback iteration](r08-recording-playback.md) uses this same read-only endpoint and preserves the original sample provenance.

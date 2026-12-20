@@ -77,6 +77,14 @@ test("recording download uses real fixture telemetry and preserves provenance", 
           value: 22.75,
           quality: "good",
         },
+        {
+          channelId: channel.id,
+          approvedRevision: approved.version,
+          sequence: 2,
+          observedAt: new Date(Date.parse(observedAt) + 6000).toISOString(),
+          value: 24.25,
+          quality: "uncertain",
+        },
       ],
     },
     "Edge",
@@ -101,8 +109,42 @@ test("recording download uses real fixture telemetry and preserves provenance", 
   expect(saved).not.toBeNull();
   const data = JSON.parse(await readFile(saved!, "utf8"));
   expect(data.recordingKind).toBe("recorded-telemetry");
-  expect(data.entries).toHaveLength(1);
+  expect(data.entries).toHaveLength(2);
   expect(data.entries[0].observation.value).toBe(22.75);
   expect(data.entries[0].observation.sourceKind).toBe("fixture");
   expect(data.entries[0].observation.approvedRevision).toBe(approved.version);
+  expect(data.entries[1].offsetMilliseconds).toBe(6000);
+  const mutations: string[] = [];
+  page.on("request", (r) => {
+    if (["POST", "PUT", "PATCH", "DELETE"].includes(r.method()))
+      mutations.push(r.url());
+  });
+  await page
+    .getByRole("button", { name: "Replay recording REC-TEMP 1", exact: true })
+    .click();
+  await expect(
+    dialog.getByRole("heading", { name: "Replay recording", exact: true }),
+  ).toBeVisible();
+  await dialog
+    .getByRole("button", { name: "Load recording", exact: true })
+    .click();
+  await expect(dialog.getByText("22.75 Cel", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("fixture", { exact: true })).toBeVisible();
+  await dialog
+    .getByRole("slider", { name: "Replay sample", exact: true })
+    .press("End");
+  await expect(dialog.getByText("24.25 Cel", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("uncertain", { exact: true })).toBeVisible();
+  await dialog
+    .getByRole("slider", { name: "Replay sample", exact: true })
+    .press("Home");
+  await expect(dialog.getByText("22.75 Cel", { exact: true })).toBeVisible();
+  await dialog
+    .getByRole("combobox", { name: "Playback speed", exact: true })
+    .selectOption("60");
+  await dialog
+    .getByRole("button", { name: "Play recording", exact: true })
+    .click();
+  await expect(dialog.getByText("24.25 Cel", { exact: true })).toBeVisible();
+  expect(mutations).toEqual([]);
 });
