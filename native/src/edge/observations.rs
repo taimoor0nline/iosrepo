@@ -1,0 +1,118 @@
+//! Bounded read-only observation queue. The caller is a trusted local adapter;
+//! cloud and browser clients cannot submit to the local queue.
+use chrono::{DateTime, Duration, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+pub const MAX_PENDING: usize = 64;
+pub const MAX_CHANNELS: usize = 200;
+pub const UPLOAD_BATCH: usize = 10;
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Channel {
+    pub id: Uuid,
+    pub approved_revision: Uuid,
+    pub source_kind: String,
+    pub min_interval_seconds: u32,
+}
+
+pub fn validate_channels(channels: &[Channel]) -> bool {
+    if channels.len() > MAX_CHANNELS { return false; }
+    let mut seen = std::collections::HashSet::new();
+    channels.iter().all(|c| !c.id.is_nil() && !c.approved_revision.is_nil() &&
+        (1..=3600).contains(&c.min_interval_seconds) &&
+        matches!(c.source_kind.as_str(),"fixture"|"measured") && seen.insert(c.id))
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelLease {
+    pub expires_at: DateTime<Utc>,
+    pub channels: Vec<Channel>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Sample {
+    pub channel_id: Uuid,
+    pub approved_revision: Uuid,
+    pub observed_at: DateTime<Utc>,
+    pub value: f64,
+    pub quality: String,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Observation {
+    pub channel_id: Uuid,
+    pub approved_revision: Uuid,
+    pub sequence: u64,
+    pub observed_at: DateTime<Utc>,
+    pub value: f64,
+    pub quality: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Cursor {
+    channel_id: Uuid,
+    revision: Uuid,
+    observed_at: DateTime<Utc>,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Queue {
+    pub pending: Vec<Observation>,
+    sequence: u64,
+    cursors: Vec<Cursor>,
+}
+
+impl Queue {
+    pub fn accept(&mut self, sample: Sample, lease: &ChannelLease, now: DateTime<Utc>) -> Result<(), &'static str> {
+        if lease.expires_at <= now || !validate_channels(&lease.channels) {
+            return Err("Approved channel lease unavailable");
+        }
+        let channel = lease.channels.iter().find(|c| c.id == sample.channel_id &&
+            c.approved_revision == sample.approved_revision).ok_or("Channel revision is not approved for this gateway")?;
+        if self.pending.len() >= MAX_PENDING { return Err("Observation queue full; retry after upload"); }
+        if !sample.value.is_finite() || !matches!(sample.quality.as_str(), "good"|"uncertain"|"bad") ||
+            sample.observed_at < now - Duration::days(7) || sample.observed_at > now + Duration::minutes(5) {
+            return Err("Invalid observation envelope");
+        }
+        // Use the database's microsecond resolution for the local interval check.
+        let observed_at = DateTime::from_timestamp_micros(sample.observed_at.timestamp_micros()).ok_or("Invalid timestamp")?;
+        if self.cursors.iter().any(|c| c.channel_id == sample.channel_id && c.revision == sample.approved_revision &&
+            observed_at < c.observed_at + Duration::seconds(channel.min_interval_seconds as i64)) {
+            return Err("Observation is too close to or older than the previous sample");
+        }
+        let sequence = self.sequence.checked_add(1).filter(|s| *s <= i64::MAX as u64).ok_or("Observation sequence exhausted")?;
+        self.cursors.retain(|c| c.channel_id != sample.channel_id &&
+            lease.channels.iter().any(|ch| ch.id == c.channel_id && ch.approved_revision == c.revision));
+        self.cursors.push(Cursor { channel_id: sample.channel_id, revision: sample.approved_revision, observed_at });
+        self.pending.push(Observation { channel_id: sample.channel_id, approved_revision: sample.approved_revision,
+            sequence, observed_at, value: sample.value, quality: sample.quality });
+        self.sequence = sequence;
+        Ok(())
+    }
+
+    pub fn valid(&self) -> bool {
+        self.pending.len() <= MAX_PENDING && self.cursors.len() <= MAX_CHANNELS && self.sequence <= i64::MAX as u64 &&
+            self.pending.iter().all(|o| o.sequence > 0 && o.sequence <= self.sequence &&
+                !o.channel_id.is_nil() && !o.approved_revision.is_nil() && o.value.is_finite() &&
+                matches!(o.quality.as_str(),"good"|"uncertain"|"bad")) &&
+            self.pending.windows(2).all(|pair| pair[0].sequence < pair[1].sequence)
+    }
+}
+
+#[derive(Serialize)]
+pub struct Batch<'a> {
+    pub samples: &'a [Observation],
+}
+
+#[derive(Deserialize)]
+pub struct Receipt {
+    pub accepted: usize,
+    pub duplicates: usize,
+}

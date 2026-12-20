@@ -1,7 +1,7 @@
 use std::{io::Read, time::Duration};
 use reqwest::{blocking::{Client, Response}, redirect::Policy, Certificate, StatusCode, Url};
 use serde::{de::DeserializeOwned, Deserialize};
-use super::{DeviceIdentity, Heartbeat, SignedConfiguration};
+use super::{DeviceIdentity, Heartbeat, SignedConfiguration, observations::{Batch, Channel, Observation, Receipt, validate_channels}};
 
 pub struct EdgeClient {
     client: Client,
@@ -48,9 +48,12 @@ impl EdgeClient {
         }
     }
     fn decode<T:DeserializeOwned>(response:Response)->Result<T,Failure>{
+        Self::decode_bounded(response, 65536)
+    }
+    fn decode_bounded<T:DeserializeOwned>(response:Response, limit: usize)->Result<T,Failure>{
         let mut bytes=Vec::new();
-        response.take(65537).read_to_end(&mut bytes).map_err(|_|Failure::Offline)?;
-        if bytes.len()>65536 {return Err(Failure::Rejected)}
+        response.take((limit+1) as u64).read_to_end(&mut bytes).map_err(|_|Failure::Offline)?;
+        if bytes.len()>limit {return Err(Failure::Rejected)}
         serde_json::from_slice(&bytes).map_err(|_|Failure::Rejected)
     }
     pub fn enroll(&self,code:&str)->Result<Enrollment,Failure>{
@@ -71,6 +74,26 @@ impl EdgeClient {
         let response=self.client.get(self.endpoint("api/v1/edge/configuration"))
             .header("Authorization",format!("Edge {token}")).send().map_err(|_|Failure::Offline)?;
         Self::decode(Self::check(response)?)
+    }
+    pub fn channels(&self, token:&str) -> Result<Vec<Channel>,Failure> {
+        if !valid_secret(token,"ad_") { return Err(Failure::Rejected); }
+        let response=self.client.get(self.endpoint("api/v1/edge/channels"))
+            .header("Authorization",format!("Edge {token}")).send().map_err(|_|Failure::Offline)?;
+        let channels: Vec<Channel> = Self::decode_bounded(Self::check(response)?, 262144)?;
+        if !validate_channels(&channels) { return Err(Failure::Rejected); }
+        Ok(channels)
+    }
+    pub fn upload(&self, token:&str, samples:&[Observation]) -> Result<(),Failure> {
+        if !valid_secret(token,"ad_") || samples.is_empty() || samples.len()>10 { return Err(Failure::Rejected); }
+        let response=self.client.post(self.endpoint("api/v1/edge/observations"))
+            .header("Authorization",format!("Edge {token}")).json(&Batch { samples })
+            .send().map_err(|_|Failure::Offline)?;
+        let receipt: Receipt=Self::decode(Self::check(response)?)?;
+        if receipt.accepted.checked_add(receipt.duplicates) != Some(samples.len()) {
+            // Ambiguous receipt: do not remove data; re-attempt exact same sequence.
+            return Err(Failure::Offline);
+        }
+        Ok(())
     }
     pub fn heartbeat(&self,token:&str,heartbeat:&Heartbeat)->Result<(),Failure>{
         if !valid_secret(token,"ad_") {return Err(Failure::Rejected)}

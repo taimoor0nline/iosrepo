@@ -1,4 +1,5 @@
 """Real API/Rust client TLS round trip; disposable test PostgreSQL only."""
+import datetime
 import http.server
 import json
 import os
@@ -82,6 +83,13 @@ def main():
             session = api(api_origin,"identity/login","POST",{"username":env["AXONFORGE_BOOTSTRAP_USERNAME"],"password":env["AXONFORGE_BOOTSTRAP_PASSWORD"]})["token"]
             site = api(api_origin,"workspace/sites","POST",{"code":"S","name":"Fixture site"},"Bearer",session,201)["id"]
             reg = api(api_origin,"edge-management","POST",{"siteId":site,"code":"GW","name":"Fixture gateway"},"Bearer",session,201)
+            asset = api(api_origin,"assets","POST",{"siteId":site,"code":"FIX-MOTOR","name":"Fixture motor","status":"planned"},"Bearer",session,201)["id"]
+            channel = api(api_origin,"channels","POST",{"assetId":asset,"gatewayId":reg["id"],"code":"TEMP",
+                "name":"Fixture temperature","protocol":"mqtt","sourceRef":"fixture.temperature","unit":"Cel",
+                "sourceKind":"fixture","minIntervalSeconds":5},"Bearer",session,201)
+            approved=api(api_origin,"channels/"+channel["id"]+"/approve","POST",
+                {"version":channel["version"],"approvalReference":"SIMULATOR-R06"},"Bearer",session)
+            drop_upload = threading.Event()
             class Proxy(http.server.BaseHTTPRequestHandler):
                 def log_message(self,*args): pass
                 def forward(self):
@@ -96,6 +104,10 @@ def main():
                         response=e
                     with response:
                         data=response.read()
+                        if self.path == "/api/v1/edge/observations" and response.status==200 and drop_upload.is_set():
+                            drop_upload.clear()
+                            self.close_connection=True
+                            return  # Commit succeeded but receipt was lost.
                         self.send_response(response.status)
                         self.send_header("Content-Type",response.headers.get("Content-Type","application/json"))
                         self.send_header("Content-Length",str(len(data)))
@@ -120,19 +132,48 @@ def main():
                 result=subprocess.run([rust,command], input=stdin,text=True,env=client_env,capture_output=True,timeout=20)
                 assert result.returncode == 0, (command, result.stderr)
                 return result.stdout.strip()
+            def refuse(command, sample):
+                result=subprocess.run([rust,command], input=json.dumps(sample)+"\n",text=True,
+                    env=client_env,capture_output=True,timeout=20)
+                assert result.returncode != 0, "Invalid local sample was accepted"
             run("enroll",reg["enrollmentCode"]+"\n")
             assert run("once") == "online"
             detail=api(api_origin,"edge-management/"+reg["id"],scheme="Bearer",token=session)
             assert detail["connection"]=="online" and detail["quality"]=="good"
             server.shutdown();server.server_close();server=None
             assert run("once")=="offline"
+            observed=datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(minutes=1)
+            sample={"channelId":channel["id"],"approvedRevision":approved["version"],
+                "observedAt":observed.isoformat(),"value":27.25,"quality":"good"}
+            # A local read-only simulator can enqueue while disconnected. This command creates
+            # an observation, not a machine command. The server is deliberately unreachable.
+            refuse("queue",{**sample,"channelId":str(uuid.uuid4())})
+            refuse("queue",{**sample,"approvedRevision":str(uuid.uuid4())})
+            refuse("queue",{**sample,"quality":"invalid"})
+            assert run("queue",json.dumps(sample)+"\n") == "queued"
+            refuse("queue",sample)  # Duplicate time violates approved minimum interval.
+            assert run("once")=="offline"
+            sample["observedAt"]=(observed+datetime.timedelta(seconds=5)).isoformat()
+            sample["value"]=28.5
+            assert run("queue",json.dumps(sample)+"\n") == "queued"
+            assert api(api_origin,"observations",scheme="Bearer",token=session)["totalCount"]==0
             server=start(port)
+            drop_upload.set()
+            assert run("once")=="offline"
+            assert not drop_upload.is_set(), "Lost-receipt fixture did not run"
+            # The same durable sequence is retried after process restart; no duplicate database row.
             assert run("once")=="online"
+            page=api(api_origin,"observations?channelId="+channel["id"],scheme="Bearer",token=session)
+            assert page["totalCount"]==2 and sorted(row["value"] for row in page["items"])==[27.25,28.5]
+            assert all(row["sourceKind"]=="fixture" for row in page["items"])
+            assert run("once")=="online"
+            assert api(api_origin,"observations?channelId="+channel["id"],scheme="Bearer",token=session)["totalCount"]==2
             api(api_origin,"edge-management/"+reg["id"]+"/revoke","POST",{"version":reg["version"]},"Bearer",session)
             assert run("once")=="revoked"
             assert run("once")=="revoked"
+            refuse("queue",{**sample,"observedAt":datetime.datetime.now(datetime.timezone.utc).isoformat()})
             assert (state_dir/"state.json").stat().st_mode & 0o077 == 0
-            print("Rust edge agent: TLS enrollment, signed configuration, heartbeat, offline/reconnect, and revocation passed")
+            print("Rust edge agent: TLS enrollment, signed configuration, durable offline observations, lost-receipt recovery, restart, and revocation passed")
         finally:
             if server:
                 server.shutdown();server.server_close()
