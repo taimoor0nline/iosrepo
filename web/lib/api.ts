@@ -52,6 +52,7 @@ export interface Me {
   displayName: string;
   permissions: string[];
   isService: boolean;
+  isPartner: boolean;
   organizationId: string;
   workspaceId: string;
 }

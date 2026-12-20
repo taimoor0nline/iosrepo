@@ -2,13 +2,20 @@ using Npgsql;
 using NpgsqlTypes;
 using Robotics.Application.Identity;
 using Robotics.Domain.Records;
+using Robotics.Application.Workspaces;
 
 namespace Robotics.Infrastructure.Identity;
 
-public sealed class PostgresLocalIdentity(NpgsqlDataSource dataSource, TimeProvider clock) : ILocalIdentity, IIdentityBootstrap
+public sealed class PostgresLocalIdentity(NpgsqlDataSource dataSource, TimeProvider clock) : ILocalIdentity, IIdentityBootstrap, IWorkspaceProvisioning
 {
-    public async Task BootstrapAsync(RecordScope scope, string username, string displayName, string password,
-        CancellationToken ct = default)
+    public Task BootstrapAsync(RecordScope scope,string username,string displayName,string password,CancellationToken ct=default) =>
+        ProvisionCoreAsync(scope,"Organization "+scope.OrganizationId.ToString()[..8],"Workspace "+scope.WorkspaceId.ToString()[..8],
+            username,displayName,password,true,ct);
+
+    public Task ProvisionAsync(RecordScope scope,string organizationName,string workspaceName,string username,string displayName,string password,CancellationToken ct=default) =>
+        ProvisionCoreAsync(scope,IdentityRules.Name(organizationName),IdentityRules.Name(workspaceName),username,displayName,password,false,ct);
+
+    private async Task ProvisionCoreAsync(RecordScope scope,string organizationName,string workspaceName,string username,string displayName,string password,bool first,CancellationToken ct)
     {
         username = CredentialProtection.NormalizeUsername(username);
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
@@ -24,9 +31,15 @@ public sealed class PostgresLocalIdentity(NpgsqlDataSource dataSource, TimeProvi
         // Serialize first-account provisioning so an existing installation cannot be silently bootstrapped again.
         await using (var guard = new NpgsqlCommand("LOCK TABLE identity_accounts IN SHARE ROW EXCLUSIVE MODE", connection, transaction))
             await guard.ExecuteNonQueryAsync(ct);
-        await using (var exists = new NpgsqlCommand("SELECT EXISTS(SELECT 1 FROM identity_accounts)", connection, transaction))
+        await using (var exists = new NpgsqlCommand("""
+            SELECT EXISTS(SELECT 1 FROM identity_accounts WHERE @first OR (organization_id=@org AND workspace_id=@work))
+            """, connection, transaction))
+        {
+            Scope(exists,scope);
+            exists.Parameters.AddWithValue("first",first);
             if ((bool)(await exists.ExecuteScalarAsync(ct))!)
-                throw new InvalidOperationException("Local identity has already been bootstrapped.");
+                throw new InvalidOperationException("Local identity has already been bootstrapped for this scope.");
+        }
 
         await using var command = new NpgsqlCommand("""
             INSERT INTO workspace_scopes(organization_id,workspace_id) VALUES (@org,@work) ON CONFLICT DO NOTHING;
@@ -36,9 +49,17 @@ public sealed class PostgresLocalIdentity(NpgsqlDataSource dataSource, TimeProvi
             INSERT INTO identity_accounts(organization_id,workspace_id,id,username,password_hash,password_salt,role_id,enabled,
                 created_by,created_at,updated_by,updated_at,version)
                 VALUES (@org,@work,@actor,@username,@hash,@salt,@role,true,@actor,@now,@actor,@now,@account_version);
+            INSERT INTO organization_catalog(id,name,created_at,updated_at,version)
+                VALUES (@org,@org_name,@now,@now,gen_random_uuid()) ON CONFLICT DO NOTHING;
+            INSERT INTO workspace_catalog(organization_id,workspace_id,name,created_by,updated_by,created_at,updated_at,version)
+                VALUES (@org,@work,@work_name,@actor,@actor,@now,@now,gen_random_uuid())
+                ON CONFLICT (organization_id,workspace_id) DO UPDATE SET name=EXCLUDED.name,created_by=EXCLUDED.created_by,
+                    updated_by=EXCLUDED.updated_by,updated_at=EXCLUDED.updated_at,version=EXCLUDED.version;
             """, connection, transaction);
         Scope(command, scope);
         command.Parameters.AddWithValue("actor", actor);
+        command.Parameters.AddWithValue("org_name", organizationName);
+        command.Parameters.AddWithValue("work_name", workspaceName);
         command.Parameters.AddWithValue("display", displayName);
         command.Parameters.AddWithValue("role", role);
         command.Parameters.AddWithValue("permissions", Permissions.All.ToArray());
@@ -49,7 +70,7 @@ public sealed class PostgresLocalIdentity(NpgsqlDataSource dataSource, TimeProvi
         command.Parameters.AddWithValue("hash", hash);
         command.Parameters.AddWithValue("salt", salt);
         await command.ExecuteNonQueryAsync(ct);
-        await RecordEvent(connection, transaction, scope, actor, actor, "bootstrap", now, ct);
+        await RecordEvent(connection, transaction, scope, actor, actor, first ? "bootstrap" : "workspace.provisioned", now, ct);
         await transaction.CommitAsync(ct);
     }
 
@@ -137,7 +158,8 @@ public sealed class PostgresLocalIdentity(NpgsqlDataSource dataSource, TimeProvi
         if (hash is null) return null;
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var command = new NpgsqlCommand("""
-            SELECT a.id,s.id,a.organization_id,a.workspace_id,p.display_name,r.permissions,p.kind
+            SELECT a.id,s.id,a.organization_id,a.workspace_id,p.display_name,r.permissions,p.kind,
+                   EXISTS(SELECT 1 FROM partner_accounts pa WHERE (pa.organization_id,pa.workspace_id,pa.account_id)=(a.organization_id,a.workspace_id,a.id))
             FROM identity_sessions s
             JOIN identity_accounts a ON (a.organization_id,a.workspace_id,a.id)=(s.organization_id,s.workspace_id,s.account_id)
             JOIN actors p ON (p.organization_id,p.workspace_id,p.id)=(a.organization_id,a.workspace_id,a.id)
@@ -149,11 +171,14 @@ public sealed class PostgresLocalIdentity(NpgsqlDataSource dataSource, TimeProvi
         await using var reader = await command.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct)) return null;
         var service = reader.GetInt32(6) == 1;
+        var partner = reader.GetBoolean(7);
         var grants = reader.GetFieldValue<string[]>(5)
-            .Where(p => Permissions.All.Contains(p) && (!service || p is Permissions.RegistryRead or Permissions.KinematicsUse)).ToArray();
+            .Where(p => Permissions.All.Contains(p) &&
+                (!service || p is Permissions.RegistryRead or Permissions.KinematicsUse) &&
+                (!partner || p == Permissions.RegistryRead)).ToArray();
         return new SessionPrincipal(reader.GetGuid(0), reader.GetGuid(1),
             new RecordScope(reader.GetGuid(2), reader.GetGuid(3)), reader.GetString(4),
-            grants, service);
+            grants, service, partner);
     }
 
     public async Task RevokeAsync(SessionPrincipal principal, CancellationToken ct = default)
@@ -192,6 +217,7 @@ public sealed class PostgresLocalIdentity(NpgsqlDataSource dataSource, TimeProvi
             JOIN identity_sessions s ON (s.organization_id,s.workspace_id,s.account_id)=(a.organization_id,a.workspace_id,a.id)
             WHERE a.organization_id=@org AND a.workspace_id=@work AND a.id=@actor AND a.enabled
               AND p.kind=0 AND a.deleted_at IS NULL AND @manage=ANY(r.permissions)
+              AND NOT EXISTS(SELECT 1 FROM partner_accounts pa WHERE (pa.organization_id,pa.workspace_id,pa.account_id)=(a.organization_id,a.workspace_id,a.id))
               AND s.id=@session AND s.revoked_at IS NULL AND s.issued_at<=@now AND s.expires_at>@now
             FOR UPDATE OF a,s
             """, connection, transaction);

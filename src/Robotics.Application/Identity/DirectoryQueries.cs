@@ -1,4 +1,5 @@
 using System.Linq.Expressions;
+using Robotics.Application.Workspaces;
 using Robotics.Application.Lists;
 using Robotics.Domain.Records;
 using Robotics.Domain.Registry;
@@ -70,6 +71,22 @@ public sealed record DirectoryFilters(ListQuery Query, string? SortBy, string? S
         if (Query.Search?.ToLowerInvariant() is { } search)
             rows = rows.Where(x => x.Name.ToLower().Contains(search));
         return SortBy is null or "name" ? Sort(rows, x => x.Name) : SortAudit(rows);
+    }
+
+    public IOrderedQueryable<WorkspaceEntry> WorkspaceEntries(IQueryable<WorkspaceEntry> scoped)
+    {
+        if (Status is not null) throw new ArgumentException("This directory does not support status.", nameof(Status));
+        var rows = Audit(scoped);
+        if (Query.Search?.ToLowerInvariant() is { } search)
+            rows = rows.Where(x => x.Code.ToLower().Contains(search) || x.Name.ToLower().Contains(search) ||
+                (x.ParentName != null && x.ParentName.ToLower().Contains(search)));
+        return SortBy switch
+        {
+            null or "name" => Sort(rows, x => x.Name),
+            "code" => Sort(rows, x => x.Code),
+            "parentName" => Sort(rows, x => x.ParentName),
+            _ => SortAudit(rows)
+        };
     }
 
     private IQueryable<T> Audit<T>(IQueryable<T> rows) where T : IDirectoryEntry

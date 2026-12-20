@@ -18,6 +18,16 @@ export default async function Page({
       "roles",
       "services",
       "email",
+      "workspace",
+      "teams",
+      "team-members",
+      "customers",
+      "sites",
+      "locations",
+      "partners",
+      "partner-accounts",
+      "partner-sites",
+      "core-bindings",
     ].includes(module)
   )
     notFound();

@@ -1,6 +1,6 @@
 # Standalone identity and administration
 
-R03 provides local accounts with one role per account in the initial workspace. The authenticated session supplies the organization, workspace and actor for every protected request. The [OpenAPI contract](registry-contract.openapi.json) lists the request and response fields. R05 covers additional memberships and external provisioning.
+R03 provides local accounts with one role per account in the initial workspace. The authenticated session supplies the organization, workspace and actor for every protected request. The [OpenAPI contract](registry-contract.openapi.json) lists the request and response fields. R05 adds explicitly provisioned, independent workspace accounts and local team memberships. The [R05 setup](../planning/r05-workspaces.md) documents the optional CorePlatform service-identity binding and partner site restrictions. Human cross-workspace federation is not implemented.
 
 ## Setup
 

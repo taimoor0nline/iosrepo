@@ -1,6 +1,13 @@
 const id =
   "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
+const catalog =
+  "(teams|team-members|customers|sites|locations|partners|partner-accounts|partner-sites|core-bindings)";
+const namedCatalog = "(teams|customers|sites|locations|partners)";
 const routes: [string, RegExp][] = [
+  ["GET", new RegExp("^workspace/(context|" + catalog + "(/" + id + ")?)$")],
+  ["POST", new RegExp("^workspace/" + catalog + "$")],
+  ["PUT", new RegExp("^workspace/(context|" + namedCatalog + "/" + id + ")$")],
+  ["DELETE", new RegExp("^workspace/" + catalog + "/" + id + "$")],
   [
     "GET",
     new RegExp(

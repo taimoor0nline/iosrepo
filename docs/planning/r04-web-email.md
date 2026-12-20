@@ -45,7 +45,7 @@ npx playwright install chromium
 ConnectionStrings__Registry='Host=localhost;Database=disposable;Username=postgres;Password=fixture' npm run test:browser
 ```
 
-The application supports only R03's current standalone workspace. R05 adds multi-workspace and CorePlatform integration. No hardware operation is enabled. Real SMTP provider delivery and deployment acceptance require infrastructure supplied by the deployment operator.
+R04 originally supported R03's single standalone workspace; R05 extends provisioning and workspace-scoped administration. See the [R05 setup](r05-workspaces.md). No hardware operation is enabled. Real SMTP provider delivery and deployment acceptance require infrastructure supplied by the deployment operator.
 
 ## Package provenance
 

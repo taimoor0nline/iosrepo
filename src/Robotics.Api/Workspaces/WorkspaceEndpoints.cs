@@ -1,0 +1,53 @@
+using Robotics.Api.Identity;
+using Robotics.Application.Identity;
+using Robotics.Application.Workspaces;
+using static Robotics.Api.Identity.SessionAuthenticationHandler;
+
+namespace Robotics.Api.Workspaces;
+
+public static class WorkspaceEndpoints
+{
+    public static void MapWorkspaceAdministration(this WebApplication app)
+    {
+        var group=app.MapGroup("/api/v1/workspace").RequireAuthorization(Permissions.IdentityManage);
+        group.AddEndpointFilter(AdministrationEndpoints.HandleErrors);
+        group.MapGet("/context",async (IWorkspaceCatalog catalog,HttpContext ctx,CancellationToken ct)=>
+        {
+            var result=await catalog.ContextAsync(VerifiedSession(ctx).Scope,ct);
+            return result is null ? Results.NotFound():Results.Ok(result);
+        });
+        group.MapPut("/context",async (RenameWorkspace request,IWorkspaceCatalog catalog,HttpContext ctx,CancellationToken ct)=>
+            Results.Ok(await catalog.RenameAsync(VerifiedSession(ctx),request,ct)));
+        group.MapGet("/{resource}",async (string resource,IWorkspaceCatalog catalog,HttpContext ctx,CancellationToken ct)=>
+        {
+            var query=ProtectedRegistryEndpoints.RequestFrom(ctx.Request.Query);
+            var filters=new DirectoryFilters(query.ParseCommon(),ctx.Request.Query.ContainsKey("sortBy")?query.SortBy:null,query.Status);
+            return Results.Ok(await catalog.ListAsync(VerifiedSession(ctx).Scope,Resource(resource),filters,ct));
+        });
+        group.MapGet("/{resource}/{id:guid}",async (string resource,Guid id,IWorkspaceCatalog catalog,HttpContext ctx,CancellationToken ct)=>
+        {
+            var result=await catalog.FindAsync(VerifiedSession(ctx).Scope,Resource(resource),id,ct);
+            return result is null?Results.NotFound():Results.Ok(result);
+        });
+        group.MapPost("/{resource}",async (string resource,WorkspaceInput request,IWorkspaceCatalog catalog,HttpContext ctx,CancellationToken ct)=>
+        {
+            var result=await catalog.CreateAsync(VerifiedSession(ctx),Resource(resource),request,ct);
+            return Results.Created($"/api/v1/workspace/{resource}/{result.Id}",result);
+        });
+        group.MapPut("/{resource}/{id:guid}",async (string resource,Guid id,WorkspaceInput request,IWorkspaceCatalog catalog,HttpContext ctx,CancellationToken ct)=>
+            Results.Ok(await catalog.UpdateAsync(VerifiedSession(ctx),Resource(resource),id,request,ct)));
+        group.MapDelete("/{resource}/{id:guid}",async (string resource,Guid id,Guid version,IWorkspaceCatalog catalog,HttpContext ctx,CancellationToken ct)=>
+        {
+            await catalog.DeleteAsync(VerifiedSession(ctx),Resource(resource),id,version,ct);
+            return Results.NoContent();
+        });
+    }
+
+    private static WorkspaceResource Resource(string name)=>name switch
+    {
+        "teams"=>WorkspaceResource.Teams,"customers"=>WorkspaceResource.Customers,"sites"=>WorkspaceResource.Sites,
+        "locations"=>WorkspaceResource.Locations,"partners"=>WorkspaceResource.Partners,"team-members"=>WorkspaceResource.TeamMembers,
+        "partner-accounts"=>WorkspaceResource.PartnerAccounts,"partner-sites"=>WorkspaceResource.PartnerSites,"core-bindings"=>WorkspaceResource.CoreBindings,
+        _=>throw new KeyNotFoundException()
+    };
+}

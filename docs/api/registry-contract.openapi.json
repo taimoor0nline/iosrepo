@@ -2,12 +2,13 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AxonForge registry and identity API",
-    "version": "0.3.1",
-    "description": "R03 standalone identity, workspace administration and asset reads. The authenticated session determines the organization and workspace."
+    "version": "0.5.0",
+    "description": "R03-R05 standalone identity, workspace administration, email, and scoped asset reads. The verified identity determines organization and workspace."
   },
   "paths": {
     "/api/v1/assets/": {
       "get": {
+        "security": [{"localSession":[]},{"corePlatformIdentity":[]}],
         "summary": "List assets within the verified workspace",
         "description": "Requires registry.read. Scope is derived from the session.",
         "parameters": [
@@ -74,6 +75,7 @@
     },
     "/api/v1/assets/{id}": {
       "get": {
+        "security": [{"localSession":[]},{"corePlatformIdentity":[]}],
         "summary": "View an asset in the verified workspace",
         "description": "Requires registry.read.",
         "parameters": [
@@ -1265,10 +1267,555 @@
           }
         ]
       }
+    },
+    "/api/v1/workspace/context": {
+      "get": {
+        "summary": "Read current organization and workspace",
+        "description": "Requires identity.manage; no cross-workspace enumeration.",
+        "responses": {
+          "200": {
+            "description": "Verified current context",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceContext"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      },
+      "put": {
+        "summary": "Rename the current workspace",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameWorkspace"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Renamed workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionedRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/workspace/{resource}": {
+      "parameters": [
+        {
+          "name": "resource",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "teams",
+              "customers",
+              "sites",
+              "locations",
+              "partners",
+              "team-members",
+              "partner-accounts",
+              "partner-sites",
+              "core-bindings"
+            ]
+          }
+        }
+      ],
+      "get": {
+        "summary": "List scoped workspace records",
+        "description": "Requires identity.manage in the verified workspace. Named records use code/name; sites optionally reference a customer, locations require a site, team-members and partner-accounts require parentId and accountId, partner-sites require parentId and siteId, and core-bindings require tenantPublicId/keyPublicId and a local service account under an operator-configured mapping.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/Search"
+          },
+          {
+            "$ref": "#/components/parameters/SortDirection"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedBy"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedBy"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedFrom"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedToExclusive"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedFrom"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedToExclusive"
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "name",
+                "code",
+                "parentName",
+                "createdAt",
+                "createdBy",
+                "updatedAt",
+                "updatedBy"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Filtered, paginated records",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspacePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create scoped record or assignment",
+        "description": "Requires identity.manage in the verified workspace. Named records use code/name; sites optionally reference a customer, locations require a site, team-members and partner-accounts require parentId and accountId, partner-sites require parentId and siteId, and core-bindings require tenantPublicId/keyPublicId and a local service account under an operator-configured mapping.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created record ID and version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionedRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/workspace/{resource}/{id}": {
+      "parameters": [
+        {
+          "name": "resource",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "enum": [
+              "teams",
+              "customers",
+              "sites",
+              "locations",
+              "partners",
+              "team-members",
+              "partner-accounts",
+              "partner-sites",
+              "core-bindings"
+            ]
+          }
+        },
+        {
+          "$ref": "#/components/parameters/RecordId"
+        }
+      ],
+      "get": {
+        "summary": "Read one scoped record",
+        "responses": {
+          "200": {
+            "description": "Scoped record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceEntry"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      },
+      "put": {
+        "summary": "Update named catalog record",
+        "description": "Assignments are immutable; use create/delete. Version required.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated ID and version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionedRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete unreferenced record or removable assignment",
+        "description": "Requires current version. Partner-account classification cannot be removed, to prevent privilege escalation.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Version"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "WorkspaceContext": {
+        "type": "object",
+        "properties": {
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "organizationName": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "workspaceName": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "corePlatformMapped": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "organizationId",
+          "organizationName",
+          "workspaceId",
+          "workspaceName",
+          "version",
+          "corePlatformMapped"
+        ]
+      },
+      "RenameWorkspace": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "name",
+          "version"
+        ]
+      },
+      "WorkspaceInput": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "accountId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "siteId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "tenantPublicId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "keyPublicId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": []
+      },
+      "WorkspaceEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "parentName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accountId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "siteId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "createdBy",
+          "createdAt",
+          "updatedBy",
+          "updatedAt",
+          "version"
+        ]
+      },
+      "WorkspacePage": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PageMetadata"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/WorkspaceEntry"
+                }
+              }
+            },
+            "required": [
+              "items"
+            ]
+          }
+        ]
+      },
       "AssetListQuery": {
         "type": "object",
         "properties": {
@@ -1478,17 +2025,32 @@
           "organizationId",
           "workspaceId",
           "permissions",
-          "isService"
+          "isService",
+          "isPartner"
         ],
         "properties": {
-          "actorId": {"type": "string", "format": "uuid"},
+          "actorId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "displayName": {
             "type": "string"
           },
-          "organizationId": {"type": "string", "format": "uuid"},
-          "workspaceId": {"type": "string", "format": "uuid"},
-          "permissions": {"$ref": "#/components/schemas/Permissions"},
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "permissions": {
+            "$ref": "#/components/schemas/Permissions"
+          },
           "isService": {
+            "type": "boolean"
+          },
+          "isPartner": {
             "type": "boolean"
           }
         }
@@ -2074,7 +2636,8 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "opaque"
-      }
+      },
+      "corePlatformIdentity": {"type":"http","scheme":"CorePlatform","description":"Machine API key; only the read-only asset routes, with live introspection and explicit mapping."}
     },
     "responses": {
       "InvalidRequest": {

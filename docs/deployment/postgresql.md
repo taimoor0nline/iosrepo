@@ -18,7 +18,7 @@ dotnet test tests/Robotics.Tests
 
 Tests create databases named `axonforge_r02_<random>` and drop only the databases they created. Never point testing at production infrastructure. Missing test configuration fails tests explicitly. The API can start without a registry connection, but local identity and registry endpoints are unavailable and protected kinematics requests are denied. Configure and bootstrap local identity before API use.
 
-EF Core maps the PostgreSQL schema. Explicit baseline, index, local identity, identity administration and email outbox migrations are committed in `src/Robotics.Infrastructure/Persistence/Migrations` and recorded in EF's migration history. The R02 schema mapping/snapshot is frozen; create a new version when modifying the model. Npgsql EF Core provider (10.0.0, PostgreSQL license) and ASP.NET Core OpenAPI (10.0.0, MIT) are package dependencies; check transitive dependencies and current security notices during release qualification.
+EF Core maps the PostgreSQL schema. Explicit baseline, index, local identity, identity administration, email outbox and workspace administration migrations are committed in `src/Robotics.Infrastructure/Persistence/Migrations` and recorded in EF's migration history. The R02 schema mapping/snapshot is frozen; create a new version when modifying the model. Npgsql EF Core provider (10.0.0, PostgreSQL license) and ASP.NET Core OpenAPI (10.0.0, MIT) are package dependencies; check transitive dependencies and current security notices during release qualification.
 
 ## R03 upgrade
 
@@ -29,3 +29,8 @@ Back up the database and stop earlier API instances before migrating. Run the mi
 ## R04 upgrade
 
 Migration `20261220000500_EmailOutbox` adds the verified-email field and scoped encrypted delivery queue without changing existing credentials. Email is disabled by default. Back up first, migrate, then deploy matching API and web versions. The downgrade refuses to discard queued or historical messages or verified recipients. See [R04 deployment](../planning/r04-web-email.md).
+
+
+## R05 upgrade
+
+Migration `20261220000600_WorkspaceAdministration` preserves existing account/database scopes and assets. It creates organization/workspace catalogs with generated display labels for previously provisioned scopes, audited customer/teams/locations/partners and scoped assignments. It adds optional site/customer linkage and CorePlatform binding metadata. Bootstrapping a fresh installation is still one-time; additional scopes use the deployment-only provisioning command. Do not downgrade a database containing partner restrictions; the migration refuses to remove them to prevent widened authorization. See [R05 setup](../planning/r05-workspaces.md).

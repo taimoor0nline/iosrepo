@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Robotics.Api;
@@ -44,8 +45,29 @@ public sealed class PostgresRegistryTests
         await using var source = NpgsqlDataSource.Create(database.ConnectionString);
         var scope = new RecordScope(Guid.NewGuid(), Guid.NewGuid());
         var identity = new PostgresLocalIdentity(source, new TestClock(Now));
-        await identity.BootstrapAsync(scope, "existing", "Existing Administrator", IdentityHarness.AdminPassword);
-        var actorId = await context.Actors.Select(a => a.Id).SingleAsync();
+        // Seed exactly the R03 schema, not a current application writing to an old database.
+        // Preserve the deployed credential format so this remains an actual upgrade/login test.
+        var actorId=Guid.NewGuid();
+        var salt=RandomNumberGenerator.GetBytes(32);
+        var hash=Rfc2898DeriveBytes.Pbkdf2(IdentityHarness.AdminPassword,salt,210_000,HashAlgorithmName.SHA512,64);
+        await using (var legacy=source.CreateCommand("""
+            INSERT INTO workspace_scopes(organization_id,workspace_id) VALUES(@org,@work);
+            INSERT INTO actors(organization_id,workspace_id,id,kind,display_name) VALUES(@org,@work,@actor,0,'Existing Administrator');
+            INSERT INTO identity_roles(organization_id,workspace_id,id,name,permissions,created_by,created_at,updated_by,updated_at,version)
+                VALUES(@org,@work,@role,'Administrator',@permissions,@actor,@now,@actor,@now,gen_random_uuid());
+            INSERT INTO identity_accounts(organization_id,workspace_id,id,username,password_hash,password_salt,role_id,enabled,
+                created_by,created_at,updated_by,updated_at,version)
+                VALUES(@org,@work,@actor,'existing',@hash,@salt,@role,true,@actor,@now,@actor,@now,gen_random_uuid());
+            INSERT INTO identity_events(id,organization_id,workspace_id,actor_id,target_id,action,occurred_at,correlation_id)
+                VALUES(gen_random_uuid(),@org,@work,@actor,@actor,'bootstrap',@now,gen_random_uuid());
+            """))
+        {
+            legacy.Parameters.AddWithValue("org",scope.OrganizationId);legacy.Parameters.AddWithValue("work",scope.WorkspaceId);
+            legacy.Parameters.AddWithValue("actor",actorId);legacy.Parameters.AddWithValue("role",Guid.NewGuid());
+            legacy.Parameters.AddWithValue("permissions",Permissions.All.ToArray());legacy.Parameters.AddWithValue("now",Now);
+            legacy.Parameters.AddWithValue("hash",hash);legacy.Parameters.AddWithValue("salt",salt);
+            await legacy.ExecuteNonQueryAsync();
+        }
 
         await context.Database.MigrateAsync();
         var login = Assert.IsType<IssuedSession>(await identity.SignInAsync("existing", IdentityHarness.AdminPassword));
@@ -56,6 +78,9 @@ public sealed class PostgresRegistryTests
         Assert.False(actor.IsService);
         await using var audit = source.CreateCommand("SELECT actor_id FROM identity_events WHERE action='bootstrap'");
         Assert.Equal(actorId, (Guid)(await audit.ExecuteScalarAsync())!);
+        await using var catalog=source.CreateCommand("SELECT name FROM workspace_catalog WHERE organization_id=@org AND workspace_id=@work");
+        catalog.Parameters.AddWithValue("org",scope.OrganizationId);catalog.Parameters.AddWithValue("work",scope.WorkspaceId);
+        Assert.Equal("Workspace "+scope.WorkspaceId.ToString()[..8],(string?)await catalog.ExecuteScalarAsync());
     }
 
     [Fact]
@@ -237,7 +262,7 @@ public sealed class PostgresRegistryTests
         context.ChangeTracker.Clear();
         await context.Database.MigrateAsync();
         await context.Database.MigrateAsync();
-        Assert.Equal(5, (await context.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(6, (await context.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Equal("Before upgrade", (await store.FindAsync<AssetRecord>(scope, asset.Id))!.Name);
 
         await using var connection = new NpgsqlConnection(database.ConnectionString);
