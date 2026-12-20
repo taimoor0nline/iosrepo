@@ -33,6 +33,7 @@ public static class RoboticsWebApp
     public static WebApplication Build(string[] args)
     {
         var builder = WebApplication.CreateBuilder(args);
+        IntegrationConfiguration.Load(builder.Configuration);
         if(Environment.GetEnvironmentVariable("AXONFORGE_REGISTRY_CONNECTION_FILE") is {Length:>0} connectionFile){
             if(!Path.IsPathFullyQualified(connectionFile)||!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Registry")))
                 throw new InvalidOperationException("Configure either the registry connection file or the direct connection string, not both.");
@@ -67,7 +68,7 @@ public static class RoboticsWebApp
                 context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit=120, Window=TimeSpan.FromMinutes(1), QueueLimit=0 }));
             // Anonymous entry points have separate budgets; recovery requests cannot exhaust the login bucket.
-            foreach(var lane in new[]{"public-recovery","federated-exchange"})
+            foreach(var lane in new[]{"public-recovery","federated-exchange","commercial-sync"})
                 options.AddPolicy(lane,context=>RateLimitPartition.GetFixedWindowLimiter(
                     context.Connection.RemoteIpAddress?.ToString()??"unknown",
                     _=>new FixedWindowRateLimiterOptions{PermitLimit=20,Window=TimeSpan.FromMinutes(1),QueueLimit=0}));
@@ -169,6 +170,17 @@ public static class RoboticsWebApp
             {
                 AllowAutoRedirect=false,UseCookies=false,MaxResponseHeadersLength=32
             }).RedactLoggedHeaders(["X-API-Key"]);
+            builder.Services.AddHttpClient<CorePlatformProductClient>(client=>
+            {
+                client.BaseAddress=commercialOrigin;
+                client.Timeout=TimeSpan.FromSeconds(3);
+                client.MaxResponseContentBufferSize=131072;
+            }).ConfigurePrimaryHttpMessageHandler(()=>new SocketsHttpHandler
+            {
+                AllowAutoRedirect=false,UseCookies=false,MaxResponseHeadersLength=32
+            }).RedactLoggedHeaders(["X-API-Key"]);
+            builder.Services.AddScoped<ICommercialDirectory>(sp=>sp.GetRequiredService<CorePlatformProductClient>());
+            builder.Services.AddScoped<ICommercialUsageDelivery,PostgresCommercialUsageDelivery>();
             var core=builder.Configuration.GetSection("CorePlatform").Get<CorePlatformSettings>()??new CorePlatformSettings();
             var coreOrigin=core.Validate(builder.Environment.IsDevelopment());
             builder.Services.AddSingleton(core);

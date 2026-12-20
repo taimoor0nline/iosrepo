@@ -84,13 +84,14 @@ const routes: [string, RegExp][] = [
   [
     "GET",
     new RegExp(
-      "^workspace/(commercial-status|capture-usage|context|" +
+      "^workspace/(commercial-status|commercial-directory|usage-delivery|capture-usage|context|" +
         catalog +
         "(/" +
         id +
         ")?)$",
     ),
   ],
+  ["POST", /^workspace\/usage-delivery$/],
   ["POST", new RegExp("^workspace/" + catalog + "$")],
   ["PUT", new RegExp("^workspace/(context|" + namedCatalog + "/" + id + ")$")],
   ["DELETE", new RegExp("^workspace/" + catalog + "/" + id + "$")],

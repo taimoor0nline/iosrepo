@@ -76,3 +76,17 @@ Iteration 1: R04–R08 (this group); next R09–R13, then R14–R18, R19–R23, 
 ### Simulator-ready software closure
 
 R24 and the desktop companion complete the final planned local software iteration against the documented fixture scope. Track actual hardware and external integrations, production acceptance and device-specific installation as the next phase, not as silently accepted functionality. See [R24 closure](planning/r24-software-closure.md) for exact implementation, limits and CI acceptance requirements.
+
+## Integration and production roadmap
+
+The following phase follows the simulator-ready R01–R24 milestone. Each five-batch group is reviewed and verified before merging. [INT-01–INT-05 implementation and live acceptance gates](planning/int01-int05-integration.md).
+
+| Iteration | Batches | Scope |
+|---|---|---|
+| 1 | INT-01–INT-05 | Commercial directory onboarding/SSO, measured nonfinancial usage delivery, mounted SMTP secrets, signed desktop distribution and integrated/standalone deployment; live provider and actual production acceptance tracked explicitly |
+| 2 | INT-06–INT-10 | Selected USB/HID, Bluetooth, serial/RS-485, Modbus/OPC UA and MQTT hardware integration |
+| 3 | INT-11–INT-15 | Live Simvora, simulation mapping, selected embedded boards and ROS 2 |
+| 4 | INT-16–INT-20 | PLC/SCADA, camera/perception, selected OEM adapters, qualified bench and HIL |
+| 5 | INT-21–INT-25 | Performance, security/license review, customer pilot, commissioning acceptance and commercial release |
+
+Integration fixtures are not certification of a production service or physical equipment.

@@ -44,7 +44,7 @@ public sealed class CorePlatformCommercialStatus(HttpClient client,CommercialSet
     }
     private CommercialStatus Unavailable()=>new("unavailable",settings.FeatureCode,null,null,null,null);
     private static bool Valid(string? s)=>s is {Length:>0 and <=128}&&!s.Any(char.IsControl);
-    private static async Task<string?> ReadKey(string path,CancellationToken ct)
+    internal static async Task<string?> ReadKey(string path,CancellationToken ct)
     {
         await using var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,1024,true);
         var bytes=new byte[1025];int n=0;

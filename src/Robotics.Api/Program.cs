@@ -2,11 +2,12 @@ using Microsoft.EntityFrameworkCore;
 using Robotics.Api;
 using Robotics.Api.Identity;
 using Robotics.Application.Identity;
+using Robotics.Application.Integrations;
 using Robotics.Application.Workspaces;
 using Robotics.Domain.Records;
 using Robotics.Infrastructure.Persistence;
 
-var commands = args.Where(x => x is "--migrate" or "--bootstrap-identity" or "--recover-admin" or "--provision-workspace").ToArray();
+var commands = args.Where(x => x is "--migrate" or "--bootstrap-identity" or "--recover-admin" or "--provision-workspace" or "--provision-commercial-workspace").ToArray();
 if (commands.Length > 1) throw new InvalidOperationException("Run one maintenance command at a time.");
 await using var app = RoboticsWebApp.Build(args.Where(x => !commands.Contains(x)).ToArray());
 if (commands.Length == 0)
@@ -27,10 +28,18 @@ switch (commands[0])
         await app.BootstrapLocalIdentityAsync();
         break;
     case "--provision-workspace":
+    case "--provision-commercial-workspace":
         static string RequiredProvision(string key) => Environment.GetEnvironmentVariable(key)
             ?? throw new InvalidOperationException($"Set {key} before provisioning.");
         var provisionScope = new RecordScope(Guid.Parse(RequiredProvision("AXONFORGE_BOOTSTRAP_ORG")),
             Guid.Parse(RequiredProvision("AXONFORGE_BOOTSTRAP_WORKSPACE")));
+        if(commands[0]=="--provision-commercial-workspace")
+        {
+            var directory=await scope.ServiceProvider.GetRequiredService<ICommercialDirectory>().ReadAsync(provisionScope,default);
+            var status=await scope.ServiceProvider.GetRequiredService<ICommercialStatus>().ReadAsync(provisionScope,default);
+            if(directory.State!="verified"||status.State!="active")
+                throw new InvalidOperationException("Commercial tenant directory and entitlement could not be verified; no workspace provisioned.");
+        }
         await scope.ServiceProvider.GetRequiredService<IWorkspaceProvisioning>().ProvisionAsync(provisionScope,
             RequiredProvision("AXONFORGE_ORGANIZATION_NAME"),RequiredProvision("AXONFORGE_WORKSPACE_NAME"),
             RequiredProvision("AXONFORGE_BOOTSTRAP_USERNAME"),RequiredProvision("AXONFORGE_BOOTSTRAP_DISPLAY_NAME"),

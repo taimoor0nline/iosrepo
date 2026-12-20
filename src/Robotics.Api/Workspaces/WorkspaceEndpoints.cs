@@ -15,6 +15,18 @@ public static class WorkspaceEndpoints
         group.AddEndpointFilter(AdministrationEndpoints.HandleErrors);
         group.MapGet("/commercial-status",async (ICommercialStatus commercial,HttpContext ctx,CancellationToken ct)=>
             Results.Ok(await commercial.ReadAsync(VerifiedSession(ctx).Scope,ct)));
+        group.MapGet("/commercial-directory",async(ICommercialDirectory directory,HttpContext ctx,CancellationToken ct)=>{
+            var actor=VerifiedSession(ctx);
+            return actor.IsService||actor.IsPartner?Results.Forbid():Results.Ok(await directory.ReadAsync(actor.Scope,ct));
+        });
+        group.MapGet("/usage-delivery",async(ICommercialUsageDelivery delivery,HttpContext ctx,CancellationToken ct)=>{
+            var actor=VerifiedSession(ctx);
+            return actor.IsService||actor.IsPartner?Results.Forbid():Results.Ok(await delivery.ReadAsync(actor.Scope,ct));
+        });
+        group.MapPost("/usage-delivery",async(ICommercialUsageDelivery delivery,HttpContext ctx,CancellationToken ct)=>{
+            var actor=VerifiedSession(ctx);
+            return actor.IsService||actor.IsPartner?Results.Forbid():Results.Ok(await delivery.SubmitAsync(actor,ct));
+        }).RequireRateLimiting("commercial-sync");
         group.MapGet("/capture-usage",async(ICaptureUsage usage,HttpContext ctx,CancellationToken ct)=>{
             var principal=VerifiedSession(ctx);
             if(principal.IsService||principal.IsPartner)return Results.Forbid();
