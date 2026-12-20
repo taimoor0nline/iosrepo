@@ -25,6 +25,7 @@ import {
   Activity,
   ScanLine,
   ClipboardCheck,
+  Gamepad2,
 } from "lucide-react";
 import { api, type Me } from "../lib/api";
 import { ErrorState } from "./Ui";
@@ -96,6 +97,11 @@ export default function Shell({
                   href: "/simvora",
                   text: "Simulation catalog",
                   icon: ScanLine,
+                },
+                {
+                  href: "/controller-training",
+                  text: "Controller training",
+                  icon: Gamepad2,
                 },
               ]
             : []),

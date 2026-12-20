@@ -23,6 +23,7 @@ export default async function Page({
       "channels",
       "observations",
       "simvora",
+      "controller-training",
       "workspace",
       "teams",
       "team-members",

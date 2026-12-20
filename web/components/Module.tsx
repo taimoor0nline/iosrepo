@@ -12,6 +12,7 @@ import Gateways from "./Gateways";
 import Channels from "./Channels";
 import Observations from "./Observations";
 import Simvora from "./Simvora";
+import ControllerTraining from "./ControllerTraining";
 import EquipmentProfiles from "./EquipmentProfiles";
 import { Assets, Sessions, Email } from "./ReadModules";
 export default function Module({
@@ -42,6 +43,12 @@ export default function Module({
     !me.isPartner
   )
     return <Observations />;
+  if (
+    module === "controller-training" &&
+    me.permissions.includes("registry.read") &&
+    !me.isPartner
+  )
+    return <ControllerTraining />;
   if (
     module === "simvora" &&
     me.permissions.includes("registry.read") &&
