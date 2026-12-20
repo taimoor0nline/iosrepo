@@ -12,3 +12,6 @@ web/test-results/
 web/playwright-report/
 deploy/secrets/
 deploy/backups/
+
+__pycache__/
+*.pyc

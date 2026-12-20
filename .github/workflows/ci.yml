@@ -33,6 +33,8 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: dotnet test tests/Robotics.Tests --logger "console;verbosity=normal"
+      - working-directory: sdk/python
+        run: python3 -m unittest discover -s tests
       - run: ConnectionStrings__Registry="$AXONFORGE_TEST_POSTGRES" python3 tests/smtp/roundtrip.py
   web:
     runs-on: ubuntu-latest

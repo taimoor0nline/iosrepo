@@ -2,10 +2,471 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AxonForge registry and identity API",
-    "version": "0.10.1",
+    "version": "0.13.0",
     "description": "Scoped identity, workspace administration, email, gateway management, observation channel approvals and durable read-only telemetry. Verified credentials determine scope."
   },
   "paths": {
+    "/api/v1/assets/{id}/location": {
+      "put": {
+        "summary": "Assign or clear asset location",
+        "description": "Internal administrator; asset and location must share tenant/workspace/site, current version required.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedEdge"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignAssetLocation"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/observations/export": {
+      "get": {
+        "summary": "Export recorded observations",
+        "description": "Internal human registry.read; at most seven days and 10,000 observations; original source and units.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "channelId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "observedFrom",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "observedToExclusive",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryExport"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/observations/trend": {
+      "get": {
+        "summary": "Compute recorded telemetry trends",
+        "description": "Internal human registry.read. Seven days and 10,000 records maximum; incompatible source/revision/unit/generation series remain separate.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "channelId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "observedFrom",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "observedToExclusive",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "bucketMinutes",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "enum": [
+                5,
+                15,
+                60
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrendReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/handoff/assets/{id}": {
+      "get": {
+        "summary": "Export approved asset handoff",
+        "description": "Internal human registry.read. Versioned metadata; not live vendor access.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetHandoff"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/handoff/assets/{id}/capture": {
+      "get": {
+        "summary": "Export approved offline simulation capture",
+        "description": "Internal human registry.read. Exact approved asset/channel revision, unit, provenance and nonempty bounded recorded observations.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "channelId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "observedFrom",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "observedToExclusive",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimulationCapture"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/engineering/{kind}/{id}/artifact": {
+      "get": {
+        "summary": "Verify stored artifact integrity",
+        "description": "Internal human registry.read. Integrity is not proof of authenticity or physical acceptance.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "firmware",
+                "validation"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceVerification"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      },
+      "post": {
+        "summary": "Attach immutable small evidence",
+        "description": "Internal human administrator; current draft version and matching declared SHA-256 required. 16 KiB maximum.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "firmware",
+                "validation"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedEdge"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttachEvidence"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/assets/": {
       "get": {
         "security": [
@@ -41,7 +502,8 @@
                 "createdAt",
                 "updatedAt",
                 "createdBy",
-                "updatedBy"
+                "updatedBy",
+                "locationId"
               ],
               "default": "code"
             }
@@ -3384,6 +3846,508 @@
   },
   "components": {
     "schemas": {
+      "AssignAssetLocation": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "locationId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "version",
+          "locationId"
+        ]
+      },
+      "TelemetryExport": {
+        "type": "object",
+        "required": [
+          "schemaVersion",
+          "recordingKind",
+          "channelId",
+          "observedFrom",
+          "observedToExclusive",
+          "capturedAt",
+          "entries"
+        ],
+        "properties": {
+          "schemaVersion": {
+            "const": 1
+          },
+          "recordingKind": {
+            "type": "string",
+            "const": "recorded-telemetry-export"
+          },
+          "channelId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "observedFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "observedToExclusive": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "capturedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "entries": {
+            "type": "array",
+            "maxItems": 10000,
+            "items": {
+              "$ref": "#/components/schemas/RecordedObservation"
+            }
+          }
+        }
+      },
+      "TrendBucket": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "toExclusive": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "good": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "uncertain": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "bad": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "minimum": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "mean": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "maximum": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "from",
+          "toExclusive",
+          "good",
+          "uncertain",
+          "bad",
+          "minimum",
+          "mean",
+          "maximum"
+        ]
+      },
+      "TrendSeries": {
+        "type": "object",
+        "properties": {
+          "approvedRevision": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceKind": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "generation": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "buckets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrendBucket"
+            },
+            "maxItems": 2016
+          }
+        },
+        "required": [
+          "approvedRevision",
+          "sourceKind",
+          "unit",
+          "generation",
+          "buckets"
+        ]
+      },
+      "TrendReport": {
+        "type": "object",
+        "properties": {
+          "schemaVersion": {
+            "const": 1
+          },
+          "channelId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "observedFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "observedToExclusive": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "capturedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "bucketMinutes": {
+            "type": "integer",
+            "enum": [
+              5,
+              15,
+              60
+            ]
+          },
+          "sampleCount": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrendSeries"
+            },
+            "maxItems": 10000
+          }
+        },
+        "required": [
+          "schemaVersion",
+          "channelId",
+          "observedFrom",
+          "observedToExclusive",
+          "capturedAt",
+          "bucketMinutes",
+          "sampleCount",
+          "series"
+        ]
+      },
+      "HandoffAsset": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "siteId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "siteId",
+          "status"
+        ]
+      },
+      "HandoffProfile": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "approvedRevision": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "manufacturer": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "documentReference": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "approvedRevision",
+          "name",
+          "manufacturer",
+          "model",
+          "documentReference"
+        ]
+      },
+      "HandoffChannel": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "approvedRevision": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "protocol": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "sourceKind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "approvedRevision",
+          "code",
+          "name",
+          "protocol",
+          "unit",
+          "sourceKind"
+        ]
+      },
+      "HandoffReference": {
+        "type": "object",
+        "properties": {
+          "systemType": {
+            "type": "string"
+          },
+          "systemName": {
+            "type": "string"
+          },
+          "externalId": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "systemType",
+          "systemName",
+          "externalId",
+          "reference"
+        ]
+      },
+      "AssetHandoff": {
+        "type": "object",
+        "properties": {
+          "schemaVersion": {
+            "const": 1
+          },
+          "packageKind": {
+            "type": "string"
+          },
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "asset": {
+            "$ref": "#/components/schemas/HandoffAsset"
+          },
+          "profiles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HandoffProfile"
+            }
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HandoffChannel"
+            }
+          },
+          "externalReferences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HandoffReference"
+            }
+          }
+        },
+        "required": [
+          "schemaVersion",
+          "packageKind",
+          "organizationId",
+          "workspaceId",
+          "generatedAt",
+          "asset",
+          "profiles",
+          "channels",
+          "externalReferences"
+        ]
+      },
+      "SimulationCapture": {
+        "type": "object",
+        "properties": {
+          "schemaVersion": {
+            "const": 1
+          },
+          "packageKind": {
+            "const": "offline-simulation-capture"
+          },
+          "generatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "assetHandoff": {
+            "$ref": "#/components/schemas/AssetHandoff"
+          },
+          "telemetry": {
+            "$ref": "#/components/schemas/TelemetryExport"
+          }
+        },
+        "required": [
+          "schemaVersion",
+          "packageKind",
+          "generatedAt",
+          "assetHandoff",
+          "telemetry"
+        ]
+      },
+      "EvidenceVerification": {
+        "type": "object",
+        "properties": {
+          "recordId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "verified",
+              "mismatch",
+              "not-stored"
+            ]
+          },
+          "fileName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 16384
+          },
+          "declaredDigest": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "storedDigest": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "attachedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "attachedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "recordId",
+          "state",
+          "fileName",
+          "size",
+          "declaredDigest",
+          "storedDigest",
+          "attachedBy",
+          "attachedAt"
+        ]
+      },
+      "AttachEvidence": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fileName": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "base64": {
+            "type": "string",
+            "maxLength": 21848
+          }
+        },
+        "required": [
+          "version",
+          "fileName",
+          "base64"
+        ]
+      },
       "WorkspaceContext": {
         "type": "object",
         "properties": {
@@ -3676,7 +4640,8 @@
           "createdAt",
           "updatedBy",
           "updatedAt",
-          "version"
+          "version",
+          "locationId"
         ],
         "properties": {
           "id": {
@@ -3721,6 +4686,13 @@
           },
           "version": {
             "type": "string",
+            "format": "uuid"
+          },
+          "locationId": {
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
           }
         }
