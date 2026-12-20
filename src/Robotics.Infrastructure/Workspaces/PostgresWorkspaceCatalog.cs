@@ -41,8 +41,8 @@ public sealed class PostgresWorkspaceCatalog(NpgsqlDataSource source, RegistryDb
         },ct);
     }
 
-    public Task<PageResult<WorkspaceEntry>> ListAsync(RecordScope scope,WorkspaceResource resource,DirectoryFilters filters,CancellationToken ct) =>
-        WorkspaceQueries.ListAsync(db,scope,resource,filters,ct);
+    public Task<PageResult<WorkspaceEntry>> ListAsync(RecordScope scope,WorkspaceResource resource,DirectoryFilters filters,CancellationToken ct,Guid? locationSite=null) =>
+        WorkspaceQueries.ListAsync(db,scope,resource,filters,ct,locationSite);
     public Task<WorkspaceEntry?> FindAsync(RecordScope scope,WorkspaceResource resource,Guid id,CancellationToken ct) =>
         WorkspaceQueries.FindAsync(db,scope,resource,id,ct);
 

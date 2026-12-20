@@ -14,5 +14,5 @@ public sealed class RegistryDbContext(DbContextOptions<RegistryDbContext> option
     public DbSet<EdgeRecord> Edges => Set<EdgeRecord>();
     public DbSet<RegistryAuditEvent> AuditEvents => Set<RegistryAuditEvent>();
 
-    protected override void OnModelCreating(ModelBuilder modelBuilder) => RegistryModelV1.Configure(modelBuilder);
+    protected override void OnModelCreating(ModelBuilder modelBuilder) => RegistryModelV2.Configure(modelBuilder);
 }

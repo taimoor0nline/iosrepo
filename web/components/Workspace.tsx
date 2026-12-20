@@ -191,7 +191,8 @@ export function Lookup({
       () =>
         api<Page<(typeof rows)[number]>>(
           endpoint +
-            "?pageSize=25&search=" +
+            (endpoint.includes("?") ? "&" : "?") +
+            "pageSize=25&search=" +
             encodeURIComponent(search) +
             (status ? "&status=" + encodeURIComponent(status) : ""),
           "GET",

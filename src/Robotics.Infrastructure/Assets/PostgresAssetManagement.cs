@@ -38,6 +38,36 @@ public sealed class PostgresAssetManagement(NpgsqlDataSource source,TimeProvider
         Update(actor,id,r.Version,IdentityRules.Name(r.Name),AssetManagementRules.ParseStatus(r.Status),ct);
     public Task<SavedIdentity> ArchiveAsync(SessionPrincipal actor,Guid id,ArchiveAsset r,CancellationToken ct)=>
         Update(actor,id,r.Version,null,AssetStatus.Inactive,ct);
+    public Task<SavedIdentity> AssignLocationAsync(SessionPrincipal actor,Guid id,AssignAssetLocation r,CancellationToken ct)=>
+        writes.ExecuteAsync(actor,id,async(c,tx,now,next)=>
+        {
+            if(r.Version==Guid.Empty||r.LocationId==Guid.Empty) throw new ArgumentException("Invalid version or location.");
+            await using var read=new NpgsqlCommand("SELECT site_id,version FROM assets WHERE organization_id=@org AND workspace_id=@work AND id=@id FOR UPDATE",c,tx);
+            Scope(read,actor.Scope);read.Parameters.AddWithValue("id",id);
+            Guid site;
+            await using(var reader=await read.ExecuteReaderAsync(ct))
+            {
+                if(!await reader.ReadAsync(ct))throw new KeyNotFoundException();
+                site=reader.GetGuid(0);
+                if(reader.GetGuid(1)!=r.Version)throw new RecordVersionConflictException();
+            }
+            if(r.LocationId is Guid location)
+            {
+                await using var check=new NpgsqlCommand("SELECT 1 FROM asset_locations WHERE organization_id=@org AND workspace_id=@work AND site_id=@site AND id=@location",c,tx);
+                Scope(check,actor.Scope);check.Parameters.AddWithValue("site",site);check.Parameters.AddWithValue("location",location);
+                if(await check.ExecuteScalarAsync(ct) is null)throw new KeyNotFoundException();
+            }
+            await using var cmd=new NpgsqlCommand("""
+                UPDATE assets SET location_id=@location,updated_by=@actor,updated_at=@now,version=@next
+                WHERE organization_id=@org AND workspace_id=@work AND id=@id AND version=@expected
+                """,c,tx);
+            IdentityWrite.Bind(cmd,actor,id,now,next);
+            cmd.Parameters.AddWithValue("location",NpgsqlTypes.NpgsqlDbType.Uuid,(object?)r.LocationId??DBNull.Value);
+            cmd.Parameters.AddWithValue("expected",r.Version);
+            if(await cmd.ExecuteNonQueryAsync(ct)!=1)throw new RecordVersionConflictException();
+            await Audit(c,tx,actor,id,now,"location",ct);
+            return "asset.location";
+        },ct);
     private Task<SavedIdentity> Update(SessionPrincipal actor,Guid id,Guid expected,string? name,AssetStatus status,CancellationToken ct)=>
         writes.ExecuteAsync(actor,id,async(c,tx,now,next)=>
         {

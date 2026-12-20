@@ -1,6 +1,6 @@
 "use client";
 import { useState, useEffect } from "react";
-import { Eye, LogOut, Mail, Pencil, Archive } from "lucide-react";
+import { Eye, LogOut, Mail, Pencil, Archive, MapPin } from "lucide-react";
 import { api, type Asset, type Delivery, type Session } from "../lib/api";
 import { DataTable, auditColumns, timestamp, type Column } from "./DataTable";
 import { PageHeader, IconButton, Modal, ErrorState, Field } from "./Ui";
@@ -15,17 +15,24 @@ export function Assets() {
     me.permissions.includes("identity.manage");
   const [selected, setSelected] = useState<Asset | null>(null);
   const [action, setAction] = useState<
-    "create" | "edit" | "archive" | "view" | null
+    "create" | "edit" | "archive" | "view" | "location" | null
   >(null);
   const [revision, setRevision] = useState(0);
   const [code, setCode] = useState(""),
     [name, setName] = useState(""),
     [site, setSite] = useState(""),
+    [location, setLocation] = useState(""),
     [status, setStatus] = useState("planned");
   const cols: Column<Asset>[] = [
     { key: "code", label: "Code", sort: true, cell: (x) => x.code },
     { key: "name", label: "Name", sort: true, cell: (x) => x.name },
     { key: "status", label: "Status", sort: true, cell: (x) => x.status },
+    {
+      key: "locationId",
+      label: "Location ID",
+      sort: true,
+      cell: (x) => x.locationId ?? "Not assigned",
+    },
     ...auditColumns<Asset>(),
   ];
   function open(a: typeof action, x: Asset | null = null) {
@@ -34,6 +41,7 @@ export function Assets() {
     setName(x?.name ?? "");
     setCode(x?.code ?? "");
     setSite(x?.siteId ?? "");
+    setLocation(x?.locationId ?? "");
     setStatus(x?.status ?? "planned");
   }
   function close() {
@@ -47,6 +55,11 @@ export function Assets() {
       await api("assets/" + selected.id, "PUT", {
         name,
         status,
+        version: selected.version,
+      });
+    else if (selected && action === "location")
+      await api("assets/" + selected.id + "/location", "PUT", {
+        locationId: location || null,
         version: selected.version,
       });
     else if (selected && action === "archive")
@@ -82,6 +95,14 @@ export function Assets() {
                 <Pencil size={16} />
               </IconButton>
             )}
+            {canManage && (
+              <IconButton
+                label={"Assign location " + x.code}
+                click={() => open("location", x)}
+              >
+                <MapPin size={16} />
+              </IconButton>
+            )}
             {canManage && x.status !== "inactive" && (
               <IconButton
                 label={"Archive " + x.code}
@@ -102,6 +123,7 @@ export function Assets() {
               ["Code", selected.code],
               ["Name", selected.name],
               ["Site", selected.siteId],
+              ["Location ID", selected.locationId ?? "Not assigned"],
               ["Status", selected.status],
             ]}
           />
@@ -154,6 +176,24 @@ export function Assets() {
             Registration status is asset metadata, not permission to operate
             machinery.
           </p>
+        </MutationForm>
+      )}
+      {action === "location" && selected && (
+        <MutationForm
+          title={"Assign location — " + selected.code}
+          close={close}
+          save={save}
+        >
+          <Lookup
+            endpoint={
+              "workspace/locations?siteId=" +
+              encodeURIComponent(selected.siteId)
+            }
+            label="Location"
+            value={location}
+            change={setLocation}
+            optional
+          />
         </MutationForm>
       )}
       {action === "archive" && selected && (

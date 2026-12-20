@@ -3,11 +3,11 @@ using Robotics.Domain.Assets;
 
 namespace Robotics.Api.Contracts;
 
-public sealed record AssetListItem(Guid Id, Guid SiteId, string Code, string Name, string Status,
+public sealed record AssetListItem(Guid Id, Guid SiteId, Guid? LocationId, string Code, string Name, string Status,
     Guid CreatedBy, DateTimeOffset CreatedAt, Guid UpdatedBy, DateTimeOffset UpdatedAt, Guid Version)
 {
     public static AssetListItem From(AssetRecord record) => new(
-        record.Id, record.SiteId, record.Code, record.Name,
+        record.Id, record.SiteId, record.LocationId, record.Code, record.Name,
         record.Status switch
         {
             AssetStatus.Planned => "planned",

@@ -22,6 +22,8 @@ public static class AssetManagementEndpoints
         });
         group.MapPut("/{id:guid}",async(Guid id,EditAsset request,HttpContext ctx,IAssetManagement management,CancellationToken ct)=>
             Results.Ok(await management.EditAsync(VerifiedSession(ctx),id,request,ct)));
+        group.MapPut("/{id:guid}/location",async(Guid id,AssignAssetLocation request,HttpContext ctx,IAssetManagement management,CancellationToken ct)=>
+            Results.Ok(await management.AssignLocationAsync(VerifiedSession(ctx),id,request,ct)));
         group.MapPost("/{id:guid}/archive",async(Guid id,ArchiveAsset request,HttpContext ctx,IAssetManagement management,CancellationToken ct)=>
             Results.Ok(await management.ArchiveAsync(VerifiedSession(ctx),id,request,ct)));
     }

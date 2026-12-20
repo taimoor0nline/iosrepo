@@ -79,6 +79,7 @@ export interface Asset extends Audited {
   code: string;
   name: string;
   siteId: string;
+  locationId: string | null;
   status: string;
 }
 export interface Delivery extends Audited {

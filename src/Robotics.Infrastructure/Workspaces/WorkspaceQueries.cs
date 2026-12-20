@@ -62,9 +62,11 @@ internal static class WorkspaceQueries
         Rows(db, scope, resource).SingleOrDefaultAsync(x=>x.Id==id,ct);
 
     public static async Task<PageResult<WorkspaceEntry>> ListAsync(RegistryDbContext db, RecordScope scope, WorkspaceResource resource,
-        DirectoryFilters filters, CancellationToken ct)
+        DirectoryFilters filters, CancellationToken ct,Guid? locationSite=null)
     {
+        if(locationSite is not null && resource!=WorkspaceResource.Locations)throw new ArgumentException("Site filter is only supported for locations.");
         var scoped=Rows(db,scope,resource);
+        if(locationSite is Guid site)scoped=scoped.Where(r=>r.ParentId==site);
         var filtered=filters.WorkspaceEntries(scoped);
         await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead,ct);
         var all=await scoped.LongCountAsync(ct);
