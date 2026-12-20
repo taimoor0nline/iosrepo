@@ -1,0 +1,7 @@
+# R13 external mappings and versioned asset handoff
+
+Authorized internal administrators maintain scoped asset mappings (EAM, CMMS, ERP, read-only SCADA, Simvora and perception). The mapping is a reference record, not a live vendor connection. Active external IDs are unique within system type/name and workspace; retirement preserves history.
+
+GET /api/v1/integrations/handoff/assets/{id} returns a bounded version 1 JSON package for an accessible asset: logical scope, asset/site metadata, approved profile revision identifiers and document references, approved channel units/provenance and active external references. No source mappings, credentials, control routes or inferred device compatibility. Browser users export from fleet or external references using an explicitly scoped download. Combine with R08 telemetry exports for offline analysis/handoff; importing that package into a vendor or launching a Simvora study requires a verified provider contract. Use existing Simvora provider discovery and CorePlatform service identity; this does not implement billing, entitlement sync, vendor writebacks or direct ROS/perception interfaces.
+
+The API uses verified workspace identity; service/partner access remains denied until its dedicated permissions and provider contracts are reviewed. Existing .NET OpenAPI development endpoint describes the new REST routes. External interoperability, SDK packaging and production contract acceptance remain pending.

@@ -4,7 +4,7 @@ import { Eye, Ban, Check, Mail, ArrowLeft } from "lucide-react";
 import { api, type Audited } from "../lib/api";
 import { DataTable, auditColumns, timestamp, type Column } from "./DataTable";
 import { Field, IconButton, PageHeader } from "./Ui";
-import { MutationForm, RecordDetails } from "./Forms";
+import { MutationForm, PageMutationForm, RecordDetails } from "./Forms";
 import { Lookup } from "./Workspace";
 import { useIdentity } from "./Shell";
 
@@ -226,6 +226,54 @@ export default function Advisories({ events = false }: { events?: boolean }) {
         </div>
       </>
     );
+  if (action === "create")
+    return (
+      <PageMutationForm title="Create advisory rule" close={close} save={save}>
+        <Field label="Name">
+          <input
+            required
+            maxLength={200}
+            value={form.name}
+            onChange={(e) => patch("name", e.target.value)}
+          />
+        </Field>
+        <Lookup
+          endpoint="channels"
+          status="approved"
+          showUnit
+          label="Approved observation channel"
+          value={form.channelId}
+          change={(v) => patch("channelId", v)}
+        />
+        <Field label="Threshold direction">
+          <select
+            value={form.direction}
+            onChange={(e) => patch("direction", e.target.value)}
+          >
+            <option value="above">Above</option>
+            <option value="below">Below</option>
+          </select>
+        </Field>
+        <Field label="Threshold (channel unit)">
+          <input
+            type="number"
+            step="any"
+            required
+            value={form.threshold}
+            onChange={(e) => patch("threshold", e.target.value)}
+          />
+        </Field>
+        <Field label="Severity">
+          <select
+            value={form.severity}
+            onChange={(e) => patch("severity", e.target.value)}
+          >
+            <option value="notice">Notice</option>
+            <option value="warning">Warning</option>
+          </select>
+        </Field>
+      </PageMutationForm>
+    );
   return (
     <>
       <PageHeader
@@ -302,53 +350,6 @@ export default function Advisories({ events = false }: { events?: boolean }) {
             </>
           )}
         />
-      )}
-      {action === "create" && (
-        <MutationForm title="Create advisory rule" close={close} save={save}>
-          <Field label="Name">
-            <input
-              required
-              maxLength={200}
-              value={form.name}
-              onChange={(e) => patch("name", e.target.value)}
-            />
-          </Field>
-          <Lookup
-            endpoint="channels"
-            status="approved"
-            showUnit
-            label="Approved observation channel"
-            value={form.channelId}
-            change={(v) => patch("channelId", v)}
-          />
-          <Field label="Threshold direction">
-            <select
-              value={form.direction}
-              onChange={(e) => patch("direction", e.target.value)}
-            >
-              <option value="above">Above</option>
-              <option value="below">Below</option>
-            </select>
-          </Field>
-          <Field label="Threshold (channel unit)">
-            <input
-              type="number"
-              step="any"
-              required
-              value={form.threshold}
-              onChange={(e) => patch("threshold", e.target.value)}
-            />
-          </Field>
-          <Field label="Severity">
-            <select
-              value={form.severity}
-              onChange={(e) => patch("severity", e.target.value)}
-            >
-              <option value="notice">Notice</option>
-              <option value="warning">Warning</option>
-            </select>
-          </Field>
-        </MutationForm>
       )}
       {action === "retire" && rule && (
         <MutationForm

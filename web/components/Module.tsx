@@ -13,6 +13,7 @@ import Channels from "./Channels";
 import Observations from "./Observations";
 import Simvora from "./Simvora";
 import ControllerTraining from "./ControllerTraining";
+import ExternalReferences from "./ExternalReferences";
 import Fleet from "./Fleet";
 import Retention from "./Retention";
 import Advisories from "./Advisories";
@@ -88,6 +89,12 @@ export default function Module({
     !me.isPartner
   )
     return <Fleet />;
+  if (
+    module === "external-references" &&
+    me.permissions.includes("registry.read") &&
+    !me.isPartner
+  )
+    return <ExternalReferences />;
   if (module === "assets" && me.permissions.includes("registry.read"))
     return <Assets />;
   if (me.permissions.includes("identity.manage")) {

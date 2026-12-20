@@ -1,7 +1,14 @@
 "use client";
 import { useState, useEffect, type FormEvent, type ReactNode } from "react";
 import { api, type Page, type Role, type Audited } from "../lib/api";
-import { Modal, FormActions, ErrorState, Field, Details } from "./Ui";
+import {
+  Modal,
+  FormActions,
+  ErrorState,
+  Field,
+  Details,
+  PageHeader,
+} from "./Ui";
 import { timestamp } from "./DataTable";
 export function MutationForm({
   title,
@@ -56,6 +63,55 @@ export function MutationForm({
         <FormActions close={cancel} busy={busy} label={label} />
       </form>
     </Modal>
+  );
+}
+export function PageMutationForm({
+  title,
+  children,
+  close,
+  save,
+  label = "Save",
+}: {
+  title: string;
+  children: ReactNode;
+  close: () => void;
+  save: () => Promise<void>;
+  label?: string;
+}) {
+  const [busy, setBusy] = useState(false),
+    [dirty, setDirty] = useState(false),
+    [error, setError] = useState("");
+  function cancel() {
+    if (!dirty || window.confirm("Discard unsaved changes?")) close();
+  }
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await save();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <PageHeader title={title} />
+      <form
+        className="panel p-5 max-w-4xl grid gap-4"
+        onChange={() => setDirty(true)}
+        onSubmit={submit}
+      >
+        {error && <ErrorState error={error} />}
+        <fieldset disabled={busy} className="grid md:grid-cols-2 gap-4">
+          {children}
+        </fieldset>
+        <FormActions close={cancel} busy={busy} label={label} />
+      </form>
+    </>
   );
 }
 export function RolePicker({

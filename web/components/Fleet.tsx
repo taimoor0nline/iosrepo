@@ -1,10 +1,11 @@
 "use client";
 import { useState } from "react";
-import { Eye, ArrowLeft } from "lucide-react";
+import { Eye, ArrowLeft, FileDown } from "lucide-react";
 import type { Audited } from "../lib/api";
 import { DataTable, auditColumns, timestamp, type Column } from "./DataTable";
 import { IconButton, PageHeader } from "./Ui";
 import { RecordDetails } from "./Forms";
+import { AssetHandoffDialog } from "./Handoff";
 type FleetRow = Audited & {
   code: string;
   name: string;
@@ -76,6 +77,7 @@ const columns: Column<FleetRow>[] = [
 ];
 export default function Fleet() {
   const [row, setRow] = useState<FleetRow | null>(null);
+  const [handoff, setHandoff] = useState<FleetRow | null>(null);
   if (row)
     return (
       <>
@@ -139,11 +141,26 @@ export default function Fleet() {
           "no-data",
         ]}
         actions={(x) => (
-          <IconButton label={"View " + x.name} click={() => setRow(x)}>
-            <Eye size={16} />
-          </IconButton>
+          <>
+            <IconButton label={"View " + x.name} click={() => setRow(x)}>
+              <Eye size={16} />
+            </IconButton>
+            <IconButton
+              label={"Export handoff " + x.code}
+              click={() => setHandoff(x)}
+            >
+              <FileDown size={16} />
+            </IconButton>
+          </>
         )}
       />
+      {handoff && (
+        <AssetHandoffDialog
+          id={handoff.id}
+          code={handoff.code}
+          close={() => setHandoff(null)}
+        />
+      )}
     </>
   );
 }
