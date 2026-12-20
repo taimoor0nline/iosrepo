@@ -80,6 +80,20 @@ public sealed class R15PilotEvidenceTests
         other.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",otherLogin.GetProperty("token").GetString());
         Assert.Equal(HttpStatusCode.NotFound,(await other.GetAsync(path)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await other.GetAsync(packagePath)).StatusCode);
+        // Bounded concurrent disposable-workspace reads; no production sizing
+        // claim. Each request must preserve tenant scope under concurrency.
+        var elapsed=System.Diagnostics.Stopwatch.StartNew();
+        var reads=Enumerable.Range(0,16).Select(async i=>{
+            using var response=await (i%2==0?f.H.Client:other).GetAsync(path);
+            Assert.Equal(i%2==0?HttpStatusCode.OK:HttpStatusCode.NotFound,response.StatusCode);
+            if(i%2==0)
+            {
+                using var json=JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                Assert.Equal(projectId,json.RootElement.GetProperty("projectId").GetGuid());
+            }
+        });
+        await Task.WhenAll(reads);
+        Console.WriteLine($"Disposable pilot report workload: 16 mixed-scope reads in {elapsed.ElapsedMilliseconds} ms.");
         Assert.Equal(HttpStatusCode.NotFound,(await other.PostAsJsonAsync(runPath,rehearsal)).StatusCode);
     }
 }

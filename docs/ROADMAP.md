@@ -90,3 +90,5 @@ The following phase follows the simulator-ready R01–R24 milestone. Each five-b
 | 5 | INT-21–INT-25 | Performance, security/license review, customer pilot, commissioning acceptance and commercial release |
 
 Integration fixtures are not certification of a production service or physical equipment.
+
+[INT-06–INT-25 software preparation and external acceptance matrix](planning/int06-int25-integration.md) documents the remaining integration gates; fixture results are not physical or commercial approval.
