@@ -1,6 +1,7 @@
 "use client";
-import { useState } from "react";
-import { Eye, Download } from "lucide-react";
+import { useState, useRef, useEffect, useCallback } from "react";
+import { Eye, Download, Play, Pause } from "lucide-react";
+import { playbackIndex, playbackTime } from "../lib/recording-playback";
 import { api } from "../lib/api";
 import { DataTable, timestamp, type Column } from "./DataTable";
 import {
@@ -31,6 +32,142 @@ type Observation = {
   value: number;
   quality: string;
 };
+type Recording = {
+  schemaVersion: number;
+  recordingKind: string;
+  channelId: string;
+  observedFrom: string;
+  observedToExclusive: string;
+  capturedAt: string;
+  entries: { offsetMilliseconds: number; observation: Observation }[];
+};
+function RecordingPlayer({ recording }: { recording: Recording }) {
+  const entries = recording.entries;
+  const duration = entries.at(-1)?.offsetMilliseconds ?? 0;
+  const [elapsed, setElapsed] = useState(0),
+    [position, setPosition] = useState(0),
+    [speed, setSpeed] = useState(1),
+    [playing, setPlaying] = useState(false);
+  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const pause = useCallback(() => {
+    if (timer.current !== null) clearInterval(timer.current);
+    timer.current = null;
+    setPlaying(false);
+  }, []);
+  useEffect(() => {
+    const visibility = () => {
+      if (document.visibilityState !== "visible") pause();
+    };
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      document.removeEventListener("visibilitychange", visibility);
+      if (timer.current !== null) clearInterval(timer.current);
+      timer.current = null;
+    };
+  }, [pause]);
+  function play() {
+    if (timer.current !== null || duration <= 0) return;
+    const origin = elapsed >= duration ? 0 : elapsed,
+      started = performance.now();
+    setElapsed(origin);
+    setPosition(Math.max(0, playbackIndex(entries, origin)));
+    setPlaying(true);
+    timer.current = setInterval(() => {
+      const next = playbackTime(
+        origin,
+        performance.now() - started,
+        speed,
+        duration,
+      );
+      setElapsed(next);
+      setPosition(Math.max(0, playbackIndex(entries, next)));
+      if (next >= duration) pause();
+    }, 50);
+  }
+  function scrub(index: number) {
+    pause();
+    setPosition(index);
+    setElapsed(entries[index].offsetMilliseconds);
+  }
+  const sample = entries[position];
+  if (!sample)
+    return (
+      <p role="status">No recorded observations in the selected interval.</p>
+    );
+  const row = sample.observation;
+  return (
+    <div className="grid gap-4">
+      <p className="text-sm font-medium">
+        Historical playback · recorded telemetry, not live or simulated machine
+        output.
+      </p>
+      <div className="grid gap-2">
+        <Field label="Replay sample">
+          <input
+            type="range"
+            min={0}
+            max={entries.length - 1}
+            value={position}
+            onChange={(e) => scrub(Number(e.target.value))}
+          />
+        </Field>
+        <p className="text-xs text-muted">
+          Sample {position + 1} of {entries.length} · elapsed{" "}
+          {Math.floor(elapsed)} / {duration} ms
+        </p>
+        <div className="flex gap-2 items-end flex-wrap">
+          <Field label="Playback speed">
+            <select
+              value={speed}
+              disabled={playing}
+              onChange={(e) => setSpeed(Number(e.target.value))}
+            >
+              <option value={1}>1×</option>
+              <option value={10}>10×</option>
+              <option value={60}>60×</option>
+            </select>
+          </Field>
+          {playing ? (
+            <button className="btn" type="button" onClick={pause}>
+              <Pause size={16} /> Pause
+            </button>
+          ) : (
+            <button
+              className="btn btn-primary"
+              type="button"
+              disabled={duration <= 0}
+              onClick={play}
+            >
+              <Play size={16} /> Play recording
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="panel p-4 grid gap-3">
+        <p className="text-xs text-muted">Recorded value</p>
+        <p className="text-2xl font-semibold" aria-label="Recorded value">
+          {row.value} {row.unit}
+        </p>
+        <Details
+          values={[
+            ["Channel", row.channelCode],
+            ["Provenance", row.sourceKind],
+            ["Quality", row.quality],
+            ["Observed at", row.observedAt],
+            ["Received at", row.receivedAt],
+            ["Approved revision", row.approvedRevision],
+            ["Device sequence", String(row.sequence)],
+            ["Recording capture", recording.capturedAt],
+          ]}
+        />
+      </div>
+      <p className="text-xs text-muted">
+        Playback selects existing samples at their recorded offsets. No samples
+        are interpolated or sent to the ingestion API.
+      </p>
+    </div>
+  );
+}
 const columns: Column<Observation>[] = [
   {
     key: "observedAt",
@@ -62,18 +199,21 @@ function localTime(utc: string, deltaSeconds: number): string {
     .toISOString()
     .slice(0, 19);
 }
-function RecordingDownload({
+function RecordingDialog({
   row,
   close,
+  mode,
 }: {
   row: Observation;
   close: () => void;
+  mode: "download" | "replay";
 }) {
   const [from, setFrom] = useState(() => localTime(row.observedAt, -60));
   const [to, setTo] = useState(() => localTime(row.observedAt, 60));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  async function download() {
+  const [replay, setReplay] = useState<Recording | null>(null);
+  async function retrieve() {
     const start = new Date(from);
     const end = new Date(to);
     if (
@@ -93,9 +233,22 @@ function RecordingDownload({
         observedFrom: start.toISOString(),
         observedToExclusive: end.toISOString(),
       });
-      const data = await api<unknown>(
+      const data = await api<Recording>(
         "observations/recording?" + query.toString(),
       );
+      if (
+        data.schemaVersion !== 1 ||
+        data.recordingKind !== "recorded-telemetry" ||
+        data.channelId !== row.channelId ||
+        !Array.isArray(data.entries) ||
+        data.entries.length > 1000
+      )
+        throw Error("Unsupported recording response.");
+      if (mode === "replay") {
+        setReplay(data);
+        setBusy(false);
+        return;
+      }
       const url = URL.createObjectURL(
         new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
       );
@@ -111,52 +264,67 @@ function RecordingDownload({
     }
   }
   return (
-    <Modal title="Download recording" close={close} busy={busy}>
-      <form
-        className="grid gap-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void download();
-        }}
-      >
-        <Details
-          values={[
-            ["Channel", row.channelCode],
-            ["Provenance", row.sourceKind],
-          ]}
-        />
-        <Field label="Observed from">
-          <input
-            type="datetime-local"
-            required
-            step={1}
-            value={from}
-            onChange={(e) => setFrom(e.target.value)}
+    <Modal
+      title={mode === "download" ? "Download recording" : "Replay recording"}
+      close={close}
+      busy={busy}
+    >
+      {replay ? (
+        <RecordingPlayer recording={replay} />
+      ) : (
+        <form
+          className="grid gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void retrieve();
+          }}
+        >
+          <Details
+            values={[
+              ["Channel", row.channelCode],
+              ["Provenance", row.sourceKind],
+            ]}
           />
-        </Field>
-        <Field label="Observed to (exclusive)">
-          <input
-            type="datetime-local"
-            required
-            step={1}
-            value={to}
-            onChange={(e) => setTo(e.target.value)}
+          <Field label="Observed from">
+            <input
+              type="datetime-local"
+              required
+              step={1}
+              value={from}
+              onChange={(e) => setFrom(e.target.value)}
+            />
+          </Field>
+          <Field label="Observed to (exclusive)">
+            <input
+              type="datetime-local"
+              required
+              step={1}
+              value={to}
+              onChange={(e) => setTo(e.target.value)}
+            />
+          </Field>
+          <p className="text-xs text-muted">
+            Times use {Intl.DateTimeFormat().resolvedOptions().timeZone}.
+            Maximum 1,000 observations in a 24-hour window. Recorded data is not
+            live telemetry.
+          </p>
+          {error && <ErrorState error={error} />}
+          <FormActions
+            close={close}
+            busy={busy}
+            label={mode === "download" ? "Download" : "Load recording"}
           />
-        </Field>
-        <p className="text-xs text-muted">
-          Times use {Intl.DateTimeFormat().resolvedOptions().timeZone}. Maximum
-          1,000 observations in a 24-hour window. Recorded data is not live
-          telemetry.
-        </p>
-        {error && <ErrorState error={error} />}
-        <FormActions close={close} busy={busy} label="Download" />
-      </form>
+        </form>
+      )}
     </Modal>
   );
 }
 export default function Observations() {
   const [row, setRow] = useState<Observation | null>(null);
-  const [recording, setRecording] = useState<Observation | null>(null);
+  const [recording, setRecording] = useState<{
+    row: Observation;
+    mode: "download" | "replay";
+  } | null>(null);
   return (
     <>
       <PageHeader title="Telemetry history" />
@@ -177,15 +345,25 @@ export default function Observations() {
             </IconButton>
             <IconButton
               label={"Download recording " + x.channelCode + " " + x.sequence}
-              click={() => setRecording(x)}
+              click={() => setRecording({ row: x, mode: "download" })}
             >
               <Download size={16} />
+            </IconButton>
+            <IconButton
+              label={"Replay recording " + x.channelCode + " " + x.sequence}
+              click={() => setRecording({ row: x, mode: "replay" })}
+            >
+              <Play size={16} />
             </IconButton>
           </>
         )}
       />
       {recording && (
-        <RecordingDownload row={recording} close={() => setRecording(null)} />
+        <RecordingDialog
+          row={recording.row}
+          mode={recording.mode}
+          close={() => setRecording(null)}
+        />
       )}
       {row && (
         <Modal
