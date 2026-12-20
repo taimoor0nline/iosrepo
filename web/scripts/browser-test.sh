@@ -22,13 +22,47 @@ api=(dotnet "${AXONFORGE_TEST_API_DLL:-../src/Robotics.Api/bin/Debug/net10.0/Rob
 "${api[@]}" --migrate
 "${api[@]}" --bootstrap-identity
 unset AXONFORGE_BOOTSTRAP_PASSWORD
-"${api[@]}" --urls "$AXONFORGE_API_URL" > /tmp/axonforge-e2e-api.log 2>&1 &
-api_pid=$!
+# Each independent browser cohort gets a freshly started API process so the
+# real per-IP login budget is preserved without throttling fixture setup for
+# unrelated scenarios. Keep the disposable database and signing key throughout.
+api_pid=
 node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3200 > /tmp/axonforge-e2e-web.log 2>&1 &
 web_pid=$!
-trap 'kill "$api_pid" "$web_pid" 2>/dev/null || true; rm -rf -- "$signing_dir"' EXIT
-for i in {1..60}; do
-  if curl -fsS http://127.0.0.1:3200/login >/dev/null && curl -s -o /dev/null -w '%{http_code}' "$AXONFORGE_API_URL/api/v1/identity/me" | grep -q '^401$'; then break; fi
-  sleep 1
-done
-npx playwright test "$@"
+stop_api() {
+  if [[ -n "$api_pid" ]]; then
+    kill "$api_pid" 2>/dev/null || true
+    wait "$api_pid" 2>/dev/null || true
+    api_pid=
+  fi
+}
+cleanup() {
+  stop_api
+  kill "$web_pid" 2>/dev/null || true
+  wait "$web_pid" 2>/dev/null || true
+  rm -rf -- "$signing_dir"
+}
+trap cleanup EXIT
+start_api() {
+  "${api[@]}" --urls "$AXONFORGE_API_URL" > /tmp/axonforge-e2e-api.log 2>&1 &
+  api_pid=$!
+  for i in {1..60}; do
+    if curl -fsS http://127.0.0.1:3200/login >/dev/null 2>&1 && curl -s -o /dev/null -w '%{http_code}' "$AXONFORGE_API_URL/api/v1/identity/me" | grep -q '^401$'; then return 0; fi
+    if ! kill -0 "$api_pid" 2>/dev/null; then break; fi
+    sleep 1
+  done
+  cat /tmp/axonforge-e2e-api.log >&2
+  return 1
+}
+if (( $# )); then
+  start_api
+  npx playwright test "$@"
+else
+  mapfile -t specs < <(find e2e -maxdepth 1 -name '*.spec.ts' -print | sort)
+  result=0
+  for ((i=0; i<${#specs[@]}; i+=6)); do
+    start_api
+    npx playwright test --output="test-results/cohort-$((i/6+1))" "${specs[@]:i:6}" || result=1
+    stop_api
+  done
+  exit "$result"
+fi

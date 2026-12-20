@@ -142,7 +142,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libxkbcommon-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev xvfb
+        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libgl1-mesa-dri libxkbcommon-dev libxkbcommon-x11-0 libx11-dev libxi-dev libxcursor-dev libxrandr-dev xvfb
       - run: cargo test --manifest-path native/Cargo.toml --lib
       - run: cargo build --release --manifest-path native/desktop-agent/Cargo.toml --features gui --bins
       - if: runner.os == 'Linux'
