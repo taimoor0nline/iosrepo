@@ -1,0 +1,3 @@
+# R24 validation evidence provenance
+
+Validation records classify reported source independently from outcome and environment. SIL supports fixture or external-simulation evidence; HIL, bench and site require reported measured hardware evidence. Any environment may be explicitly marked not-executed only with a blocked outcome. A simulated pass cannot be entered as a physical pass through these contracts. The server does not infer that a declared measured source actually came from hardware; independent verification, artifact custody and qualified sign-off remain required. Legacy draft records must be classified before review. Reviewed provenance is immutable. The shared register displays the source, outcome, attached digest reference and evidence date.

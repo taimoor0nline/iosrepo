@@ -4,13 +4,13 @@ using Robotics.Domain.Records;
 
 namespace Robotics.Application.Assets;
 
-public sealed record EngineeringInput(string Code,string Name,string Reference,string Detail,string? Category,decimal? Quantity,string? Unit,string? Outcome,string? Digest,DateTimeOffset? OccurredAt);
+public sealed record EngineeringInput(string Code,string Name,string Reference,string Detail,string? Category,decimal? Quantity,string? Unit,string? Outcome,string? Digest,DateTimeOffset? OccurredAt,string? EvidenceSource=null);
 public sealed record CreateEngineeringRecord(Guid? ProfileId,Guid? ProjectId,EngineeringInput Data);
 public sealed record EditEngineeringRecord(Guid Version,EngineeringInput Data);
 public sealed record ReviewEngineeringRecord(Guid Version,string ReviewReference);
 public sealed record EngineeringEntry(Guid Id,string Kind,Guid? ProjectId,string? ProjectCode,Guid ProfileId,Guid ProfileRevision,string Code,string Name,
     string Reference,string Detail,string? Category,decimal? Quantity,string? Unit,string? Outcome,string? Digest,DateTimeOffset? OccurredAt,
-    string Lifecycle,string? ReviewReference,Guid? ReviewedBy,DateTimeOffset? ReviewedAt,
+    string? EvidenceSource,string Lifecycle,string? ReviewReference,Guid? ReviewedBy,DateTimeOffset? ReviewedAt,
     Guid CreatedBy,DateTimeOffset CreatedAt,Guid UpdatedBy,DateTimeOffset UpdatedAt,Guid Version):IDirectoryEntry;
 
 public static class EngineeringRules
@@ -42,6 +42,12 @@ public static class EngineeringRules
             if(outcome is not ("pass" or "fail" or "blocked"))throw new ArgumentException("Recorded outcome is required.");
             if(r.OccurredAt is null||r.OccurredAt>now.AddMinutes(5))throw new ArgumentException("A valid evidence date is required.");
         } else if(outcome is not null||r.OccurredAt is not null)throw new ArgumentException("Outcome and evidence date are not supported for this record.");
+        if(kind=="validation"){
+            var validSource=r.EvidenceSource=="not-executed"&&outcome=="blocked"||
+                category=="sil"&&(r.EvidenceSource is "fixture" or "external-simulation")||
+                (category is "hil" or "bench" or "site") && r.EvidenceSource=="measured";
+            if(!validSource)throw new ArgumentException("Declare evidence provenance; simulated evidence cannot be recorded as a physical pass.");
+        }else if(r.EvidenceSource is not null)throw new ArgumentException("Evidence source is only valid for validation records.");
         if(kind=="bom"){
             if(r.Quantity is null or <=0 or >1000000000||decimal.Round(r.Quantity.Value,4)!=r.Quantity.Value)throw new ArgumentException("Positive BOM quantity with at most four decimals required.");
             IdentityRules.Name(r.Unit!,32);

@@ -13,8 +13,17 @@ public sealed class EngineeringRulesTests
     {
         var now=DateTimeOffset.UtcNow;
         Assert.Throws<ArgumentException>(()=>EngineeringRules.Validate("validation",Input,now));
-        var row=EngineeringRules.Validate("validation",Input with {Category="sil",Outcome="blocked",OccurredAt=now,Digest=new string('A',64)},now);
+        var row=EngineeringRules.Validate("validation",Input with {Category="sil",Outcome="blocked",OccurredAt=now,Digest=new string('A',64),EvidenceSource="not-executed"},now);
         Assert.Equal("sil",row.Category);Assert.Equal("blocked",row.Outcome);Assert.Equal(new string('a',64),row.Digest);
         Assert.Throws<ArgumentException>(()=>EngineeringRules.Validate("validation",row with {Category="simulated-bench"},now));
+    }
+    [Fact] public void SimulatedEvidenceCannotBecomePhysicalPass()
+    {
+        var now=DateTimeOffset.UtcNow;
+        var input=Input with {Category="bench",Outcome="pass",OccurredAt=now,Digest=new string('a',64),EvidenceSource="fixture"};
+        Assert.Throws<ArgumentException>(()=>EngineeringRules.Validate("validation",input,now));
+        Assert.Throws<ArgumentException>(()=>EngineeringRules.Validate("validation",input with {EvidenceSource="not-executed"},now));
+        Assert.Equal("measured",EngineeringRules.Validate("validation",input with {EvidenceSource="measured"},now).EvidenceSource);
+        Assert.Equal("not-executed",EngineeringRules.Validate("validation",input with {Outcome="blocked",EvidenceSource="not-executed"},now).EvidenceSource);
     }
 }

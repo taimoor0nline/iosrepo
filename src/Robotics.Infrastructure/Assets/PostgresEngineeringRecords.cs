@@ -18,7 +18,7 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
       SELECT e.id AS "Id",e.kind AS "Kind",e.project_id AS "ProjectId",p.code AS "ProjectCode",e.profile_id AS "ProfileId",e.profile_revision AS "ProfileRevision",
       e.code AS "Code",e.name AS "Name",e.reference AS "Reference",e.detail AS "Detail",e.category AS "Category",e.quantity AS "Quantity",
       e.unit AS "Unit",e.outcome AS "Outcome",e.digest AS "Digest",e.occurred_at AS "OccurredAt",
-      e.lifecycle AS "Lifecycle",e.review_reference AS "ReviewReference",e.reviewed_by AS "ReviewedBy",e.reviewed_at AS "ReviewedAt",
+      e.evidence_source AS "EvidenceSource",e.lifecycle AS "Lifecycle",e.review_reference AS "ReviewReference",e.reviewed_by AS "ReviewedBy",e.reviewed_at AS "ReviewedAt",
       e.created_by AS "CreatedBy",e.created_at AS "CreatedAt",e.updated_by AS "UpdatedBy",e.updated_at AS "UpdatedAt",e.version AS "Version"
       FROM engineering_records e LEFT JOIN engineering_records p ON (p.organization_id,p.workspace_id,p.id)=(e.organization_id,e.workspace_id,e.project_id)
       WHERE e.organization_id=@org AND e.workspace_id=@work AND e.kind=@kind
@@ -41,6 +41,7 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
         c.Parameters.AddWithValue("outcome",NpgsqlDbType.Varchar,(object?)r.Outcome??DBNull.Value);
         c.Parameters.AddWithValue("digest",NpgsqlDbType.Varchar,(object?)r.Digest??DBNull.Value);
         c.Parameters.AddWithValue("occurred",NpgsqlDbType.TimestampTz,(object?)r.OccurredAt?.ToUniversalTime()??DBNull.Value);
+        c.Parameters.AddWithValue("source",NpgsqlDbType.Varchar,(object?)r.EvidenceSource??DBNull.Value);
     }
     public Task<SavedIdentity> CreateAsync(SessionPrincipal actor,string kind,CreateEngineeringRecord r,CancellationToken ct)
     {
@@ -52,8 +53,8 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
               "SELECT NULL::uuid AS project_id,id AS profile_id,approved_revision AS profile_revision FROM equipment_profiles WHERE organization_id=@org AND workspace_id=@work AND id=@parent AND lifecycle='approved'":
               "SELECT e.id AS project_id,e.profile_id,e.profile_revision FROM engineering_records e JOIN equipment_profiles p ON (p.organization_id,p.workspace_id,p.id,p.approved_revision)=(e.organization_id,e.workspace_id,e.profile_id,e.profile_revision) WHERE e.organization_id=@org AND e.workspace_id=@work AND e.id=@parent AND e.kind='project' AND e.lifecycle<>'retired' AND p.lifecycle='approved'";
             await using var cmd=new NpgsqlCommand($"""
-              INSERT INTO engineering_records(id,organization_id,workspace_id,kind,project_id,profile_id,profile_revision,code,name,reference,detail,category,quantity,unit,outcome,digest,occurred_at,lifecycle,created_by,created_at,updated_by,updated_at,version)
-              SELECT @id,@org,@work,@kind,project_id,profile_id,profile_revision,@code,@name,@reference,@detail,@category,@quantity,@unit,@outcome,@digest,@occurred,'draft',@actor,@now,@actor,@now,@next FROM ({parent}) parent
+              INSERT INTO engineering_records(id,organization_id,workspace_id,kind,project_id,profile_id,profile_revision,code,name,reference,detail,category,quantity,unit,outcome,digest,occurred_at,evidence_source,lifecycle,created_by,created_at,updated_by,updated_at,version)
+              SELECT @id,@org,@work,@kind,project_id,profile_id,profile_revision,@code,@name,@reference,@detail,@category,@quantity,@unit,@outcome,@digest,@occurred,@source,'draft',@actor,@now,@actor,@now,@next FROM ({parent}) parent
               """,c,tx);
             IdentityWrite.Bind(cmd,actor,id,now,next);BindData(cmd,data);cmd.Parameters.AddWithValue("kind",kind);cmd.Parameters.AddWithValue("parent",r.ProfileId??r.ProjectId!.Value);
             if(await cmd.ExecuteNonQueryAsync(ct)!=1)throw new KeyNotFoundException();
@@ -71,13 +72,14 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
         EngineeringRules.Kind(kind);if(version==Guid.Empty)throw new ArgumentException("Version is required.");
         return writes.ExecuteAsync(actor,id,async(c,tx,now,next)=>{
             var update=action switch {
-                "edited"=>"code=@code,name=@name,reference=@reference,detail=@detail,category=@category,quantity=@quantity,unit=@unit,outcome=@outcome,digest=@digest,occurred_at=@occurred",
+                "edited"=>"code=@code,name=@name,reference=@reference,detail=@detail,category=@category,quantity=@quantity,unit=@unit,outcome=@outcome,digest=@digest,occurred_at=@occurred,evidence_source=@source",
                 "reviewed"=>"lifecycle='reviewed',review_reference=@review,reviewed_by=@actor,reviewed_at=@now",
                 _=>"lifecycle='retired'"};
             var condition=action=="retired"?"e.lifecycle<>'retired'":"""
               e.lifecycle='draft' AND EXISTS(SELECT 1 FROM equipment_profiles p WHERE (p.organization_id,p.workspace_id,p.id,p.approved_revision)=(e.organization_id,e.workspace_id,e.profile_id,e.profile_revision) AND p.lifecycle='approved')
               AND (e.project_id IS NULL OR EXISTS(SELECT 1 FROM engineering_records p WHERE (p.organization_id,p.workspace_id,p.id)=(e.organization_id,e.workspace_id,e.project_id) AND p.lifecycle<>'retired'))
               """;
+            if(kind=="validation"&&action=="reviewed")condition+=" AND e.evidence_source IS NOT NULL";
             await using var cmd=new NpgsqlCommand($"UPDATE engineering_records e SET {update},updated_by=@actor,updated_at=@now,version=@next WHERE e.organization_id=@org AND e.workspace_id=@work AND e.kind=@kind AND e.id=@id AND e.version=@expected AND {condition}",c,tx);
             IdentityWrite.Bind(cmd,actor,id,now,next);cmd.Parameters.AddWithValue("kind",kind);cmd.Parameters.AddWithValue("expected",version);
             if(data is not null)BindData(cmd,data);if(reference is not null)cmd.Parameters.AddWithValue("review",reference);

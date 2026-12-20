@@ -170,7 +170,7 @@ public sealed record DirectoryFilters(ListQuery Query, string? SortBy, string? S
                 (x.ProjectCode!=null&&x.ProjectCode.ToLower().Contains(search)));
         return SortBy switch {
             null or "code"=>Sort(rows,x=>x.Code),"name"=>Sort(rows,x=>x.Name),"projectCode"=>Sort(rows,x=>x.ProjectCode),
-            "category"=>Sort(rows,x=>x.Category),"quantity"=>Sort(rows,x=>x.Quantity),"outcome"=>Sort(rows,x=>x.Outcome),
+            "category"=>Sort(rows,x=>x.Category),"quantity"=>Sort(rows,x=>x.Quantity),"outcome"=>Sort(rows,x=>x.Outcome),"evidenceSource"=>Sort(rows,x=>x.EvidenceSource),
             "lifecycle"=>Sort(rows,x=>x.Lifecycle),"occurredAt"=>Sort(rows,x=>x.OccurredAt),_=>SortAudit(rows)
         };
     }
