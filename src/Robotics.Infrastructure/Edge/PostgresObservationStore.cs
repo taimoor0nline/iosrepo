@@ -82,9 +82,7 @@ public sealed class PostgresObservationStore(NpgsqlDataSource source,RegistryDbC
         cmd.Parameters.AddWithValue("quality",s.Quality);
     }
 
-    public async Task<PageResult<ObservationEntry>> ReadAsync(RecordScope scope,ObservationFilters f,CancellationToken ct)
-    {
-        var all=db.Database.SqlQueryRaw<ObservationEntry>("""
+    private IQueryable<ObservationEntry> Rows(RecordScope scope) => db.Database.SqlQueryRaw<ObservationEntry>("""
             SELECT o.id AS "Id",o.channel_id AS "ChannelId",o.approved_revision AS "ApprovedRevision",
                 c.asset_id AS "AssetId",c.gateway_id AS "GatewayId",c.site_id AS "SiteId",c.code AS "ChannelCode",
                 c.protocol AS "Protocol",c.source_kind AS "SourceKind",c.unit AS "Unit",o.generation AS "Generation",
@@ -92,6 +90,30 @@ public sealed class PostgresObservationStore(NpgsqlDataSource source,RegistryDbC
             FROM observations o JOIN observation_channels c ON (c.organization_id,c.workspace_id,c.id)=(o.organization_id,o.workspace_id,o.channel_id)
             WHERE o.organization_id=@org AND o.workspace_id=@work
             """,new NpgsqlParameter("org",scope.OrganizationId),new NpgsqlParameter("work",scope.WorkspaceId));
+
+    public async Task<ObservationRecording> RecordAsync(RecordScope scope,Guid channelId,DateRange range,CancellationToken ct)
+    {
+        if(channelId==Guid.Empty || range.From is not { } from || range.ToExclusive is not { } to ||
+            to-from>TimeSpan.FromHours(24))
+            throw new ArgumentException("Recording requires a channel and a nonempty time range of at most 24 hours.");
+        await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead,ct);
+        var channels=db.Database.SqlQueryRaw<Guid>("""
+            SELECT id AS "Value" FROM observation_channels WHERE organization_id=@org AND workspace_id=@work AND id=@channel
+            """,new NpgsqlParameter("org",scope.OrganizationId),new NpgsqlParameter("work",scope.WorkspaceId),
+            new NpgsqlParameter("channel",channelId));
+        if(!await channels.AnyAsync(ct)) throw new KeyNotFoundException();
+        var rows=await Rows(scope).Where(o=>o.ChannelId==channelId && o.ObservedAt>=from && o.ObservedAt<to)
+            .OrderBy(o=>o.ObservedAt).ThenBy(o=>o.Id).Take(1001).ToListAsync(ct);
+        if(rows.Count>1000) throw new ArgumentException("Recording exceeds 1,000 observations; choose a shorter time range.");
+        var first=rows.Count==0?from:rows[0].ObservedAt;
+        var entries=rows.Select(row=>new RecordedObservation((row.ObservedAt-first).Ticks/TimeSpan.TicksPerMillisecond,row)).ToArray();
+        await tx.CommitAsync(ct);
+        return new(1,"recorded-telemetry",channelId,from,to,clock.GetUtcNow(),entries);
+    }
+
+    public async Task<PageResult<ObservationEntry>> ReadAsync(RecordScope scope,ObservationFilters f,CancellationToken ct)
+    {
+        var all=Rows(scope);
         var rows=all;
         if(f.ChannelId is { } channel) rows=rows.Where(x=>x.ChannelId==channel);
         if(f.Range.From is { } from) rows=rows.Where(x=>x.ObservedAt>=from);

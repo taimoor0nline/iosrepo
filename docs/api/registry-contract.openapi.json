@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AxonForge registry and identity API",
-    "version": "0.10.0",
+    "version": "0.10.1",
     "description": "Scoped identity, workspace administration, email, gateway management, observation channel approvals and durable read-only telemetry. Verified credentials determine scope."
   },
   "paths": {
@@ -3316,6 +3316,70 @@
           }
         ]
       }
+    },
+    "/api/v1/observations/recording": {
+      "get": {
+        "summary": "Capture a bounded replay-ready recording",
+        "description": "Internal human registry.read session. One scoped channel; UTC interval at most 24 hours and 1000 observations. No truncation or write route. Original provenance is preserved.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "channelId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "observedFrom",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "observedToExclusive",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recorded snapshot",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObservationRecording"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5501,6 +5565,65 @@
             ],
             "minimum": 0,
             "maximum": 500000
+          }
+        }
+      },
+      "RecordedObservation": {
+        "type": "object",
+        "required": [
+          "offsetMilliseconds",
+          "observation"
+        ],
+        "properties": {
+          "offsetMilliseconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "observation": {
+            "$ref": "#/components/schemas/ObservationEntry"
+          }
+        }
+      },
+      "ObservationRecording": {
+        "type": "object",
+        "required": [
+          "schemaVersion",
+          "recordingKind",
+          "channelId",
+          "observedFrom",
+          "observedToExclusive",
+          "capturedAt",
+          "entries"
+        ],
+        "properties": {
+          "schemaVersion": {
+            "const": 1
+          },
+          "recordingKind": {
+            "const": "recorded-telemetry"
+          },
+          "channelId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "observedFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "observedToExclusive": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "capturedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "entries": {
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "$ref": "#/components/schemas/RecordedObservation"
+            }
           }
         }
       }

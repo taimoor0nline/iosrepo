@@ -12,10 +12,14 @@ public sealed record ObservationEntry(Guid Id,Guid ChannelId,Guid ApprovedRevisi
     DateTimeOffset ObservedAt,DateTimeOffset ReceivedAt,double Value,string Quality);
 public sealed record ObservationFilters(ListQuery Query,Guid? ChannelId,DateRange Range,string? Quality,string SortBy,bool Descending);
 
+public sealed record RecordedObservation(long OffsetMilliseconds,ObservationEntry Observation);
+public sealed record ObservationRecording(int SchemaVersion,string RecordingKind,Guid ChannelId,
+    DateTimeOffset ObservedFrom,DateTimeOffset ObservedToExclusive,DateTimeOffset CapturedAt,RecordedObservation[] Entries);
 public interface IObservationStore
 {
     Task<ObservationReceipt?> IngestAsync(string? token,ObservationBatch batch,CancellationToken ct);
     Task<PageResult<ObservationEntry>> ReadAsync(RecordScope scope,ObservationFilters filters,CancellationToken ct);
+    Task<ObservationRecording> RecordAsync(RecordScope scope,Guid channelId,DateRange range,CancellationToken ct);
 }
 public static class ObservationTime
 {
