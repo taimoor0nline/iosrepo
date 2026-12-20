@@ -1,0 +1,232 @@
+"use client";
+import { useState, useEffect, type FormEvent, type ReactNode } from "react";
+import { api, type Page, type Role, type Audited } from "../lib/api";
+import { Modal, FormActions, ErrorState, Field, Details } from "./Ui";
+import { timestamp } from "./DataTable";
+export function MutationForm({
+  title,
+  children,
+  close,
+  save,
+  label = "Save",
+  warning = false,
+}: {
+  title: string;
+  children: ReactNode;
+  close: () => void;
+  save: () => Promise<void>;
+  label?: string;
+  warning?: boolean;
+}) {
+  const [busy, setBusy] = useState(false),
+    [error, setError] = useState(""),
+    [dirty, setDirty] = useState(false);
+  function cancel() {
+    if (!dirty || window.confirm("Discard unsaved changes?")) close();
+  }
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      await save();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal title={title} close={cancel} busy={busy}>
+      <form
+        onSubmit={submit}
+        onChange={() => setDirty(true)}
+        className="grid gap-4"
+      >
+        {error && <ErrorState error={error} />}
+        <fieldset disabled={busy} className="grid gap-4">
+          {children}
+        </fieldset>
+        {warning && (
+          <p className="text-red-800 text-xs">
+            This action may revoke existing credentials.
+          </p>
+        )}
+        <FormActions close={cancel} busy={busy} label={label} />
+      </form>
+    </Modal>
+  );
+}
+export function RolePicker({
+  value,
+  change,
+  service = false,
+}: {
+  value: string;
+  change: (id: string) => void;
+  service?: boolean;
+}) {
+  const [search, setSearch] = useState(""),
+    [roles, setRoles] = useState<Role[]>([]),
+    [selected, setSelected] = useState<Role | null>(null),
+    [error, setError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    const t = setTimeout(
+      () =>
+        api<Page<Role>>(
+          "identity/roles?pageSize=25&search=" + encodeURIComponent(search),
+          "GET",
+          undefined,
+          controller.signal,
+        )
+          .then((p) => {
+            setRoles(p.items);
+            setError("");
+          })
+          .catch((e) => {
+            if (!controller.signal.aborted) setError(e.message);
+          }),
+      200,
+    );
+    return () => {
+      clearTimeout(t);
+      controller.abort();
+    };
+  }, [search]);
+  useEffect(() => {
+    if (!value) return;
+    const c = new AbortController();
+    api<Role>("identity/roles/" + value, "GET", undefined, c.signal)
+      .then(setSelected)
+      .catch(() => {});
+    return () => c.abort();
+  }, [value]);
+  const list = (
+    selected?.id === value && !roles.some((r) => r.id === value)
+      ? [selected, ...roles]
+      : roles
+  ).filter(
+    (r) =>
+      !service ||
+      r.permissions.every(
+        (p) => p === "registry.read" || p === "kinematics.use",
+      ),
+  );
+  return (
+    <div className="grid gap-2">
+      <Field label="Search roles">
+        <input
+          value={search}
+          maxLength={100}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+      </Field>
+      <Field label="Role">
+        <select required value={value} onChange={(e) => change(e.target.value)}>
+          <option value="">Select role</option>
+          {value && !list.some((r) => r.id === value) && (
+            <option value={value}>{value}</option>
+          )}
+          {list.map((r) => (
+            <option key={r.id} value={r.id}>
+              {r.name}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {error && <ErrorState error={error} />}
+    </div>
+  );
+}
+export function RecordDetails({
+  record,
+  fields,
+}: {
+  record: Audited;
+  fields: [string, ReactNode][];
+}) {
+  const [names, setNames] = useState<Record<string, string>>({});
+  useEffect(() => {
+    const c = new AbortController();
+    api<{ id: string; displayName: string }[]>(
+      "identity/actor-names?" +
+        new URLSearchParams([
+          ["id", record.createdBy],
+          ...(record.updatedBy ? [["id", record.updatedBy]] : []),
+        ]),
+      "GET",
+      undefined,
+      c.signal,
+    )
+      .then((items) =>
+        setNames(Object.fromEntries(items.map((x) => [x.id, x.displayName]))),
+      )
+      .catch(() => {});
+    return () => c.abort();
+  }, [record.createdBy, record.updatedBy]);
+  return (
+    <Details
+      values={[
+        ...fields,
+        ["Created by", names[record.createdBy] || record.createdBy],
+        ["Created at", timestamp(record.createdAt)],
+        [
+          "Updated by",
+          record.updatedBy
+            ? names[record.updatedBy] || record.updatedBy
+            : "System",
+        ],
+        ["Updated at", timestamp(record.updatedAt)],
+        ["Record ID", record.id],
+      ]}
+    />
+  );
+}
+export function SecretDialog({
+  title,
+  token,
+  expires,
+  close,
+}: {
+  title: string;
+  token: string;
+  expires: string;
+  close: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <Modal title={title} close={close}>
+      <p className="mb-3">
+        Copy this one-time credential to the authorized private channel or
+        secret store. It cannot be retrieved again.
+      </p>
+      <textarea
+        readOnly
+        aria-label="Credential"
+        className="!h-24 font-mono text-sm"
+        value={token}
+      />
+      <p className="mt-2 text-muted">Expires {timestamp(expires)}</p>
+      <div className="flex justify-end gap-2 mt-4">
+        <button
+          className="btn"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(token);
+              setCopied(true);
+            } catch {
+              setCopied(false);
+            }
+          }}
+        >
+          {copied ? "Copied" : "Copy credential"}
+        </button>
+        <button className="btn btn-primary" onClick={close}>
+          Done
+        </button>
+      </div>
+    </Modal>
+  );
+}

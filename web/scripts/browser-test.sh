@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Run only against a new disposable database. No production credentials or data.
+: "${ConnectionStrings__Registry:?Set a disposable database connection}"
+export AXONFORGE_BOOTSTRAP_ORG=11111111-1111-4111-8111-111111111111
+export AXONFORGE_BOOTSTRAP_WORKSPACE=22222222-2222-4222-8222-222222222222
+export AXONFORGE_BOOTSTRAP_USERNAME=e2e-admin
+export AXONFORGE_BOOTSTRAP_DISPLAY_NAME="E2E Administrator"
+export AXONFORGE_E2E_PASSWORD="Fixture only administrator password 42"
+export AXONFORGE_BOOTSTRAP_PASSWORD="$AXONFORGE_E2E_PASSWORD"
+export AXONFORGE_API_URL=http://127.0.0.1:5080
+export AXONFORGE_WEB_ORIGIN=http://127.0.0.1:3200
+export AXONFORGE_INSECURE_LOCAL_COOKIE=true
+export Email__Enabled=false
+export Logging__LogLevel__Default=Warning
+api=(dotnet "${AXONFORGE_TEST_API_DLL:-../src/Robotics.Api/bin/Debug/net10.0/Robotics.Api.dll}")
+"${api[@]}" --migrate
+"${api[@]}" --bootstrap-identity
+unset AXONFORGE_BOOTSTRAP_PASSWORD
+"${api[@]}" --urls "$AXONFORGE_API_URL" > /tmp/axonforge-e2e-api.log 2>&1 &
+api_pid=$!
+node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3200 > /tmp/axonforge-e2e-web.log 2>&1 &
+web_pid=$!
+trap 'kill "$api_pid" "$web_pid" 2>/dev/null || true' EXIT
+for i in {1..60}; do
+  if curl -fsS http://127.0.0.1:3200/login >/dev/null && curl -s -o /dev/null -w '%{http_code}' "$AXONFORGE_API_URL/api/v1/identity/me" | grep -q '^401$'; then break; fi
+  sleep 1
+done
+npx playwright test "$@"

@@ -3,3 +3,10 @@ bin/
 obj/
 .vs/
 .env
+web/node_modules/
+web/.next/
+web/*.tsbuildinfo
+web/next-env.d.ts
+web/.env*
+web/test-results/
+web/playwright-report/

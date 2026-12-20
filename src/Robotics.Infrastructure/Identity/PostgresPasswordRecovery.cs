@@ -1,4 +1,6 @@
 using Npgsql;
+using Robotics.Application.Email;
+using Robotics.Infrastructure.Email;
 using NpgsqlTypes;
 using Robotics.Application.Identity;
 using Robotics.Domain.Records;
@@ -6,17 +8,23 @@ using static Robotics.Infrastructure.Identity.PostgresLocalIdentity;
 
 namespace Robotics.Infrastructure.Identity;
 
-public sealed class PostgresPasswordRecovery(NpgsqlDataSource dataSource, TimeProvider clock)
-    : IPasswordRecovery, IOfflinePasswordRecovery
+public sealed class PostgresPasswordRecovery(NpgsqlDataSource dataSource, TimeProvider clock, EmailOutboxWriter? email = null)
+    : IPasswordRecovery, IOfflinePasswordRecovery, IEmailRecovery
 {
-    public Task<IssuedRecovery> IssueAsync(SessionPrincipal administrator, Guid userId, CancellationToken ct = default) =>
-        IssueCoreAsync(administrator.Scope, administrator, userId, null, ct);
+    public async Task<IssuedRecovery> IssueAsync(SessionPrincipal administrator, Guid userId, CancellationToken ct = default) =>
+        (await IssueCoreAsync(administrator.Scope, administrator, userId, null, false, ct)).Recovery;
 
-    public Task<IssuedRecovery> IssueOfflineAsync(RecordScope scope, string username, CancellationToken ct = default) =>
-        IssueCoreAsync(scope, null, null, CredentialProtection.NormalizeUsername(username), ct);
+    public async Task<IssuedRecovery> IssueOfflineAsync(RecordScope scope, string username, CancellationToken ct = default) =>
+        (await IssueCoreAsync(scope, null, null, CredentialProtection.NormalizeUsername(username), false, ct)).Recovery;
 
-    private async Task<IssuedRecovery> IssueCoreAsync(RecordScope scope, SessionPrincipal? admin, Guid? userId,
-        string? offlineUsername, CancellationToken ct)
+    public async Task<EmailReceipt> QueueRecoveryAsync(SessionPrincipal actor, Guid userId, CancellationToken ct)
+    {
+        if (email?.Settings.Enabled != true) throw new EmailUnavailableException();
+        return (await IssueCoreAsync(actor.Scope, actor, userId, null, true, ct)).Receipt!;
+    }
+
+    private async Task<(IssuedRecovery Recovery, EmailReceipt? Receipt)> IssueCoreAsync(RecordScope scope, SessionPrincipal? admin, Guid? userId,
+        string? offlineUsername, bool sendEmail, CancellationToken ct)
     {
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
@@ -32,7 +40,7 @@ public sealed class PostgresPasswordRecovery(NpgsqlDataSource dataSource, TimePr
 
         // Offline recovery is reserved for a local administrator in the explicitly selected workspace.
         await using var find = new NpgsqlCommand("""
-            SELECT a.id,a.version
+            SELECT a.id,a.version,a.verified_email
             FROM identity_accounts a
             JOIN actors p USING (organization_id,workspace_id,id)
             JOIN identity_roles r ON (r.organization_id,r.workspace_id,r.id)=(a.organization_id,a.workspace_id,a.role_id)
@@ -46,12 +54,14 @@ public sealed class PostgresPasswordRecovery(NpgsqlDataSource dataSource, TimePr
         find.Parameters.AddWithValue("permission", Permissions.IdentityManage);
         Guid? target = null;
         Guid version = default;
+        string? recipient = null;
         await using (var row = await find.ExecuteReaderAsync(ct))
         {
             if (await row.ReadAsync(ct))
             {
                 target = row.GetGuid(0);
                 version = row.GetGuid(1);
+                recipient = row.IsDBNull(2) ? null : row.GetString(2);
             }
         }
         if (!target.HasValue)
@@ -61,6 +71,18 @@ public sealed class PostgresPasswordRecovery(NpgsqlDataSource dataSource, TimePr
         }
 
         var now = clock.GetUtcNow();
+        if (sendEmail)
+        {
+            if (recipient is null) throw new ArgumentException("Verify the recipient before emailing recovery.");
+            await using var throttle = new NpgsqlCommand("""
+                SELECT 1 FROM email_outbox WHERE organization_id=@org AND workspace_id=@work AND target_id=@id
+                    AND template='recovery' AND created_at>@since LIMIT 1
+                """, connection, transaction);
+            Scope(throttle, scope);
+            throttle.Parameters.AddWithValue("id", target.Value);
+            throttle.Parameters.AddWithValue("since", now.AddMinutes(-1));
+            if (await throttle.ExecuteScalarAsync(ct) is not null) throw new IdentityConflictException();
+        }
         var expires = now.AddMinutes(15);
         var (token, digest) = CredentialProtection.NewToken();
         await using var issue = new NpgsqlCommand("""
@@ -75,8 +97,10 @@ public sealed class PostgresPasswordRecovery(NpgsqlDataSource dataSource, TimePr
         if (await issue.ExecuteNonQueryAsync(ct) != 1) throw new RecordVersionConflictException();
         await RecordEvent(connection, transaction, scope, admin?.ActorId, target,
             admin is null ? "recovery.offline-issued" : "recovery.issued", now, ct);
+        var receipt = sendEmail ? await email!.EnqueueAsync(connection, transaction, admin!, target.Value, recipient!,
+            "recovery", EmailTemplates.Recovery(token, expires), now, expires, digest, ct) : null;
         await transaction.CommitAsync(ct);
-        return new IssuedRecovery(token, expires);
+        return (new IssuedRecovery(token, expires), receipt);
     }
 
     public async Task ChangeAsync(SessionPrincipal principal, ChangePasswordRequest request, CancellationToken ct = default)

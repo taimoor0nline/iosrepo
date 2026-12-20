@@ -2,6 +2,9 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using System.Threading.RateLimiting;
 using Npgsql;
+using Robotics.Api.Email;
+using Robotics.Application.Email;
+using Robotics.Infrastructure.Email;
 using Robotics.Api.Identity;
 using Robotics.Application.Identity;
 using Robotics.Infrastructure.Identity;
@@ -54,6 +57,16 @@ public static class RoboticsWebApp
             builder.Services.AddScoped<IRoleAdministration, PostgresRoleAdministration>();
             builder.Services.AddScoped<ISessionManagement, PostgresSessionManagement>();
             builder.Services.AddScoped<IServiceAccounts, PostgresServiceAccounts>();
+            var smtp = builder.Configuration.GetSection("Email").Get<SmtpSettings>() ?? new SmtpSettings();
+            smtp.Validate();
+            builder.Services.AddSingleton(smtp);
+            builder.Services.AddSingleton<EmailPayloadProtection>();
+            builder.Services.AddSingleton<EmailOutboxWriter>();
+            builder.Services.AddSingleton<IEmailTransport, SmtpTransport>();
+            builder.Services.AddSingleton<EmailDispatcher>();
+            if (smtp.Enabled) builder.Services.AddHostedService<EmailWorker>();
+            builder.Services.AddScoped<IEmailAdministration, PostgresEmailAdministration>();
+            builder.Services.AddScoped<IEmailRecovery, PostgresPasswordRecovery>();
             builder.Services.AddScoped<IPasswordRecovery, PostgresPasswordRecovery>();
             builder.Services.AddScoped<IOfflinePasswordRecovery, PostgresPasswordRecovery>();
             builder.Services.AddScoped<ILocalIdentity>(sp => sp.GetRequiredService<PostgresLocalIdentity>());
@@ -78,6 +91,7 @@ public static class RoboticsWebApp
         if (!string.IsNullOrWhiteSpace(registryConnection))
         {
             app.MapLocalIdentity();
+            app.MapEmail();
             app.MapProtectedRegistry();
         }
         app.MapPost("/kinematics/forward", async (ArmRequest arm, EngineClient engine, CancellationToken ct) =>
