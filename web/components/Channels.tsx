@@ -148,7 +148,10 @@ export default function Channels() {
                 onChange={(e) => update("protocol", e.target.value)}
               >
                 <option value="mqtt">MQTT</option>
-                <option value="opc-ua">OPC UA</option>
+                <option value="opc-ua">OPC UA via approved gateway</option>
+                <option value="modbus-rtu">
+                  Modbus RTU via approved gateway
+                </option>
                 <option value="modbus-tcp">Modbus TCP</option>
               </select>
             </Field>
