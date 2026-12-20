@@ -12,6 +12,17 @@ public static class ObservationEndpoints
     {
         var group=app.MapGroup("/api/v1/observations").RequireAuthorization(Permissions.RegistryRead);
         group.AddEndpointFilter(AdministrationEndpoints.HandleErrors);
+        group.MapGet("/recording",async(HttpContext ctx,IObservationStore store,CancellationToken ct)=>
+        {
+            var principal=VerifiedSession(ctx);
+            if(principal.IsService||principal.IsPartner) return Results.Forbid();
+            var q=ctx.Request.Query;
+            if(q.Count!=3||q.Any(k=>k.Value.Count!=1||k.Key is not ("channelId" or "observedFrom" or "observedToExclusive"))||
+                !Guid.TryParse(q["channelId"],out var id)||id==Guid.Empty)
+                throw new ArgumentException("Specify one channel and both UTC recording bounds.");
+            var range=new DateRange(ObservationTime.Parse(q["observedFrom"]),ObservationTime.Parse(q["observedToExclusive"]));
+            return Results.Ok(await store.RecordAsync(principal.Scope,id,range,ct));
+        });
         group.MapGet("/",async(HttpContext ctx,IObservationStore store,CancellationToken ct)=>
         {
             var principal=VerifiedSession(ctx);
