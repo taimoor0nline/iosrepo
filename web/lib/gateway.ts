@@ -17,9 +17,21 @@ const routes: [string, RegExp][] = [
     "POST",
     new RegExp("^engineering/(validation|firmware)/" + id + "/artifact$"),
   ],
-  ["POST", new RegExp("^engineering/project/" + id + "/reuse-bom$")],
-  ["GET", new RegExp("^engineering/project/" + id + "/pilot-evidence$")],
+  [
+    "POST",
+    new RegExp("^engineering/project/" + id + "/(reuse-bom|reuse-checklist)$"),
+  ],
+  [
+    "GET",
+    new RegExp(
+      "^engineering/project/" + id + "/(pilot-evidence|handover-package)$",
+    ),
+  ],
   ["POST", new RegExp("^engineering/project/" + id + "/run-rehearsal$")],
+  [
+    "POST",
+    new RegExp("^engineering/robot-model/" + id + "/record-calibration$"),
+  ],
   ["GET", /^integrations\/external-references$/],
   ["GET", new RegExp("^integrations/handoff/assets/" + id + "(/capture)?$")],
   [

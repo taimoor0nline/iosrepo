@@ -12,14 +12,14 @@ using Robotics.Infrastructure.Persistence;
 using static Robotics.Infrastructure.Identity.PostgresLocalIdentity;
 
 namespace Robotics.Infrastructure.Assets;
-public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryDbContext db,TimeProvider clock):IEngineeringRecords
+public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryDbContext db,TimeProvider clock,IRobotModels models):IEngineeringRecords
 {
     private readonly IdentityWrite writes=new(source,clock);
     private IQueryable<EngineeringEntry> Rows(RecordScope scope,string kind)=>db.Database.SqlQueryRaw<EngineeringEntry>("""
       SELECT e.id AS "Id",e.kind AS "Kind",e.project_id AS "ProjectId",p.code AS "ProjectCode",e.profile_id AS "ProfileId",e.profile_revision AS "ProfileRevision",
       e.code AS "Code",e.name AS "Name",e.reference AS "Reference",e.detail AS "Detail",e.category AS "Category",e.quantity AS "Quantity",
       e.unit AS "Unit",e.outcome AS "Outcome",e.digest AS "Digest",e.occurred_at AS "OccurredAt",
-      e.evidence_source AS "EvidenceSource",EXISTS(SELECT 1 FROM stored_evidence_artifacts a WHERE a.record_id=e.id AND a.filename IN ('simulation-result.json','inspection-result.json','virtual-authority-rehearsal.json')) AS "ImportedResult",e.copied_from_id AS "CopiedFromId",e.copy_reference AS "CopyReference",e.lifecycle AS "Lifecycle",e.review_reference AS "ReviewReference",e.reviewed_by AS "ReviewedBy",e.reviewed_at AS "ReviewedAt",
+      e.evidence_source AS "EvidenceSource",EXISTS(SELECT 1 FROM stored_evidence_artifacts a WHERE a.record_id=e.id AND a.filename IN ('simulation-result.json','inspection-result.json','virtual-authority-rehearsal.json','joint-calibration.json')) AS "ImportedResult",e.copied_from_id AS "CopiedFromId",e.copy_reference AS "CopyReference",e.lifecycle AS "Lifecycle",e.review_reference AS "ReviewReference",e.reviewed_by AS "ReviewedBy",e.reviewed_at AS "ReviewedAt",
       e.created_by AS "CreatedBy",e.created_at AS "CreatedAt",e.updated_by AS "UpdatedBy",e.updated_at AS "UpdatedAt",e.version AS "Version"
       FROM engineering_records e LEFT JOIN engineering_records p ON (p.organization_id,p.workspace_id,p.id)=(e.organization_id,e.workspace_id,e.project_id)
       WHERE e.organization_id=@org AND e.workspace_id=@work AND e.kind=@kind
@@ -33,13 +33,30 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
         var rows=await filtered.Skip(filters.Query.Offset).Take(filters.Query.PageSize).ToListAsync(ct);
         await tx.CommitAsync(ct);return new(rows,filters.Query.Page,filters.Query.PageSize,count,total);
     }
+    public async Task<ProjectHandoverPackage?> HandoverPackageAsync(RecordScope scope,Guid projectId,CancellationToken ct)
+    {
+        const int maxRecords=500;
+        await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead,ct);
+        var project=await Rows(scope,"project").SingleOrDefaultAsync(x=>x.Id==projectId,ct);
+        if(project is null)return null;
+        var records=new List<EngineeringEntry>();
+        foreach(var kind in new[]{"component","bom","checklist","robot-model","firmware","validation","handover"})
+        {
+            var rows=await Rows(scope,kind).Where(x=>x.ProjectId==project.Id&&x.ProfileId==project.ProfileId&&x.ProfileRevision==project.ProfileRevision)
+                .OrderBy(x=>x.Code).ThenBy(x=>x.Id).Take(maxRecords-records.Count+1).ToListAsync(ct);
+            if(records.Count+rows.Count>maxRecords)throw new ArgumentException("Handover package exceeds 500 records; use the individual registers.");
+            records.AddRange(rows);
+        }
+        await tx.CommitAsync(ct);
+        return new(1,"project-documentation-handover",clock.GetUtcNow(),project.Category??"general",project,records.ToArray());
+    }
     public async Task<PilotEvidenceReport?> PilotReportAsync(RecordScope scope,Guid projectId,CancellationToken ct)
     {
         await using var connection=await source.OpenConnectionAsync(ct);
         await using var tx=await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead,ct);
-        Guid profile,revision,asset;string code,projectLifecycle,profileLifecycle;
+        Guid profile,revision,asset;string code,projectLifecycle,profileLifecycle,industry;
         await using(var cmd=new NpgsqlCommand("""
-          SELECT e.code,e.lifecycle,e.profile_id,e.profile_revision,p.lifecycle,p.asset_id
+          SELECT e.code,e.lifecycle,e.profile_id,e.profile_revision,p.lifecycle,p.asset_id,coalesce(e.category,'general')
           FROM engineering_records e JOIN equipment_profiles p
             ON (p.organization_id,p.workspace_id,p.id)=(e.organization_id,e.workspace_id,e.profile_id)
           WHERE e.organization_id=@org AND e.workspace_id=@work AND e.id=@id AND e.kind='project'
@@ -48,7 +65,7 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
             await using var r=await cmd.ExecuteReaderAsync(ct);
             if(!await r.ReadAsync(ct))return null;
             code=r.GetString(0);projectLifecycle=r.GetString(1);profile=r.GetGuid(2);revision=r.GetGuid(3);
-            profileLifecycle=r.GetString(4);asset=r.GetGuid(5);
+            profileLifecycle=r.GetString(4);asset=r.GetGuid(5);industry=r.GetString(6);
         }
         var checkedGates=new Dictionary<string,PilotGate>(StringComparer.Ordinal);
         await using(var cmd=new NpgsqlCommand("""
@@ -73,9 +90,9 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
             await using var r=await cmd.ExecuteReaderAsync(ct);
             while(await r.ReadAsync(ct))validation.Add(new(r.IsDBNull(0)?"unclassified":r.GetString(0),r.IsDBNull(1)?null:r.GetString(1),r.GetString(2),r.GetString(3),r.GetInt64(4)));
         }
-        var gates=PilotEvidenceRequirements.Categories.Select(c=>checkedGates.GetValueOrDefault(c)??new(c,0,0,0,0)).ToArray();
+        var gates=PilotEvidenceRequirements.ForIndustry(industry).Concat(checkedGates.Keys.Order(StringComparer.Ordinal)).Distinct(StringComparer.Ordinal).Select(c=>checkedGates.GetValueOrDefault(c)??new(c,0,0,0,0)).ToArray();
         await tx.CommitAsync(ct);
-        return new(1,"pilot-documentation-evidence",clock.GetUtcNow(),projectId,code,projectLifecycle,profile,revision,profileLifecycle,asset,gates,validation.ToArray());
+        return new(1,"pilot-documentation-evidence",clock.GetUtcNow(),projectId,code,projectLifecycle,industry,profile,revision,profileLifecycle,asset,gates,validation.ToArray());
     }
     private static void BindData(NpgsqlCommand c,EngineeringInput r)
     {
@@ -111,12 +128,42 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
         var saved=await Create(actor,"validation",manifest.Record,manifest,ct,request.Version);
         return new(saved.Id,saved.Version,result);
     }
-    private Task<SavedIdentity> Create(SessionPrincipal actor,string kind,CreateEngineeringRecord r,ValidatedResultManifest? manifest,CancellationToken ct,Guid? projectVersion=null)
+    private sealed record CalibrationModelGuard(Guid Id,Guid Version,string Digest);
+    public async Task<JointCalibrationReceipt> RecordCalibrationAsync(SessionPrincipal actor,Guid modelId,RecordJointCalibration request,CancellationToken ct)
+    {
+        var model=await FindAsync(actor.Scope,"robot-model",modelId,ct)??throw new KeyNotFoundException();
+        if(model.Lifecycle!="reviewed"||model.Version!=request.Version||model.ProjectId is null||model.Digest is null)
+            throw new RecordVersionConflictException();
+        var structure=await models.FindAsync(actor.Scope,modelId,ct)??throw new ArgumentException("A validated URDF structure is required.");
+        if(structure.Sha256!=model.Digest)throw new RecordVersionConflictException();
+        var result=JointCalibrationRules.Evaluate(structure,request,clock.GetUtcNow());
+        var evidence=new JointCalibrationEvidence(1,"reported-joint-calibration",model.ProjectId.Value,model.ProfileRevision,
+            model.Id,model.Version,model.Digest,request.EvidenceSource,request.Reference.Trim(),request.ObservedAt!.Value,result);
+        var bytes=JsonSerializer.SerializeToUtf8Bytes(evidence,new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        var data=new EngineeringInput(request.Code,request.Name,request.Reference,
+            "Reported joint comparison against a documented tolerance. Not an equipment certification.",
+            request.EvidenceSource=="fixture"?"sil":"bench",null,null,result.Outcome,StoredEvidenceRules.Digest(bytes),request.ObservedAt,request.EvidenceSource);
+        var manifest=new ValidatedResultManifest(new(null,model.ProjectId,data),model.ProfileRevision,bytes,"joint-calibration.json");
+        var saved=await Create(actor,"validation",manifest.Record,manifest,ct,modelGuard:new(model.Id,model.Version,model.Digest));
+        return new(saved.Id,saved.Version,result);
+    }
+    private Task<SavedIdentity> Create(SessionPrincipal actor,string kind,CreateEngineeringRecord r,ValidatedResultManifest? manifest,CancellationToken ct,Guid? projectVersion=null,CalibrationModelGuard? modelGuard=null)
     {
         var data=EngineeringRules.Validate(kind,r.Data,clock.GetUtcNow());
         if(kind=="project"?(r.ProfileId is null||r.ProjectId is not null):(r.ProjectId is null||r.ProfileId is not null))throw new ArgumentException("Select an approved profile for a project, or an existing project for an engineering record.");
         var id=Guid.NewGuid();
         return writes.ExecuteAsync(actor,id,async(c,tx,now,next)=>{
+            if(modelGuard is not null)
+            {
+                await using var guard=new NpgsqlCommand("""
+                  SELECT 1 FROM engineering_records e JOIN robot_model_structures s ON (s.organization_id,s.workspace_id,s.record_id)=(e.organization_id,e.workspace_id,e.id)
+                  WHERE e.organization_id=@org AND e.workspace_id=@work AND e.id=@model AND e.version=@version AND e.kind='robot-model'
+                    AND e.lifecycle='reviewed' AND e.project_id=@project AND e.profile_revision=@revision AND e.digest=@digest AND s.digest=@digest
+                  """,c,tx);
+                Scope(guard,actor.Scope);guard.Parameters.AddWithValue("model",modelGuard.Id);guard.Parameters.AddWithValue("version",modelGuard.Version);
+                guard.Parameters.AddWithValue("project",r.ProjectId!.Value);guard.Parameters.AddWithValue("revision",manifest!.ProfileRevision);guard.Parameters.AddWithValue("digest",modelGuard.Digest);
+                if(await guard.ExecuteScalarAsync(ct) is null)throw new RecordVersionConflictException();
+            }
             var parent=kind=="project"?
               "SELECT NULL::uuid AS project_id,id AS profile_id,approved_revision AS profile_revision FROM equipment_profiles WHERE organization_id=@org AND workspace_id=@work AND id=@parent AND lifecycle='approved'":
               "SELECT e.id AS project_id,e.profile_id,e.profile_revision FROM engineering_records e JOIN equipment_profiles p ON (p.organization_id,p.workspace_id,p.id,p.approved_revision)=(e.organization_id,e.workspace_id,e.profile_id,e.profile_revision) WHERE e.organization_id=@org AND e.workspace_id=@work AND e.id=@parent AND e.kind='project' AND e.lifecycle<>'retired' AND p.lifecycle='approved' AND (@project_version IS NULL OR e.version=@project_version)";
@@ -142,16 +189,19 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
                 IdentityWrite.Bind(insert,actor,id,now,next);insert.Parameters.AddWithValue("file",manifest.FileName);
                 insert.Parameters.AddWithValue("digest",data.Digest!);insert.Parameters.AddWithValue("payload",manifest.Bytes);
                 await insert.ExecuteNonQueryAsync(ct);
-                return projectVersion is null?"engineering-result.imported":"engineering-rehearsal.executed";
+                return modelGuard is not null?"engineering-calibration.recorded":projectVersion is null?"engineering-result.imported":"engineering-rehearsal.executed";
             }
             return "engineering-record.created";
         },ct);
     }
-    public async Task<ReusedBomReceipt> ReuseBomAsync(SessionPrincipal actor,Guid targetId,ReuseReviewedBom r,CancellationToken ct)
+    public Task<ReusedBomReceipt> ReuseBomAsync(SessionPrincipal actor,Guid targetId,ReuseReviewedBom r,CancellationToken ct)=>ReuseRequirements(actor,targetId,r,false,ct);
+    public Task<ReusedBomReceipt> ReuseChecklistAsync(SessionPrincipal actor,Guid targetId,ReuseReviewedBom r,CancellationToken ct)=>ReuseRequirements(actor,targetId,r,true,ct);
+    private async Task<ReusedBomReceipt> ReuseRequirements(SessionPrincipal actor,Guid targetId,ReuseReviewedBom r,bool checklist,CancellationToken ct)
     {
         if(targetId==Guid.Empty||r.SourceProjectId==Guid.Empty||targetId==r.SourceProjectId||r.Version==Guid.Empty)throw new ArgumentException("Distinct source and target projects and target version required.");
         var prefix=IdentityRules.Name(r.CodePrefix,48);var reference=IdentityRules.Name(r.CompatibilityReference,120);
-        if(!prefix.All(ch=>char.IsAsciiLetterOrDigit(ch)||ch is '-' or '_' or '.'))throw new ArgumentException("Invalid BOM code prefix.");
+        if(!prefix.All(ch=>char.IsAsciiLetterOrDigit(ch)||ch is '-' or '_' or '.'))throw new ArgumentException("Invalid requirement code prefix.");
+        var mode=checklist?"checklist":"bom";
         var copied=new List<Guid>();
         var saved=await writes.ExecuteAsync(actor,targetId,async(c,tx,now,next)=>{
             await using var guard=new NpgsqlCommand("""
@@ -161,32 +211,40 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
               JOIN equipment_profiles sp ON (sp.organization_id,sp.workspace_id,sp.id,sp.approved_revision)=(s.organization_id,s.workspace_id,s.profile_id,s.profile_revision)
               WHERE t.organization_id=@org AND t.workspace_id=@work AND t.id=@id AND t.kind='project' AND t.lifecycle='draft' AND t.version=@expected
               AND s.id=@source AND s.kind='project' AND s.lifecycle='reviewed' AND tp.lifecycle='approved' AND sp.lifecycle='approved'
-              AND tp.manufacturer=sp.manufacturer AND tp.model=sp.model FOR UPDATE OF t
+              AND tp.manufacturer=sp.manufacturer AND tp.model=sp.model
+              AND (@mode='bom' OR coalesce(t.category,'general')=coalesce(s.category,'general')) FOR UPDATE OF t
               """,c,tx);
-            Scope(guard,actor.Scope);guard.Parameters.AddWithValue("id",targetId);guard.Parameters.AddWithValue("source",r.SourceProjectId);guard.Parameters.AddWithValue("expected",r.Version);
+            Scope(guard,actor.Scope);guard.Parameters.AddWithValue("id",targetId);guard.Parameters.AddWithValue("source",r.SourceProjectId);guard.Parameters.AddWithValue("expected",r.Version);guard.Parameters.AddWithValue("mode",mode);
             Guid profile,revision;
-            await using(var row=await guard.ExecuteReaderAsync(ct)){if(!await row.ReadAsync(ct))throw new ArgumentException("Select a reviewed source and draft target with approved profiles for the same manufacturer/model.");profile=row.GetGuid(0);revision=row.GetGuid(1);}
+            await using(var row=await guard.ExecuteReaderAsync(ct)){if(!await row.ReadAsync(ct))throw new ArgumentException("Select a reviewed source and draft target with approved profiles for the same manufacturer/model and, for checklists, the same industry.");profile=row.GetGuid(0);revision=row.GetGuid(1);}
             await using var count=new NpgsqlCommand("""
-              SELECT count(*) FROM (SELECT 1 FROM engineering_records WHERE organization_id=@org AND workspace_id=@work AND project_id=@source AND kind='bom' AND lifecycle='reviewed' LIMIT 101) q
+              SELECT count(*) FROM (SELECT 1 FROM engineering_records WHERE organization_id=@org AND workspace_id=@work AND project_id=@source AND kind=@mode AND lifecycle='reviewed' LIMIT 101) q
               """,c,tx);
-            Scope(count,actor.Scope);count.Parameters.AddWithValue("source",r.SourceProjectId);
-            if(Convert.ToInt64(await count.ExecuteScalarAsync(ct)) is <1 or >100)throw new ArgumentException("Reuse requires 1–100 reviewed source BOM lines.");
-            // Only specifications are copied. No serial inventory, approvals, inspection outcomes or validation evidence.
-            await using var insert=new NpgsqlCommand("""
+            Scope(count,actor.Scope);count.Parameters.AddWithValue("source",r.SourceProjectId);count.Parameters.AddWithValue("mode",mode);
+            if(Convert.ToInt64(await count.ExecuteScalarAsync(ct)) is <1 or >100)throw new ArgumentException("Reuse requires 1–100 reviewed source records.");
+            // Checklists copy category only; source findings and approval are never copied.
+            var insertSql=checklist?"""
+              INSERT INTO engineering_records(id,organization_id,workspace_id,kind,project_id,profile_id,profile_revision,code,name,reference,detail,category,outcome,occurred_at,lifecycle,created_by,created_at,updated_by,updated_at,version,copied_from_id,copy_reference)
+              SELECT gen_random_uuid(),@org,@work,'checklist',@id,@profile,@revision,@prefix||'-'||lpad(row_number() OVER(ORDER BY code,id)::text,3,'0'),
+                category||' requirement',@copy,'Target-specific documentation and review required. Source findings and approvals were not copied.',category,'blocked',@now,'draft',@actor,@now,@actor,@now,gen_random_uuid(),id,@copy
+              FROM engineering_records WHERE organization_id=@org AND workspace_id=@work AND project_id=@source AND kind='checklist' AND lifecycle='reviewed' RETURNING id
+              """:"""
+
               INSERT INTO engineering_records(id,organization_id,workspace_id,kind,project_id,profile_id,profile_revision,code,name,reference,detail,quantity,unit,lifecycle,created_by,created_at,updated_by,updated_at,version,copied_from_id,copy_reference)
               SELECT gen_random_uuid(),@org,@work,'bom',@id,@profile,@revision,@prefix||'-'||lpad(row_number() OVER(ORDER BY code,id)::text,3,'0'),
                 name,reference,detail,quantity,unit,'draft',@actor,@now,@actor,@now,gen_random_uuid(),id,@copy
               FROM engineering_records WHERE organization_id=@org AND workspace_id=@work AND project_id=@source AND kind='bom' AND lifecycle='reviewed' RETURNING id
-              """,c,tx);
+              """;
+            await using var insert=new NpgsqlCommand(insertSql,c,tx);
             IdentityWrite.Bind(insert,actor,targetId,now,next);
             insert.Parameters.AddWithValue("profile",profile);insert.Parameters.AddWithValue("revision",revision);insert.Parameters.AddWithValue("source",r.SourceProjectId);
             insert.Parameters.AddWithValue("prefix",prefix);insert.Parameters.AddWithValue("copy",reference);
             await using(var rows=await insert.ExecuteReaderAsync(ct)){while(await rows.ReadAsync(ct))copied.Add(rows.GetGuid(0));}
-            foreach(var id in copied)await RecordEvent(c,tx,actor.Scope,actor.ActorId,id,"engineering-bom.reused",now,ct);
+            foreach(var id in copied)await RecordEvent(c,tx,actor.Scope,actor.ActorId,id,checklist?"engineering-checklist.reused":"engineering-bom.reused",now,ct);
             await using var update=new NpgsqlCommand("UPDATE engineering_records SET version=@next,updated_at=@now,updated_by=@actor WHERE organization_id=@org AND workspace_id=@work AND id=@id AND version=@expected",c,tx);
             IdentityWrite.Bind(update,actor,targetId,now,next);update.Parameters.AddWithValue("expected",r.Version);
             if(await update.ExecuteNonQueryAsync(ct)!=1)throw new RecordVersionConflictException();
-            return "engineering-project.bom-reused";
+            return checklist?"engineering-project.checklist-reused":"engineering-project.bom-reused";
         },ct);
         return new(saved.Id,saved.Version,copied.Count);
     }
@@ -209,7 +267,7 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
               AND (e.project_id IS NULL OR EXISTS(SELECT 1 FROM engineering_records p WHERE (p.organization_id,p.workspace_id,p.id)=(e.organization_id,e.workspace_id,e.project_id) AND p.lifecycle<>'retired'))
               """;
             if(action=="edited"&&data?.Digest is not null)condition+=" AND (e.digest=@digest OR NOT EXISTS(SELECT 1 FROM stored_evidence_artifacts a WHERE a.record_id=e.id))";
-            if(kind=="validation"&&action=="edited")condition+=" AND NOT EXISTS(SELECT 1 FROM stored_evidence_artifacts a WHERE a.record_id=e.id AND a.filename IN ('simulation-result.json','inspection-result.json','virtual-authority-rehearsal.json'))";
+            if(kind=="validation"&&action=="edited")condition+=" AND NOT EXISTS(SELECT 1 FROM stored_evidence_artifacts a WHERE a.record_id=e.id AND a.filename IN ('simulation-result.json','inspection-result.json','virtual-authority-rehearsal.json','joint-calibration.json'))";
             var independentReview=kind=="checklist"&&action=="reviewed";
             if(independentReview)condition+=" AND (e.category IS NULL OR NOT(e.category=ANY(@independent)) OR (e.created_by<>@actor AND e.updated_by<>@actor))";
             if(kind=="validation"&&action=="reviewed")condition+=" AND e.evidence_source IS NOT NULL";

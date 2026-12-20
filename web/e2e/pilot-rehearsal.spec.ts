@@ -46,6 +46,7 @@ test("pilot evidence and virtual rehearsal use scoped project and immutable fixt
       name: "Pilot exercise project",
       reference: "PLAN",
       detail: "Fixture",
+      category: "mining",
     },
   });
   await post("engineering/checklist", {
@@ -70,14 +71,12 @@ test("pilot evidence and virtual rehearsal use scoped project and immutable fixt
   await expect(
     page.getByRole("heading", { name: "Retrofit projects", exact: true }),
   ).toBeVisible();
-  const row = page
-    .getByRole("row")
-    .filter({
-      has: page.getByRole("cell", {
-        name: "Pilot exercise project",
-        exact: true,
-      }),
-    });
+  const row = page.getByRole("row").filter({
+    has: page.getByRole("cell", {
+      name: "Pilot exercise project",
+      exact: true,
+    }),
+  });
   await row
     .getByRole("button", { name: "View Pilot exercise project", exact: true })
     .click();
@@ -96,6 +95,16 @@ test("pilot evidence and virtual rehearsal use scoped project and immutable fixt
       { exact: true },
     ),
   ).toBeVisible();
+  const exportPending = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export handover package" }).click();
+  const exported = await exportPending;
+  const pkg = JSON.parse(await readFile((await exported.path())!, "utf-8"));
+  expect(pkg.project.id).toBe(project.id);
+  expect(pkg.industry).toBe("mining");
+  expect(pkg.packageKind).toBe("project-documentation-handover");
+  expect(
+    pkg.records.some((r: { outcome: string }) => r.outcome === "blocked"),
+  ).toBe(true);
   await page.setViewportSize({ width: 360, height: 800 });
   expect(
     await page.evaluate(
@@ -134,11 +143,9 @@ test("pilot evidence and virtual rehearsal use scoped project and immutable fixt
   await page
     .getByRole("link", { name: "Open validation evidence", exact: true })
     .click();
-  const evidence = page
-    .getByRole("row")
-    .filter({
-      has: page.getByRole("cell", { name: "Link loss exercise", exact: true }),
-    });
+  const evidence = page.getByRole("row").filter({
+    has: page.getByRole("cell", { name: "Link loss exercise", exact: true }),
+  });
   await expect(
     evidence.getByRole("cell", { name: "fixture", exact: true }),
   ).toBeVisible();

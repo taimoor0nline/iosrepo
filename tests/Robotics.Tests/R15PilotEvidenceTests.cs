@@ -16,7 +16,7 @@ public sealed class R15PilotEvidenceTests
         var profile=await Read(await f.H.Client.PostAsJsonAsync("/api/v1/equipment-profiles",new{assetId=asset,revision=1,name="Pilot fixture",manufacturer="Fixture maker",model="Model",documentReference="DOC"}));
         var profileId=profile.GetProperty("id").GetGuid();
         var approved=await Read(await f.H.Client.PostAsJsonAsync("/api/v1/equipment-profiles/"+profileId+"/approve",new{version=profile.GetProperty("version").GetGuid(),approvalReference="REVIEW"}));
-        var project=await Read(await f.H.Client.PostAsJsonAsync("/api/v1/engineering/project",new{profileId,data=new{code="PILOT",name="Pilot project",reference="PLAN",detail="Documentation fixture"}}));
+        var project=await Read(await f.H.Client.PostAsJsonAsync("/api/v1/engineering/project",new{profileId,data=new{code="PILOT",name="Pilot project",reference="PLAN",detail="Documentation fixture",category="mining"}}));
         var projectId=project.GetProperty("id").GetGuid();
         var check=await Read(await f.H.Client.PostAsJsonAsync("/api/v1/engineering/checklist",new{projectId,data=new{code="CHECK",name="Inspection",reference="DOC",detail="Reported fixture review",category="inspection",outcome="pass",occurredAt=DateTimeOffset.UtcNow}}));
         await Read(await f.H.Client.PostAsJsonAsync("/api/v1/engineering/checklist/"+check.GetProperty("id").GetGuid()+"/review",new{version=check.GetProperty("version").GetGuid(),reviewReference="REV"}));
@@ -56,19 +56,30 @@ public sealed class R15PilotEvidenceTests
         var report=await Read(await f.H.Client.GetAsync(path));
         Assert.Equal("not-established-by-report",report.GetProperty("physicalAcceptance").GetString());
         Assert.Equal(approved.GetProperty("version").GetGuid(),report.GetProperty("profileRevision").GetGuid());
+        Assert.Equal("mining",report.GetProperty("industry").GetString());
         var gates=report.GetProperty("gates").EnumerateArray().ToArray();
+        Assert.Contains(gates,x=>x.GetProperty("category").GetString()=="hydraulic-isolation-review");
+        Assert.DoesNotContain(gates,x=>x.GetProperty("category").GetString()=="hazardous-area-review");
         Assert.Equal(1,gates.Single(x=>x.GetProperty("category").GetString()=="inspection").GetProperty("reviewedPass").GetInt32());
         Assert.Equal(0,gates.Single(x=>x.GetProperty("category").GetString()=="installation").GetProperty("reviewedPass").GetInt32());
         Assert.Equal(1,gates.Single(x=>x.GetProperty("category").GetString()=="hazard-assessment").GetProperty("reviewedOther").GetInt32());
         Assert.Equal(0,gates.Single(x=>x.GetProperty("category").GetString()=="hazard-assessment").GetProperty("reviewedPass").GetInt32());
         Assert.Contains(report.GetProperty("validationGroups").EnumerateArray(),x=>x.GetProperty("evidenceSource").GetString()=="fixture");
         Assert.Contains(report.GetProperty("validationGroups").EnumerateArray(),x=>x.GetProperty("evidenceSource").GetString()=="not-executed");
+        var packagePath="/api/v1/engineering/project/"+projectId+"/handover-package";
+        var package=await Read(await f.H.Client.GetAsync(packagePath));
+        Assert.Equal("mining",package.GetProperty("industry").GetString());
+        Assert.Equal("not-established-by-package",package.GetProperty("physicalAcceptance").GetString());
+        Assert.Equal(projectId,package.GetProperty("project").GetProperty("id").GetGuid());
+        Assert.Contains(package.GetProperty("records").EnumerateArray(),x=>x.GetProperty("code").GetString()=="REHEARSAL");
+        Assert.All(package.GetProperty("records").EnumerateArray(),x=>Assert.Equal(projectId,x.GetProperty("projectId").GetGuid()));
         var provision=new Robotics.Infrastructure.Identity.PostgresLocalIdentity(f.H.Source,TimeProvider.System);
         await provision.ProvisionAsync(new(f.H.Scope.OrganizationId,Guid.NewGuid()),"Organization","Other workspace","pilot-other","Other administrator",IdentityHarness.AdminPassword);
         var otherLogin=await Read(await f.H.Anonymous.PostAsJsonAsync("/api/v1/identity/login",new{username="pilot-other",password=IdentityHarness.AdminPassword}));
         using var other=new HttpClient{BaseAddress=f.H.Client.BaseAddress};
         other.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",otherLogin.GetProperty("token").GetString());
         Assert.Equal(HttpStatusCode.NotFound,(await other.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await other.GetAsync(packagePath)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await other.PostAsJsonAsync(runPath,rehearsal)).StatusCode);
     }
 }
