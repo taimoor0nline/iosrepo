@@ -1,12 +1,13 @@
 "use client";
 import { useState, type FormEvent } from "react";
-import { Eye, Pencil, ShieldCheck, Ban, ArrowLeft } from "lucide-react";
+import { Eye, Pencil, ShieldCheck, Ban, ArrowLeft, FileUp } from "lucide-react";
 import { api, type Audited } from "../lib/api";
 import { DataTable, auditColumns, timestamp, type Column } from "./DataTable";
 import { ErrorState, Field, FormActions, IconButton, PageHeader } from "./Ui";
 import { MutationForm, RecordDetails } from "./Forms";
 import { Lookup } from "./Workspace";
 import { useIdentity } from "./Shell";
+import { ArtifactDigest, UrdfAttach, UrdfSummary } from "./RobotStructures";
 
 export const engineeringModules = {
   "retrofit-projects": ["project", "Retrofit projects"],
@@ -114,7 +115,7 @@ export default function Engineering({ module }: { module: Module }) {
   const me = useIdentity(),
     manage = me.permissions.includes("identity.manage");
   const [action, setAction] = useState<
-    "create" | "edit" | "view" | "review" | "retire" | null
+    "create" | "edit" | "view" | "review" | "retire" | "urdf" | null
   >(null);
   const [row, setRow] = useState<Row | null>(null),
     [form, setForm] = useState<Form>(blank);
@@ -376,6 +377,9 @@ export default function Engineering({ module }: { module: Module }) {
               </>
             )}
             {digest && (
+              <ArtifactDigest change={(value) => patch("digest", value)} />
+            )}
+            {digest && (
               <Field label="Artifact SHA-256">
                 <input
                   required
@@ -404,6 +408,8 @@ export default function Engineering({ module }: { module: Module }) {
         </form>
       </>
     );
+  if (action === "urdf" && row)
+    return <UrdfAttach row={row} close={close} saved={saved} />;
   if (action === "view" && row)
     return (
       <>
@@ -453,6 +459,7 @@ export default function Engineering({ module }: { module: Module }) {
               ["Reviewed at", row.reviewedAt ? timestamp(row.reviewedAt) : "—"],
             ]}
           />
+          {kind === "robot-model" && <UrdfSummary key={row.id} id={row.id} />}
         </div>
       </>
     );
@@ -481,6 +488,14 @@ export default function Engineering({ module }: { module: Module }) {
                 >
                   <Pencil size={16} />
                 </IconButton>
+                {kind === "robot-model" && (
+                  <IconButton
+                    label={"Import URDF " + r.name}
+                    click={() => open("urdf", r)}
+                  >
+                    <FileUp size={16} />
+                  </IconButton>
+                )}
                 <IconButton
                   label={"Review " + r.name}
                   click={() => open("review", r)}
