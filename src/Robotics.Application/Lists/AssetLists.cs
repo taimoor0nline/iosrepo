@@ -11,7 +11,8 @@ public enum AssetSortField
     CreatedAt,
     UpdatedAt,
     CreatedBy,
-    UpdatedBy
+    UpdatedBy,
+    LocationId
 }
 
 public static class AssetLists
@@ -35,6 +36,8 @@ public static class AssetLists
 
         var ordered = (sortBy, query.Descending) switch
         {
+            (AssetSortField.LocationId, false) => filtered.OrderBy(x => x.LocationId),
+            (AssetSortField.LocationId, true) => filtered.OrderByDescending(x => x.LocationId),
             (AssetSortField.Code, false) => filtered.OrderBy(x => x.Code),
             (AssetSortField.Code, true) => filtered.OrderByDescending(x => x.Code),
             (AssetSortField.Name, false) => filtered.OrderBy(x => x.Name),

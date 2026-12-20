@@ -17,7 +17,7 @@ public interface IWorkspaceCatalog
 {
     Task<WorkspaceContext?> ContextAsync(RecordScope scope, CancellationToken ct);
     Task<SavedIdentity> RenameAsync(SessionPrincipal principal, RenameWorkspace request, CancellationToken ct);
-    Task<PageResult<WorkspaceEntry>> ListAsync(RecordScope scope, WorkspaceResource resource, DirectoryFilters filters, CancellationToken ct);
+    Task<PageResult<WorkspaceEntry>> ListAsync(RecordScope scope, WorkspaceResource resource, DirectoryFilters filters, CancellationToken ct, Guid? locationSite=null);
     Task<WorkspaceEntry?> FindAsync(RecordScope scope, WorkspaceResource resource, Guid id, CancellationToken ct);
     Task<SavedIdentity> CreateAsync(SessionPrincipal principal, WorkspaceResource resource, WorkspaceInput input, CancellationToken ct);
     Task<SavedIdentity> UpdateAsync(SessionPrincipal principal, WorkspaceResource resource, Guid id, WorkspaceInput input, CancellationToken ct);

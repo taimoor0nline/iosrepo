@@ -259,7 +259,12 @@ public sealed class PostgresRegistryTests
         var edge = new EdgeRecord(Guid.NewGuid(), scope, site, "LEGACY-GW", "Existing gateway", actor, Now);
         var profile = new EquipmentProfileRecord(Guid.NewGuid(),scope,asset.Id,1,"Legacy profile",actor,Now);
         var store = new RegistryStore(context);
-        store.Add(scope, asset);
+        // The baseline predates location_id. Seed its exact schema rather than
+        // writing the current EF model to an old database.
+        await context.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO assets(id,organization_id,workspace_id,site_id,code,name,status,created_by,updated_by,created_at,updated_at,version)
+            VALUES({asset.Id},{scope.OrganizationId},{scope.WorkspaceId},{site},{asset.Code},{asset.Name},{(int)asset.Status},{actor},{actor},{Now},{Now},{asset.Version})
+            """);
         store.Add(scope, edge);
         store.Add(scope, profile);
         await store.SaveAsync(scope, Guid.NewGuid());
@@ -267,7 +272,8 @@ public sealed class PostgresRegistryTests
         await context.Database.MigrateAsync();
         await context.Database.MigrateAsync();
         var migrations = (await context.Database.GetAppliedMigrationsAsync()).ToArray();
-        Assert.Equal(18,migrations.Length);
+        Assert.Equal(19,migrations.Length);
+        Assert.Contains("20261220001900_AssetLocationAssignment",migrations);
         Assert.Contains("20261220001000_EquipmentProfileApproval",migrations);
         Assert.Contains("20261220000900_ObservationHistory",migrations);
         Assert.Contains("20261220000800_ObservationChannels",migrations);

@@ -36,6 +36,7 @@ internal static class RegistryModelV1
         var asset = Audited<AssetRecord>(model, "assets");
         asset.ToTable("assets", t => t.HasCheckConstraint("ck_assets_status", "status IN (0, 1, 2)"));
         CodeName(asset, "assets");
+        asset.Ignore(x => x.LocationId);
         asset.Property(x => x.SiteId).HasColumnName("site_id").HasColumnType("uuid");
         asset.Property(x => x.Status).HasColumnName("status").HasColumnType("integer").HasConversion<int>();
         asset.HasOne<SiteRecord>().WithMany()

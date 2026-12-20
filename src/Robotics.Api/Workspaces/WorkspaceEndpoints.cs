@@ -18,11 +18,11 @@ public static class WorkspaceEndpoints
         });
         group.MapPut("/context",async (RenameWorkspace request,IWorkspaceCatalog catalog,HttpContext ctx,CancellationToken ct)=>
             Results.Ok(await catalog.RenameAsync(VerifiedSession(ctx),request,ct)));
-        group.MapGet("/{resource}",async (string resource,IWorkspaceCatalog catalog,HttpContext ctx,CancellationToken ct)=>
+        group.MapGet("/{resource}",async (string resource,Guid? siteId,IWorkspaceCatalog catalog,HttpContext ctx,CancellationToken ct)=>
         {
             var query=ProtectedRegistryEndpoints.RequestFrom(ctx.Request.Query);
             var filters=new DirectoryFilters(query.ParseCommon(),ctx.Request.Query.ContainsKey("sortBy")?query.SortBy:null,query.Status);
-            return Results.Ok(await catalog.ListAsync(VerifiedSession(ctx).Scope,Resource(resource),filters,ct));
+            return Results.Ok(await catalog.ListAsync(VerifiedSession(ctx).Scope,Resource(resource),filters,ct,siteId));
         });
         group.MapGet("/{resource}/{id:guid}",async (string resource,Guid id,IWorkspaceCatalog catalog,HttpContext ctx,CancellationToken ct)=>
         {

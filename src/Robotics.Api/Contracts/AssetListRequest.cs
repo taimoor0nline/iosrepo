@@ -12,6 +12,7 @@ public sealed class AssetListRequest : RegistryListRequest
     {
         var sort = SortBy switch
         {
+            "locationId" => AssetSortField.LocationId,
             "code" => AssetSortField.Code,
             "name" => AssetSortField.Name,
             "status" => AssetSortField.Status,
