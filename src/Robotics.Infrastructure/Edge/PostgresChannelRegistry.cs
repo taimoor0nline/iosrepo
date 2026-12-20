@@ -18,7 +18,10 @@ public sealed class PostgresChannelRegistry(NpgsqlDataSource source, RegistryDbC
         SELECT id AS "Id",asset_id AS "AssetId",gateway_id AS "GatewayId",site_id AS "SiteId",code AS "Code",name AS "Name",
           protocol AS "Protocol",source_ref AS "SourceRef",unit AS "Unit",source_kind AS "SourceKind",min_interval_seconds AS "MinIntervalSeconds",
           lifecycle AS "Lifecycle",approval_reference AS "ApprovalReference",approved_revision AS "ApprovedRevision",
-          created_by AS "CreatedBy",created_at AS "CreatedAt",updated_by AS "UpdatedBy",updated_at AS "UpdatedAt",version AS "Version"
+          created_by AS "CreatedBy",created_at AS "CreatedAt",updated_by AS "UpdatedBy",updated_at AS "UpdatedAt",version AS "Version",
+          template_channel_id AS "TemplateChannelId",template_channel_revision AS "TemplateChannelRevision",template_source_profile_id AS "TemplateSourceProfileId",
+          template_source_profile_revision AS "TemplateSourceProfileRevision",template_target_profile_id AS "TemplateTargetProfileId",
+          template_target_profile_revision AS "TemplateTargetProfileRevision",template_compatibility_reference AS "TemplateCompatibilityReference"
         FROM observation_channels WHERE organization_id=@org AND workspace_id=@work
         """,new NpgsqlParameter("org",scope.OrganizationId),new NpgsqlParameter("work",scope.WorkspaceId));
 
@@ -72,6 +75,41 @@ public sealed class PostgresChannelRegistry(NpgsqlDataSource source, RegistryDbC
         },ct);
     }
 
+    public Task<SavedIdentity> ReuseAsync(SessionPrincipal actor,Guid sourceId,ReuseChannelTemplate r,CancellationToken ct)
+    {
+        if(sourceId==Guid.Empty||r.Version==Guid.Empty||r.SourceProfileId==Guid.Empty||r.TargetProfileId==Guid.Empty||r.SourceProfileId==r.TargetProfileId||r.GatewayId==Guid.Empty)
+            throw new ArgumentException("Source channel revision, distinct approved profiles and target gateway required.");
+        var code=IdentityRules.Name(r.Code,64);var name=IdentityRules.Name(r.Name);
+        var signal=IdentityRules.Name(r.SourceRef,120);var reference=IdentityRules.Name(r.CompatibilityReference,120);
+        if(signal.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c is not ('_' or '.' or '-')))throw new ArgumentException("Invalid target signal reference.");
+        var id=Guid.NewGuid();
+        return writes.ExecuteAsync(actor,id,async(c,tx,now,next)=>{
+            await using var count=new NpgsqlCommand("SELECT count(*) FROM observation_channels WHERE organization_id=@org AND workspace_id=@work AND gateway_id=@gateway AND lifecycle<>'retired'",c,tx);
+            Scope(count,actor.Scope);count.Parameters.AddWithValue("gateway",r.GatewayId);
+            if(Convert.ToInt64(await count.ExecuteScalarAsync(ct))>=200)throw new ArgumentException("Gateway channel limit reached.");
+            // Explicit profile compatibility and source revision, not copied OEM register addresses or authorization.
+            await using var cmd=new NpgsqlCommand("""
+              INSERT INTO observation_channels(id,organization_id,workspace_id,site_id,asset_id,gateway_id,code,name,protocol,source_ref,unit,source_kind,min_interval_seconds,lifecycle,
+                created_by,created_at,updated_by,updated_at,version,template_channel_id,template_channel_revision,
+                template_source_profile_id,template_source_profile_revision,template_target_profile_id,template_target_profile_revision,template_compatibility_reference)
+              SELECT @id,@org,@work,a.site_id,a.id,g.id,@code,@name,ch.protocol,@signal,ch.unit,ch.source_kind,ch.min_interval_seconds,'draft',
+                @actor,@now,@actor,@now,@next,ch.id,ch.approved_revision,sp.id,sp.approved_revision,tp.id,tp.approved_revision,@reference
+              FROM observation_channels ch
+              JOIN equipment_profiles sp ON (ch.organization_id,ch.workspace_id,ch.asset_id)=(sp.organization_id,sp.workspace_id,sp.asset_id)
+              JOIN equipment_profiles tp ON (sp.organization_id,sp.workspace_id,sp.manufacturer,sp.model)=(tp.organization_id,tp.workspace_id,tp.manufacturer,tp.model)
+              JOIN assets a ON (tp.organization_id,tp.workspace_id,tp.asset_id)=(a.organization_id,a.workspace_id,a.id)
+              JOIN edges g ON (a.organization_id,a.workspace_id,a.site_id)=(g.organization_id,g.workspace_id,g.site_id)
+              WHERE ch.organization_id=@org AND ch.workspace_id=@work AND ch.id=@source AND ch.lifecycle='approved' AND ch.version=@expected
+                AND sp.id=@sp AND sp.lifecycle='approved' AND tp.id=@tp AND tp.lifecycle='approved' AND a.id<>ch.asset_id AND a.status<>2 AND g.id=@gateway
+              """,c,tx);
+            IdentityWrite.Bind(cmd,actor,id,now,next);cmd.Parameters.AddWithValue("source",sourceId);cmd.Parameters.AddWithValue("expected",r.Version);
+            cmd.Parameters.AddWithValue("sp",r.SourceProfileId);cmd.Parameters.AddWithValue("tp",r.TargetProfileId);cmd.Parameters.AddWithValue("gateway",r.GatewayId);
+            cmd.Parameters.AddWithValue("code",code);cmd.Parameters.AddWithValue("name",name);cmd.Parameters.AddWithValue("signal",signal);cmd.Parameters.AddWithValue("reference",reference);
+            if(await cmd.ExecuteNonQueryAsync(ct)!=1)throw new ArgumentException("Select the current approved source channel, approved same-model profiles for distinct assets, and a target-site gateway.");
+            return "channel.template-reused";
+        },ct);
+    }
+
     public Task<SavedIdentity> ApproveAsync(SessionPrincipal actor,Guid id,ApproveChannel r,CancellationToken ct) =>
         Transition(actor,id,r.Version,IdentityRules.Name(r.ApprovalReference,120),ct);
     public Task<SavedIdentity> RetireAsync(SessionPrincipal actor,Guid id,EdgeVersion r,CancellationToken ct) =>
@@ -88,6 +126,9 @@ public sealed class PostgresChannelRegistry(NpgsqlDataSource source, RegistryDbC
                 UPDATE observation_channels SET lifecycle='approved',approved_revision=@next,approval_reference=@approval,
                     updated_by=@actor,updated_at=@now,version=@next
                 WHERE organization_id=@org AND workspace_id=@work AND id=@id AND version=@expected AND lifecycle='draft'
+                  AND (template_target_profile_id IS NULL OR EXISTS(SELECT 1 FROM equipment_profiles p
+                    WHERE (p.organization_id,p.workspace_id,p.id,p.approved_revision)=(observation_channels.organization_id,observation_channels.workspace_id,template_target_profile_id,template_target_profile_revision)
+                    AND p.lifecycle='approved'))
                 """,c,tx);
             IdentityWrite.Bind(cmd,actor,id,now,next); cmd.Parameters.AddWithValue("expected",expected);
             if(approval is not null) cmd.Parameters.AddWithValue("approval",approval);

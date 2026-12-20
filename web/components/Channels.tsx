@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Eye, ShieldCheck, Ban } from "lucide-react";
+import { Eye, ShieldCheck, Ban, CopyPlus } from "lucide-react";
 import { api, type Audited } from "../lib/api";
 import { DataTable, auditColumns, type Column } from "./DataTable";
 import {
@@ -14,6 +14,7 @@ import {
 } from "./Ui";
 import { MutationForm, RecordDetails } from "./Forms";
 import { Lookup } from "./Workspace";
+import ChannelTemplateReuse from "./ChannelTemplateReuse";
 
 type Channel = Audited & {
   code: string;
@@ -29,6 +30,13 @@ type Channel = Audited & {
   lifecycle: string;
   approvalReference?: string;
   approvedRevision?: string;
+  templateChannelId?: string;
+  templateChannelRevision?: string;
+  templateSourceProfileId?: string;
+  templateSourceProfileRevision?: string;
+  templateTargetProfileId?: string;
+  templateTargetProfileRevision?: string;
+  templateCompatibilityReference?: string;
 };
 const root = "channels";
 const initial = {
@@ -59,7 +67,7 @@ const columns: Column<Channel>[] = [
 ];
 export default function Channels() {
   const [action, setAction] = useState<
-    "create" | "view" | "approve" | "retire" | null
+    "create" | "view" | "approve" | "retire" | "reuse" | null
   >(null);
   const [row, setRow] = useState<Channel | null>(null);
   const [revision, setRevision] = useState(0);
@@ -107,6 +115,8 @@ export default function Channels() {
     });
     saved();
   }
+  if (action === "reuse" && row)
+    return <ChannelTemplateReuse source={row} close={close} saved={saved} />;
   if (action === "create")
     return (
       <>
@@ -232,6 +242,14 @@ export default function Channels() {
                 <ShieldCheck size={16} />
               </IconButton>
             )}
+            {x.lifecycle === "approved" && (
+              <IconButton
+                label={"Reuse mapping " + x.code}
+                click={() => open("reuse", x)}
+              >
+                <CopyPlus size={16} />
+              </IconButton>
+            )}
             {x.lifecycle !== "retired" && (
               <IconButton
                 label={"Retire " + x.code}
@@ -260,6 +278,22 @@ export default function Channels() {
               ["Lifecycle", row.lifecycle],
               ["Approval reference", row.approvalReference ?? "—"],
               ["Approved revision", row.approvedRevision ?? "—"],
+              ["Template source mapping", row.templateChannelId ?? "—"],
+              ["Template source revision", row.templateChannelRevision ?? "—"],
+              ["Source profile", row.templateSourceProfileId ?? "—"],
+              [
+                "Source profile revision",
+                row.templateSourceProfileRevision ?? "—",
+              ],
+              ["Target profile", row.templateTargetProfileId ?? "—"],
+              [
+                "Target profile revision",
+                row.templateTargetProfileRevision ?? "—",
+              ],
+              [
+                "Compatibility reference",
+                row.templateCompatibilityReference ?? "—",
+              ],
             ]}
           />
         </Modal>

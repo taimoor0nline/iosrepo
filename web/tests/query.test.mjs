@@ -178,3 +178,9 @@ test("trend report is read only through the gateway", () => {
   assert.equal(permitted("GET","observations/trend"),true);
   assert.equal(permitted("POST","observations/trend"),false);
 });
+
+test("channel template reuse remains a named scoped route", () => {
+  const id="12345678-1234-1234-1234-123456789abc";
+  assert.equal(permitted("POST","channels/"+id+"/reuse"),true);
+  assert.equal(permitted("PUT","channels/"+id+"/reuse"),false);
+});

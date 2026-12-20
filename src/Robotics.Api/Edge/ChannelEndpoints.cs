@@ -32,6 +32,7 @@ public static class ChannelEndpoints
             var row=await registry.CreateAsync(VerifiedSession(ctx),request,ct);
             return Results.Created("/api/v1/channels/"+row.Id,row);
         });
+        admin.MapPost("/{id:guid}/reuse",async(Guid id,ReuseChannelTemplate request,HttpContext ctx,IChannelRegistry registry,CancellationToken ct)=>Results.Ok(await registry.ReuseAsync(VerifiedSession(ctx),id,request,ct)));
         admin.MapPost("/{id:guid}/approve",async(Guid id,ApproveChannel request,HttpContext ctx,IChannelRegistry registry,CancellationToken ct)=>
             Results.Ok(await registry.ApproveAsync(VerifiedSession(ctx),id,request,ct)));
         admin.MapPost("/{id:guid}/retire",async(Guid id,EdgeVersion request,HttpContext ctx,IChannelRegistry registry,CancellationToken ct)=>

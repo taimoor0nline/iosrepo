@@ -53,7 +53,7 @@ const routes: [string, RegExp][] = [
   ["GET", /^observations(\/(recording|export|trend))?$/],
   ["GET", /^integrations\/simvora\/(capabilities|catalog)$/],
   ["GET", new RegExp("^channels(/" + id + ")?$")],
-  ["POST", new RegExp("^channels(/" + id + "/(approve|retire))?$")],
+  ["POST", new RegExp("^channels(/" + id + "/(approve|retire|reuse))?$")],
   ["GET", new RegExp("^edge-management(/(settings|" + id + "))?$")],
   ["POST", new RegExp("^edge-management(/" + id + "/(enrollment|revoke))?$")],
   ["PUT", new RegExp("^edge-management/" + id + "$")],
