@@ -23,6 +23,10 @@ public static class EngineeringEndpoints
             var row=await records.CreateAsync(VerifiedSession(ctx),kind,r,ct);return Results.Created("/api/v1/engineering/"+kind+"/"+row.Id,row);
         });
         admin.MapPut("/{id:guid}",async(string kind,Guid id,EditEngineeringRecord r,HttpContext ctx,IEngineeringRecords records,CancellationToken ct)=>Results.Ok(await records.EditAsync(VerifiedSession(ctx),kind,id,r,ct)));
+        admin.MapPost("/{id:guid}/reuse-bom",async(string kind,Guid id,ReuseReviewedBom r,HttpContext ctx,IEngineeringRecords records,CancellationToken ct)=>{
+            if(kind!="project")return Results.NotFound();
+            return Results.Ok(await records.ReuseBomAsync(VerifiedSession(ctx),id,r,ct));
+        });
         admin.MapPost("/{id:guid}/review",async(string kind,Guid id,ReviewEngineeringRecord r,HttpContext ctx,IEngineeringRecords records,CancellationToken ct)=>Results.Ok(await records.ReviewAsync(VerifiedSession(ctx),kind,id,r,ct)));
         admin.MapPost("/{id:guid}/retire",async(string kind,Guid id,ChangeEquipmentProfile r,HttpContext ctx,IEngineeringRecords records,CancellationToken ct)=>Results.Ok(await records.RetireAsync(VerifiedSession(ctx),kind,id,r,ct)));
     }
