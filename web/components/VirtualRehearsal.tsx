@@ -141,6 +141,7 @@ export default function VirtualRehearsal({
           </Field>
           <Field label="Scenario">
             <select
+              aria-label="Scenario"
               value={scenario}
               onChange={(e) => setScenario(e.target.value)}
             >
