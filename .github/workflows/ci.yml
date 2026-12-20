@@ -126,11 +126,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: thumbv6m-none-eabi
-      - run: bash tests/embedded/cross-build.sh /tmp/axonforge-embedded-build
+          targets: thumbv6m-none-eabi,thumbv7em-none-eabihf,riscv32imc-unknown-none-elf
+      - run: |
+          bash tests/embedded/cross-build.sh /tmp/axonforge-embedded-build/rp2040
+          bash tests/embedded/cross-build.sh /tmp/axonforge-embedded-build/stm32 thumbv7em-none-eabihf
+          bash tests/embedded/cross-build.sh /tmp/axonforge-embedded-build/esp32-c3 riscv32imc-unknown-none-elf
       - uses: actions/upload-artifact@v4
         with:
-          name: embedded-thumbv6m-fixture
+          name: embedded-cpu-target-fixtures
           path: /tmp/axonforge-embedded-build/
           if-no-files-found: error
 

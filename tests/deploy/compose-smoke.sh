@@ -72,7 +72,7 @@ export AXONFORGE_INTEGRATION_CONFIG_DIR="$temp_dir/integrations"
 mkdir -p "$AXONFORGE_INTEGRATION_CONFIG_DIR"
 chmod 0755 "$AXONFORGE_INTEGRATION_CONFIG_DIR"
 openssl rand -base64 32 > "$AXONFORGE_INTEGRATION_CONFIG_DIR/email.key"
-printf '%s\n' '{"Email":{"Enabled":true,"Host":"smtp.example.invalid","Port":587,"Sender":"fixture@example.invalid","EncryptionKeyFile":"/run/axonforge/integrations/email.key"}}' > "$AXONFORGE_INTEGRATION_CONFIG_DIR/config.json"
+printf '%s\n' '{"Email":{"Enabled":true,"Host":"smtp.example.invalid","Port":587,"Sender":"fixture@example.invalid","EncryptionKeyFile":"/run/axonforge/integrations/email.key"},"Simvora":{"Enabled":true,"BaseUrl":"https://simvora.example.invalid","Mappings":[{"OrganizationId":"33333333-3333-4333-8333-333333333333","WorkspaceId":"44444444-4444-4444-8444-444444444444","ProviderWorkspaceId":"fixture-other","TokenFile":"/run/axonforge/integrations/simvora.token"}]}}' > "$AXONFORGE_INTEGRATION_CONFIG_DIR/config.json"
 chmod 0444 "$AXONFORGE_INTEGRATION_CONFIG_DIR/"*
 integrated=(docker compose -f deploy/compose.yaml -f deploy/compose.integrated.yaml)
 "${integrated[@]}" config --quiet
@@ -90,5 +90,6 @@ curl -fsS http://127.0.0.1:5080/health/ready | grep -q '"ready"'
   -e 'AXONFORGE_BOOTSTRAP_PASSWORD=Fixture only password for overlay 42' api --bootstrap-identity
 token=$(curl -fsS -H 'Content-Type: application/json' -d '{"username":"overlay-fixture","password":"Fixture only password for overlay 42"}' http://127.0.0.1:5080/api/v1/identity/login | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
 curl -fsS -H "Authorization: Bearer $token" http://127.0.0.1:5080/api/v1/email/settings | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d=={"enabled":True,"sender":"fixture@example.invalid"}'
+curl -fsS -H "Authorization: Bearer $token" http://127.0.0.1:5080/api/v1/integrations/simvora/capabilities | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["state"]=="unmapped" and not d["catalogEnabled"]'
 unset token
 echo "Compose standalone and integrated overlay, boundary, health, backup and disposable restore checks passed."
