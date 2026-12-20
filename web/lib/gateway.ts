@@ -18,6 +18,8 @@ const routes: [string, RegExp][] = [
     new RegExp("^engineering/(validation|firmware)/" + id + "/artifact$"),
   ],
   ["POST", new RegExp("^engineering/project/" + id + "/reuse-bom$")],
+  ["GET", new RegExp("^engineering/project/" + id + "/pilot-evidence$")],
+  ["POST", new RegExp("^engineering/project/" + id + "/run-rehearsal$")],
   ["GET", /^integrations\/external-references$/],
   ["GET", new RegExp("^integrations/handoff/assets/" + id + "(/capture)?$")],
   [

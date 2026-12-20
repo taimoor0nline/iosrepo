@@ -29,6 +29,8 @@ services:
     secrets:
       - registry_connection
     networks: [registry]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
     depends_on:
       db:
         condition: service_healthy

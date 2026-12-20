@@ -17,7 +17,7 @@ Approved equipment mapping is local to the gateway: protocol, local source refer
 | OEM industrial radio/joystick/pendant | Existing approved manufacturer interface | Equipment-specific R16–R20 engineering and commissioning |
 | VR controller | Supported simulator/XR integration | Virtual-only input tests and explicit capability validation |
 
-The browser can display live and stale observations, engineering records, simulation catalog or results and advisory events. The proposed browser controller interface is not yet implemented. The existing browser application is a read-only monitoring and engineering UI, not a teleoperation or safety system.
+The browser can display live and stale observations, engineering records, simulation catalog or results and advisory events. Browser USB/Bluetooth gamepad sampling is implemented for virtual controller training only. A separate fixed synthetic authority/fault rehearsal generates SIL evidence without physical I/O. The existing browser application is a read-only monitoring and engineering UI, not a teleoperation or safety system.
 
 Do not send generic actuator commands from JavaScript or the application API. A future approved physical control lane must be separately established per equipment, with local control authority, equipment-specific and revision-specific approvals, trained operators, independent protective functions, separate site authorization and loss-of-communication handling. Neither the cloud application, browser, general-purpose edge communications nor email is a safety controller. No physical command capability is added by the offline telemetry work.
 

@@ -8,7 +8,10 @@ import {
   ArrowLeft,
   FileUp,
   CopyPlus,
+  Play,
 } from "lucide-react";
+import PilotEvidence from "./PilotEvidence";
+import VirtualRehearsal from "./VirtualRehearsal";
 import { api, type Audited } from "../lib/api";
 import { DataTable, auditColumns, timestamp, type Column } from "./DataTable";
 import {
@@ -68,6 +71,15 @@ type Row = Audited & {
   reviewedBy: string | null;
   reviewedAt: string | null;
 };
+const independentReviewCategories = [
+  "owner-authorization",
+  "oem-interface-review",
+  "hazard-assessment",
+  "isolation-plan",
+  "protective-function-review",
+  "operator-qualification",
+  "site-security-review",
+];
 const categories: Record<string, string[]> = {
   component: [
     "plc",
@@ -78,7 +90,13 @@ const categories: Record<string, string[]> = {
     "controller",
     "other",
   ],
-  checklist: ["inspection", "installation", "commissioning", "risk-review"],
+  checklist: [
+    "inspection",
+    "installation",
+    "commissioning",
+    "risk-review",
+    ...independentReviewCategories,
+  ],
   "robot-model": ["arm", "mobile", "quadruped", "biped", "other"],
   firmware: [
     "esp32",
@@ -150,6 +168,7 @@ export default function Engineering({ module }: { module: Module }) {
     | "reuse"
     | "artifact"
     | "import-result"
+    | "rehearsal"
     | null
   >(null);
   const [row, setRow] = useState<Row | null>(null),
@@ -302,6 +321,8 @@ export default function Engineering({ module }: { module: Module }) {
     { key: "lifecycle", label: "Status", sort: true, cell: (x) => x.lifecycle },
     ...auditColumns<Row>(),
   ];
+  if (action === "rehearsal" && row)
+    return <VirtualRehearsal project={row} close={close} saved={saved} />;
   if (action === "import-result")
     return <ResultManifestImport close={close} saved={saved} />;
   if (action === "create" || action === "edit")
@@ -581,6 +602,16 @@ export default function Engineering({ module }: { module: Module }) {
               ["Reviewed at", row.reviewedAt ? timestamp(row.reviewedAt) : "—"],
             ]}
           />
+          {kind === "checklist" &&
+            independentReviewCategories.includes(row.category ?? "") &&
+            row.lifecycle === "draft" && (
+              <p className="text-sm">
+                An administrator other than the creator and last editor must
+                review this documentation. Review is not machinery
+                authorization.
+              </p>
+            )}
+          {kind === "project" && <PilotEvidence key={row.id} id={row.id} />}
           {kind === "robot-model" && <UrdfSummary key={row.id} id={row.id} />}
           {(kind === "validation" || kind === "firmware") && (
             <StoredEvidenceSummary key={row.id} kind={kind} id={row.id} />
@@ -651,6 +682,15 @@ export default function Engineering({ module }: { module: Module }) {
                     <FileUp size={16} /> Import URDF
                   </button>
                 )}
+                {kind === "project" && (
+                  <button
+                    type="button"
+                    className="btn justify-start"
+                    onClick={() => open("rehearsal", r)}
+                  >
+                    <Play size={16} /> Run virtual rehearsal
+                  </button>
+                )}
                 {r.lifecycle === "draft" && kind === "project" && (
                   <button
                     type="button"
@@ -660,15 +700,20 @@ export default function Engineering({ module }: { module: Module }) {
                     <CopyPlus size={16} /> Reuse reviewed BOM
                   </button>
                 )}
-                {r.lifecycle === "draft" && (
-                  <button
-                    type="button"
-                    className="btn justify-start"
-                    onClick={() => open("review", r)}
-                  >
-                    <ShieldCheck size={16} /> Review
-                  </button>
-                )}
+                {r.lifecycle === "draft" &&
+                  !(
+                    kind === "checklist" &&
+                    independentReviewCategories.includes(r.category ?? "") &&
+                    (r.createdBy === me.actorId || r.updatedBy === me.actorId)
+                  ) && (
+                    <button
+                      type="button"
+                      className="btn justify-start"
+                      onClick={() => open("review", r)}
+                    >
+                      <ShieldCheck size={16} /> Review
+                    </button>
+                  )}
                 <button
                   type="button"
                   className="btn justify-start"

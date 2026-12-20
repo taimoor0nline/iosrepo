@@ -31,7 +31,7 @@ public static class EngineeringRules
         var category=r.Category;var outcome=r.Outcome;
         var validCategory=kind switch {
             "component"=>category is "plc" or "ecu" or "gateway" or "sensor" or "actuator" or "controller" or "other",
-            "checklist"=>category is "inspection" or "installation" or "commissioning" or "risk-review",
+            "checklist"=>category is not null&&PilotEvidenceRequirements.Categories.Contains(category,StringComparer.Ordinal),
             "robot-model"=>category is "arm" or "mobile" or "quadruped" or "biped" or "other",
             "firmware"=>category is "esp32" or "stm32" or "arduino" or "raspberry-pi" or "jetson" or "rp2040" or "rp2350" or "other",
             "validation"=>category is "sil" or "hil" or "bench" or "site" or "inspection",
@@ -65,8 +65,10 @@ public sealed record ReusedBomReceipt(Guid Id,Guid Version,int CopiedRecords);
 public interface IEngineeringRecords
 {
     Task<PageResult<EngineeringEntry>> ListAsync(RecordScope scope,string kind,DirectoryFilters filters,CancellationToken ct);
+    Task<PilotEvidenceReport?> PilotReportAsync(RecordScope scope,Guid projectId,CancellationToken ct);
     Task<EngineeringEntry?> FindAsync(RecordScope scope,string kind,Guid id,CancellationToken ct);
     Task<SavedIdentity> CreateAsync(SessionPrincipal actor,string kind,CreateEngineeringRecord r,CancellationToken ct);
+    Task<VirtualRehearsalReceipt> RunRehearsalAsync(SessionPrincipal actor,Guid projectId,RunVirtualRehearsal request,CancellationToken ct);
     Task<SavedIdentity> ImportResultAsync(SessionPrincipal actor,ImportResultManifest request,CancellationToken ct);
     Task<SavedIdentity> EditAsync(SessionPrincipal actor,string kind,Guid id,EditEngineeringRecord r,CancellationToken ct);
     Task<SavedIdentity> ReviewAsync(SessionPrincipal actor,string kind,Guid id,ReviewEngineeringRecord r,CancellationToken ct);
