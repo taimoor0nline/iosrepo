@@ -134,8 +134,8 @@ export function StoredEvidenceAttach({
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (busy || !file) return;
-    if (file.size < 1 || file.size > 16384) {
-      setError("Select a nonempty file up to 16 KiB.");
+    if (file.size < 1 || file.size > 1048576) {
+      setError("Select a nonempty file up to 1 MiB.");
       return;
     }
     setBusy(true);
@@ -161,10 +161,10 @@ export function StoredEvidenceAttach({
         <Details values={[["Declared digest", row.digest ?? "—"]]} />
         <p>
           The server verifies the original bytes against the declared SHA-256
-          and retains a small immutable artifact. A new record is required to
+          and retains an immutable bounded artifact. A new record is required to
           replace stored evidence.
         </p>
-        <Field label="Evidence file (up to 16 KiB)">
+        <Field label="Evidence file (up to 1 MiB)">
           <input
             type="file"
             required

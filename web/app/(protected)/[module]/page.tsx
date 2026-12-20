@@ -22,6 +22,7 @@ export default async function Page({
       "commissioning-checklists",
       "robot-models",
       "firmware-artifacts",
+      "validation-test-cases",
       "validation-evidence",
       "retrofit-handover",
 

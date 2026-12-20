@@ -242,7 +242,18 @@ export default function Gateways() {
         <Modal title="Enrollment code" close={() => setIssued(null)}>
           <p className="text-sm mb-3">
             Expires {timestamp(issued.expiresAt)}. Copy it securely to the
-            authorized gateway. It cannot be retrieved later.
+            authorized Unix gateway or AxonForge Desktop Agent. It cannot be
+            retrieved later.
+          </p>
+          <p className="text-sm mb-3">
+            <a
+              className="underline"
+              href="https://github.com/taimoor0nline/iosrepo/blob/main/docs/architecture/desktop-agent.md"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Desktop setup and installation
+            </a>
           </p>
           <code className="block select-all break-all rounded border border-line p-3 text-sm">
             {issued.enrollmentCode}

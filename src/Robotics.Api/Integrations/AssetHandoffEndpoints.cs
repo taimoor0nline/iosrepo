@@ -20,7 +20,7 @@ public static class AssetHandoffEndpoints
         group.MapGet("/handoff/assets/{id:guid}",async(Guid id,HttpContext ctx,IAssetHandoff handoff,CancellationToken ct)=>{
             var row=await handoff.ExportAsync(VerifiedSession(ctx).Scope,id,ct);return row is null?Results.NotFound():Results.Ok(row);
         });
-        group.MapGet("/handoff/assets/{id:guid}/capture",async(Guid id,HttpContext ctx,IAssetHandoff handoff,IObservationStore observations,CommercialCapturePolicy policy,CancellationToken ct)=>{
+        group.MapGet("/handoff/assets/{id:guid}/capture",async(Guid id,HttpContext ctx,IAssetHandoff handoff,IObservationStore observations,CommercialCapturePolicy policy,ICaptureUsage usage,CancellationToken ct)=>{
             var actor=VerifiedSession(ctx);var q=ctx.Request.Query;
             if(q.Count!=3||q.Any(k=>k.Value.Count!=1||k.Key is not ("channelId" or "observedFrom" or "observedToExclusive"))||
                 !Guid.TryParse(q["channelId"],out var channelId)||channelId==Guid.Empty)
@@ -38,6 +38,7 @@ public static class AssetHandoffEndpoints
             if(recording.Entries.Any(x=>x.Observation.AssetId!=id||x.Observation.ApprovedRevision!=channel.ApprovedRevision||
                 x.Observation.SourceKind!=channel.SourceKind||x.Observation.Unit!=channel.Unit))
                 throw new ArgumentException("Recording does not match the captured approved channel revision.");
+            await usage.RecordAsync(actor,id,channelId,channel.SourceKind,recording.Entries.Length,ct);
             return Results.Ok(new SimulationCapture(1,"offline-simulation-capture",recording.CapturedAt,metadata,recording));
         });
         var admin=group.MapGroup("/external-references").RequireAuthorization(Permissions.IdentityManage);

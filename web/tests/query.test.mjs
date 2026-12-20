@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { defaults, dayBoundary, queryString } from "../lib/query.ts";
-import { permitted, safeOrigin } from "../lib/gateway.ts";
+import { permitted, safeOrigin, requestLimit } from "../lib/gateway.ts";
 test("full selected end day, DST and independent dates", () => {
   process.env.TZ = "America/New_York";
   assert.equal(dayBoundary("2026-03-08"), "2026-03-08T05:00:00.000Z");
@@ -285,4 +285,39 @@ test("handover, calibration and checklist reuse routes remain narrowly scoped", 
     permitted("GET", "engineering/project/" + id + "/reuse-checklist"),
     false,
   );
+});
+
+test("validation case links and enlarged evidence requests are narrowly scoped", () => {
+  const id = "12345678-1234-1234-1234-123456789abc";
+  assert.equal(permitted("GET", "engineering/test-case"), true);
+  assert.equal(
+    permitted("POST", "engineering/test-case/" + id + "/review"),
+    true,
+  );
+  assert.equal(
+    permitted("POST", "engineering/validation/" + id + "/link-test-case"),
+    true,
+  );
+  assert.equal(
+    permitted("POST", "engineering/project/" + id + "/link-test-case"),
+    false,
+  );
+  assert.equal(
+    requestLimit("POST", "engineering/validation/" + id + "/artifact"),
+    1536 * 1024,
+  );
+  assert.equal(
+    requestLimit("POST", "engineering/firmware/" + id + "/artifact"),
+    1536 * 1024,
+  );
+  assert.equal(
+    requestLimit("POST", "engineering/validation/import-result"),
+    32768,
+  );
+  assert.equal(requestLimit("PUT", "engineering/validation/" + id), 32768);
+});
+
+test("local capture usage report is read only", () => {
+  assert.equal(permitted("GET", "workspace/capture-usage"), true);
+  assert.equal(permitted("POST", "workspace/capture-usage"), false);
 });

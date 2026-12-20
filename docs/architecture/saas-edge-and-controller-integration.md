@@ -6,6 +6,8 @@ Customers use the AxonForge browser application; CorePlatform is the optional co
 
 A customer-site Linux/Unix gateway runs the Rust edge agent with a dedicated account. The agent originates an authenticated HTTPS connection to the configured AxonForge server. A one-time enrollment code authorizes a specific gateway/site/workspace. The service persists a purpose-bound revocable credential locally with restricted permissions and verifies deployment-pinned signed configuration. No gateway credential or equipment address is delivered to the browser. There is no default inbound Internet access to the customer's equipment.
 
+A native Rust Windows/Linux [desktop companion](desktop-agent.md) uses the same enrollment protocol and offline queue for approved simulator/fixture channels. Customers can operate the browser dashboard and the local app independently; the local app connects outbound to the authorized deployment and never reveals its device credential to the browser.
+
 Approved equipment mapping is local to the gateway: protocol, local source reference, unit and minimum collection interval are associated with a specific site/asset/channel and approved revision. Simulator and physical measurements retain separate provenance. Telemetry is upload-only in the initial monitoring release.
 
 ## Operator-side hardware

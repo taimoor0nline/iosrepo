@@ -1,6 +1,7 @@
-//! Durable local state for one Linux/Unix gateway process. Directory and files are private to the service account.
-use std::{fs::{self, DirBuilder, File, OpenOptions}, io::{Read, Write}, os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt}, path::{Path, PathBuf}};
+//! Durable local state for one gateway process; OS-specific local protection.
+use std::{fs::{self, File}, io::Write, path::{Path, PathBuf}};
 use chrono::{DateTime, Utc};
+use super::platform_store as platform;
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use super::{client::{EdgeClient, Failure, valid_secret}, verify, DeviceIdentity, Heartbeat, SignedConfiguration,
@@ -21,6 +22,8 @@ pub struct State {
     pub(crate) configuration: Option<SignedConfiguration>,
     pub(crate) last_issued: Option<DateTime<Utc>>,
     pub(crate) revoked: bool,
+    #[serde(default)]
+    pub(crate) desktop_trust: Option<DesktopTrust>,
     // Defaults keep existing R06 state files upgrade-compatible.
     #[serde(default)]
     channel_lease: Option<ChannelLease>,
@@ -29,9 +32,15 @@ pub struct State {
     #[serde(default)]
     queue_blocked: bool,
 }
+#[derive(Serialize,Deserialize)]
+#[serde(rename_all="camelCase")]
+pub(crate) struct DesktopTrust {
+    pub key_pem:String,
+    pub ca_pem:Option<String>,
+}
 impl State {
     pub fn enrolled(origin:String, identity:DeviceIdentity,token:String)->Self{
-        Self{identity,origin,token:Some(token),sequence:0,configuration:None,last_issued:None,revoked:false,channel_lease:None,queue:Queue::default(),queue_blocked:false}
+        Self{identity,origin,token:Some(token),sequence:0,configuration:None,last_issued:None,revoked:false,desktop_trust:None,channel_lease:None,queue:Queue::default(),queue_blocked:false}
     }
     pub fn revoked(&self)->bool { self.revoked }
     pub fn pending_count(&self)->usize { self.queue.pending.len() }
@@ -84,30 +93,18 @@ pub struct Store {
 }
 impl Store {
     pub fn open(root:&Path)->Result<Self,&'static str>{
-        if !root.exists() {
-            DirBuilder::new().mode(0o700).create(root).map_err(|_| "Cannot create private state directory")?;
-        }
-        let metadata=fs::symlink_metadata(root).map_err(|_|"Cannot inspect state directory")?;
-        if !metadata.is_dir() || metadata.permissions().mode()&0o077!=0 {return Err("State directory must be private and not a symlink")}
+        platform::private_directory(root)?;
         let lockpath=root.join("agent.lock");
-        if lockpath.exists() { Self::private_file(&lockpath)?; }
-        let lock=OpenOptions::new().read(true).write(true).create(true).truncate(false).mode(0o600)
+        if lockpath.exists() { platform::private_file(&lockpath)?; }
+        let lock=platform::private_options().read(true).write(true).create(true).truncate(false)
             .open(lockpath).map_err(|_|"Cannot open state lock")?;
         FileExt::try_lock_exclusive(&lock).map_err(|_|"Another gateway process owns this state")?;
         Ok(Self{root:root.to_owned(),_lock:lock})
     }
-    fn private_file(path:&Path)->Result<(),&'static str>{
-        let m=fs::symlink_metadata(path).map_err(|_|"Cannot inspect state file")?;
-        if !m.is_file() || m.permissions().mode()&0o077!=0 {return Err("State file must be private and not a symlink")}
-        Ok(())
-    }
     pub fn read(&self)->Result<Option<State>,&'static str>{
-        let p=self.root.join("state.json");
+        let p=self.root.join(platform::STATE_FILE);
         if !p.exists() { return Ok(None); }
-        Self::private_file(&p)?;
-        let mut bytes=Vec::new();
-        File::open(p).map_err(|_|"Cannot open state")?.take((MAX_STATE_BYTES+1) as u64).read_to_end(&mut bytes).map_err(|_|"Cannot read state")?;
-        if bytes.len()>MAX_STATE_BYTES {return Err("Invalid state size")}
+        let bytes=platform::read_state(&p,MAX_STATE_BYTES)?;
         let state:State=serde_json::from_slice(&bytes).map_err(|_|"Invalid state format")?;
         if !state.queue.valid() || state.channel_lease.as_ref().is_some_and(|l|!validate_channels(&l.channels)) {
             return Err("Invalid observation queue");
@@ -118,36 +115,34 @@ impl Store {
     }
     fn archive(&self,sequence:u64,evidence:&serde_json::Value)->Result<(),&'static str>{
         let directory=self.root.join("quarantine");
-        if !directory.exists(){DirBuilder::new().mode(0o700).create(&directory).map_err(|_|"Cannot create quarantine directory")?;}
-        let meta=fs::symlink_metadata(&directory).map_err(|_|"Cannot inspect quarantine directory")?;
-        if !meta.is_dir()||meta.permissions().mode()&0o077!=0{return Err("Invalid private quarantine directory")}
+        platform::private_directory(&directory)?;
         // New enrollment generations have independent sequences. The archive filename includes the gateway identity hash-free UUID fields from the evidence, with no user-controlled paths.
         let identity=evidence.get("identity").ok_or("Missing archive identity")?;
         let generation=identity.get("generation").and_then(serde_json::Value::as_u64).ok_or("Missing archive generation")?;
         let device=identity.get("deviceId").and_then(serde_json::Value::as_str).and_then(|s|uuid::Uuid::parse_str(s).ok()).ok_or("Missing archive gateway")?;
-        let path=directory.join(format!("{device}-{generation}-{sequence}.json"));
+        let path=directory.join(format!("{device}-{generation}-{sequence}.{}",platform::ARCHIVE_EXTENSION));
         let bytes=serde_json::to_vec(evidence).map_err(|_|"Cannot serialize quarantine evidence")?;
-        if path.exists(){Self::private_file(&path)?;let previous=fs::read(&path).map_err(|_|"Cannot read existing quarantine archive")?;if previous!=bytes{return Err("Conflicting archive; preserve queue for review")}}
+        if path.exists(){let previous=platform::read_state(&path,MAX_STATE_BYTES)?;if previous!=bytes{return Err("Conflicting archive; preserve queue for review")}}
         else {
             let tmp=directory.join(format!(".{}-{}.tmp",std::process::id(),Utc::now().timestamp_nanos_opt().unwrap_or(0)));
-            let result:Result<(),&'static str>=(||{let mut file=OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp).map_err(|_|"Cannot create quarantine archive")?;
-                file.write_all(&bytes).and_then(|_|file.sync_all()).map_err(|_|"Cannot persist quarantine archive")?;
-                fs::rename(&tmp,&path).map_err(|_|"Cannot finalize quarantine archive")?;Ok(())})();
+            let result:Result<(),&'static str>=(||{let mut file=platform::private_options().write(true).create_new(true).open(&tmp).map_err(|_|"Cannot create quarantine archive")?;
+                file.write_all(&platform::seal(&bytes)?).and_then(|_|file.sync_all()).map_err(|_|"Cannot persist quarantine archive")?;
+                platform::replace(&tmp,&path)?;Ok(())})();
             if result.is_err(){let _=fs::remove_file(tmp);}result?;
         }
-        File::open(&directory).and_then(|d|d.sync_all()).map_err(|_|"Cannot persist quarantine directory")?;
-        File::open(&self.root).and_then(|d|d.sync_all()).map_err(|_|"Cannot persist state directory")
+        platform::sync_directory(&directory)?;
+        platform::sync_directory(&self.root)
     }
     pub fn save(&self,state:&State)->Result<(),&'static str>{
         let bytes=serde_json::to_vec(state).map_err(|_|"Cannot serialize state")?;
         if bytes.len()>MAX_STATE_BYTES {return Err("State exceeds size limit")}
         let tmp=self.root.join(format!("state.{}.{}.tmp",std::process::id(),Utc::now().timestamp_nanos_opt().unwrap_or(0)));
         let result=(||{
-            let mut file=OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp).map_err(|_|"Cannot create private temporary state")?;
-            file.write_all(&bytes).map_err(|_|"Cannot write state")?;
+            let mut file=platform::private_options().write(true).create_new(true).open(&tmp).map_err(|_|"Cannot create private temporary state")?;
+            file.write_all(&platform::seal(&bytes)?).map_err(|_|"Cannot write state")?;
             file.sync_all().map_err(|_|"Cannot persist state")?;
-            fs::rename(&tmp,self.root.join("state.json")).map_err(|_|"Cannot replace state")?;
-            File::open(&self.root).and_then(|d|d.sync_all()).map_err(|_|"Cannot persist state directory")
+            platform::replace(&tmp,&self.root.join(platform::STATE_FILE))?;
+            platform::sync_directory(&self.root)
         })();
         if result.is_err(){let _=fs::remove_file(tmp);}
         result

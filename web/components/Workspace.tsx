@@ -1,4 +1,5 @@
 "use client";
+import CaptureUsage from "./CaptureUsage";
 import { useEffect, useState } from "react";
 import { Eye, Pencil, Trash2, RefreshCw } from "lucide-react";
 import { api, type Audited, type Page } from "../lib/api";
@@ -128,7 +129,12 @@ export function WorkspaceContext() {
       ) : (
         !error && <p role="status">Loading workspace…</p>
       )}
-      {data && <CommercialPanel />}
+      {data && (
+        <>
+          <CommercialPanel />
+          <CaptureUsage />
+        </>
+      )}
       {edit && data && (
         <MutationForm
           title="Edit workspace name"

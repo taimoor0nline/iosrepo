@@ -4,7 +4,7 @@ const catalog =
   "(teams|team-members|customers|sites|locations|partners|partner-accounts|partner-sites|core-bindings)";
 const namedCatalog = "(teams|customers|sites|locations|partners)";
 const engineering =
-  "(project|component|bom|checklist|robot-model|firmware|validation|handover)";
+  "(project|component|bom|checklist|robot-model|firmware|validation|handover|test-case)";
 const routes: [string, RegExp][] = [
   [
     "GET",
@@ -13,6 +13,7 @@ const routes: [string, RegExp][] = [
     ),
   ],
   ["POST", /^engineering\/validation\/import-result$/],
+  ["POST", new RegExp("^engineering/validation/" + id + "/link-test-case$")],
   [
     "POST",
     new RegExp("^engineering/(validation|firmware)/" + id + "/artifact$"),
@@ -83,7 +84,11 @@ const routes: [string, RegExp][] = [
   [
     "GET",
     new RegExp(
-      "^workspace/(commercial-status|context|" + catalog + "(/" + id + ")?)$",
+      "^workspace/(commercial-status|capture-usage|context|" +
+        catalog +
+        "(/" +
+        id +
+        ")?)$",
     ),
   ],
   ["POST", new RegExp("^workspace/" + catalog + "$")],
@@ -139,4 +144,13 @@ export function safeOrigin(
   expected: string,
 ) {
   return method === "GET" || (origin !== null && origin === expected);
+}
+
+export function requestLimit(method: string, path: string) {
+  return method === "POST" &&
+    new RegExp("^engineering/(validation|firmware)/" + id + "/artifact$").test(
+      path,
+    )
+    ? 1536 * 1024
+    : 32768;
 }

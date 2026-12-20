@@ -1,0 +1,16 @@
+# R24 software closure and desktop companion
+
+## Implemented software scope
+
+- Shared Validation test cases register: draft procedure and expected results for SIL, HIL, bench, site and inspection. Cases are project/profile-revision bound. Documentation requires a distinct administrator from the creator and last editor for review.
+- A draft result can link only to a reviewed case at its exact version, project, equipment profile revision and test environment. The binding freezes reported evidence and a required rollback/disposition reference. An independent reviewer can review executed linked evidence only if exact retained bytes match the declared SHA-256 and the case remains current. Not-executed blocked outcomes cannot be converted to measured results; linked blocked documentation is reviewable without inventing artifact bytes. Retirement preserves history. Existing unlinked records remain supported and explicitly display Unlinked.
+- Existing shared grid, audit columns, lookup, forms and record views reused; project handover includes cases and result linkage.
+- Evidence attachment expanded to 1 MiB per file, 64 MiB per workspace, native request and BFF route-specific limits. Structured result imports remain 16 KiB. Review recomputes hash; download verifies retained bytes. Larger external object storage, retention policy and customer custody remain deployment decisions. A stored artifact is not rendered or executed.
+- Rust native desktop agent and command-line sibling share the existing edge runtime. Windows DPAPI protected state and Linux owner-only store; native UI, explicit enrollment, signed configuration, fixture-only input and durable queue, sync and revocation/recovery. No generic hardware or actuation capabilities. See [desktop architecture and setup](../architecture/desktop-agent.md).
+- Local simulation capture usage accounting: a durable immutable scoped receipt per server-generated export, with separate fixture/measured sample counts. A generated retry counts again; no invoice or commercial entitlement is calculated. Workspace report selects up to 31 days. Actual commercial usage metric definition, idempotent vendor submission/reconciliation, package provisioning, browser federation and commercial acceptance remain external integration.
+
+## Acceptance and release boundary
+
+Verification requires the whole .NET/PostgreSQL fixture suite, web lint/typecheck/tests/build, browser linked-case and 64 KiB exact-byte upload/download, edge + desktop TLS delivery fixture including revocation, Linux and Windows native builds, OS protected-state tests, Linux native window launch, embedded cross-build, SMTP and Compose backup/restore. The PR's actual CI result is the test evidence. No physical HIL, calibration, on-site tests, vendor firmware, device drivers or site authorization are implied by software completion. Only documented results can be linked and reviewed; no machine execution or rollback is triggered.
+
+Production release separately requires provider-specific integrations, signed installer/update and OS/device acceptance, production sizing/load and security/vulnerability/license review, actual customer data retention and support policies, and qualified real hardware/site commissioning. Software fixtures, CI and an unsigned desktop candidate do not replace these gates.

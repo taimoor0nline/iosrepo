@@ -402,7 +402,7 @@
       },
       "post": {
         "summary": "Attach immutable small evidence",
-        "description": "Internal human administrator; current draft version and matching declared SHA-256 required. 16 KiB maximum.",
+        "description": "Internal human administrator; current draft version and matching declared SHA-256 required. Maximum 1 MiB, cumulative workspace quota 64 MiB. External result manifests retain 16 KiB limit.",
         "security": [
           {
             "localSession": []
@@ -4481,6 +4481,372 @@
           }
         }
       }
+    },
+    "/api/v1/engineering/validation/{id}/link-test-case": {
+      "post": {
+        "summary": "Bind draft evidence to reviewed test case",
+        "description": "Human administrator. Freezes the reported result, compatible reviewed case version and rollback/disposition document reference. Linked review requires independent reviewer and verified executed artifact. No physical authorization.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkValidationCase"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedEdge"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Record not found"
+          },
+          "409": {
+            "description": "Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/engineering/test-case": {
+      "get": {
+        "summary": "List validation test cases",
+        "description": "Scoped directory with standard server pagination, sort and filters.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationCasePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Record not found"
+          },
+          "409": {
+            "description": "Conflict"
+          }
+        }
+      },
+      "post": {
+        "summary": "Create draft test case",
+        "description": "Project and current approved profile required. The category is test environment, not an executed result.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateValidationTestCase"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Authorized response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedEdge"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Record not found"
+          },
+          "409": {
+            "description": "Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/engineering/test-case/{id}": {
+      "get": {
+        "summary": "Read validation test case",
+        "description": "Scoped details.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngineeringEntry"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Record not found"
+          },
+          "409": {
+            "description": "Conflict"
+          }
+        }
+      },
+      "put": {
+        "summary": "Edit draft validation case",
+        "description": "Current draft version required.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditValidationTestCase"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedEdge"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Record not found"
+          },
+          "409": {
+            "description": "Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/engineering/test-case/{id}/review": {
+      "post": {
+        "summary": "Independently review test case",
+        "description": "Separate creator/last editor and reviewer, exact version. Documentation review is not physical authorization.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewValidationTestCase"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedEdge"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Record not found"
+          },
+          "409": {
+            "description": "Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/workspace/capture-usage": {
+      "get": {
+        "summary": "Local simulation capture usage",
+        "description": "Scoped human administrator report, explicit UTC date range up to 31 days; generated requests, not billing events. Repeated generated captures count separately.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "toExclusive",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaptureUsageReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "404": {
+            "description": "Record not found"
+          },
+          "409": {
+            "description": "Conflict"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4925,7 +5291,7 @@
               "null"
             ],
             "minimum": 1,
-            "maximum": 16384
+            "maximum": 1048576
           },
           "declaredDigest": {
             "type": [
@@ -7656,7 +8022,11 @@
           "quantity",
           "importedResult",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "testCaseId",
+          "testCaseVersion",
+          "testCaseCode",
+          "rollbackReference"
         ],
         "properties": {
           "id": {
@@ -7856,6 +8226,48 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "testCaseId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "testCaseVersion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "testCaseCode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rollbackReference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -8070,6 +8482,225 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 100
+          }
+        }
+      },
+      "LinkValidationCase": {
+        "type": "object",
+        "required": [
+          "version",
+          "testCaseId",
+          "testCaseVersion",
+          "rollbackReference"
+        ],
+        "properties": {
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "testCaseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "testCaseVersion": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rollbackReference": {
+            "type": "string",
+            "maxLength": 120
+          }
+        }
+      },
+      "CreateValidationTestCase": {
+        "type": "object",
+        "required": [
+          "projectId",
+          "data"
+        ],
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "code",
+              "name",
+              "reference",
+              "detail",
+              "category"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "reference": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "detail": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "category": {
+                "enum": [
+                  "sil",
+                  "hil",
+                  "bench",
+                  "site",
+                  "inspection"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "EditValidationTestCase": {
+        "type": "object",
+        "required": [
+          "version",
+          "data"
+        ],
+        "properties": {
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "code",
+              "name",
+              "reference",
+              "detail",
+              "category"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "reference": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "detail": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "category": {
+                "enum": [
+                  "sil",
+                  "hil",
+                  "bench",
+                  "site",
+                  "inspection"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "ReviewValidationTestCase": {
+        "type": "object",
+        "required": [
+          "version",
+          "reviewReference"
+        ],
+        "properties": {
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reviewReference": {
+            "type": "string",
+            "maxLength": 120
+          }
+        }
+      },
+      "ValidationCasePage": {
+        "type": "object",
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "totalCount",
+          "unfilteredCount"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EngineeringEntry"
+            }
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer"
+          },
+          "totalCount": {
+            "type": "integer"
+          },
+          "unfilteredCount": {
+            "type": "integer"
+          }
+        }
+      },
+      "CaptureUsageReport": {
+        "type": "object",
+        "required": [
+          "from",
+          "toExclusive",
+          "fixtureCaptures",
+          "fixtureSamples",
+          "measuredCaptures",
+          "measuredSamples",
+          "meaning"
+        ],
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "toExclusive": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "fixtureCaptures": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "fixtureSamples": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "measuredCaptures": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "measuredSamples": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "meaning": {
+            "const": "server-generated-captures-not-billing"
           }
         }
       }

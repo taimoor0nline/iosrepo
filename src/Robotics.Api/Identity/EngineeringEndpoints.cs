@@ -1,4 +1,5 @@
 using Robotics.Application.Assets;
+using Microsoft.AspNetCore.Mvc;
 using Robotics.Application.Identity;
 using static Robotics.Api.Identity.SessionAuthenticationHandler;
 namespace Robotics.Api.Identity;
@@ -31,7 +32,7 @@ public static class EngineeringEndpoints
         group.MapGet("/{id:guid}/artifact",async(string kind,Guid id,HttpContext ctx,IStoredEvidence evidence,CancellationToken ct)=>Results.Ok(await evidence.VerifyAsync(VerifiedSession(ctx).Scope,kind,id,ct)));
         group.MapGet("/{id:guid}/artifact/download",async(string kind,Guid id,HttpContext ctx,IStoredEvidence evidence,CancellationToken ct)=>Results.Ok(await evidence.DownloadAsync(VerifiedSession(ctx).Scope,kind,id,ct)));
         var admin=group.MapGroup("").RequireAuthorization(Permissions.IdentityManage);
-        admin.MapPost("/{id:guid}/artifact",async(string kind,Guid id,AttachEvidence r,HttpContext ctx,IStoredEvidence evidence,CancellationToken ct)=>Results.Ok(await evidence.AttachAsync(VerifiedSession(ctx),kind,id,r,ct)));
+        admin.MapPost("/{id:guid}/artifact",async(string kind,Guid id,AttachEvidence r,HttpContext ctx,IStoredEvidence evidence,CancellationToken ct)=>Results.Ok(await evidence.AttachAsync(VerifiedSession(ctx),kind,id,r,ct))).WithMetadata(new RequestSizeLimitAttribute(StoredEvidenceRules.MaxRequestBytes));
         admin.MapPost("/import-result",async(string kind,ImportResultManifest r,HttpContext ctx,IEngineeringRecords records,CancellationToken ct)=>{
             if(kind!="validation")return Results.NotFound();
             var row=await records.ImportResultAsync(VerifiedSession(ctx),r,ct);
@@ -41,6 +42,10 @@ public static class EngineeringEndpoints
             var row=await records.CreateAsync(VerifiedSession(ctx),kind,r,ct);return Results.Created("/api/v1/engineering/"+kind+"/"+row.Id,row);
         });
         admin.MapPut("/{id:guid}",async(string kind,Guid id,EditEngineeringRecord r,HttpContext ctx,IEngineeringRecords records,CancellationToken ct)=>Results.Ok(await records.EditAsync(VerifiedSession(ctx),kind,id,r,ct)));
+        admin.MapPost("/{id:guid}/link-test-case",async(string kind,Guid id,LinkValidationCase r,HttpContext ctx,IEngineeringRecords records,CancellationToken ct)=>{
+            if(kind!="validation")return Results.NotFound();
+            return Results.Ok(await records.LinkTestCaseAsync(VerifiedSession(ctx),id,r,ct));
+        });
         admin.MapPost("/{id:guid}/record-calibration",async(string kind,Guid id,RecordJointCalibration r,HttpContext ctx,IEngineeringRecords records,CancellationToken ct)=>{
             if(kind!="robot-model")return Results.NotFound();
             var result=await records.RecordCalibrationAsync(VerifiedSession(ctx),id,r,ct);

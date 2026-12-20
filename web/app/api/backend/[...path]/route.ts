@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { permitted, safeOrigin } from "../../../../lib/gateway";
+import { permitted, safeOrigin, requestLimit } from "../../../../lib/gateway";
 
 const cookie = "axonforge_session";
 const json = (message: string, status: number) =>
@@ -44,8 +44,32 @@ async function handler(
     headers.Authorization = "Bearer " + token;
   let body: string | undefined;
   if (req.method === "POST" || req.method === "PUT") {
-    body = await req.text();
-    if (body.length > 32768) return json("Request too large", 413);
+    const limit = requestLimit(req.method, path);
+    const declared = Number(req.headers.get("content-length") || "0");
+    if (!Number.isSafeInteger(declared) || declared < 0 || declared > limit)
+      return json("Request too large", 413);
+    const reader = req.body?.getReader();
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    let size = 0;
+    body = "";
+    try {
+      if (reader)
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          size += value.byteLength;
+          if (size > limit) {
+            await reader.cancel();
+            return json("Request too large", 413);
+          }
+          body += decoder.decode(value, { stream: true });
+        }
+      body += decoder.decode();
+    } catch {
+      return json("Invalid request body", 400);
+    } finally {
+      reader?.releaseLock();
+    }
     if (body) headers["Content-Type"] = "application/json";
   }
   const base = process.env.AXONFORGE_API_URL || "http://127.0.0.1:5080";

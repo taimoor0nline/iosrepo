@@ -11,11 +11,12 @@ public sealed record ReviewEngineeringRecord(Guid Version,string ReviewReference
 public sealed record EngineeringEntry(Guid Id,string Kind,Guid? ProjectId,string? ProjectCode,Guid ProfileId,Guid ProfileRevision,string Code,string Name,
     string Reference,string Detail,string? Category,decimal? Quantity,string? Unit,string? Outcome,string? Digest,DateTimeOffset? OccurredAt,
     string? EvidenceSource,bool ImportedResult,Guid? CopiedFromId,string? CopyReference,string Lifecycle,string? ReviewReference,Guid? ReviewedBy,DateTimeOffset? ReviewedAt,
-    Guid CreatedBy,DateTimeOffset CreatedAt,Guid UpdatedBy,DateTimeOffset UpdatedAt,Guid Version):IDirectoryEntry;
+    Guid CreatedBy,DateTimeOffset CreatedAt,Guid UpdatedBy,DateTimeOffset UpdatedAt,Guid Version,
+    Guid? TestCaseId,Guid? TestCaseVersion,string? TestCaseCode,string? RollbackReference):IDirectoryEntry;
 
 public static class EngineeringRules
 {
-    public static string Kind(string kind)=>kind is "project" or "component" or "bom" or "checklist" or "robot-model" or "firmware" or "validation" or "handover"
+    public static string Kind(string kind)=>kind is "project" or "component" or "bom" or "checklist" or "robot-model" or "firmware" or "validation" or "handover" or "test-case"
         ?kind:throw new ArgumentException("Unknown engineering record kind.");
     private static string Detail(string value)
     {
@@ -35,7 +36,7 @@ public static class EngineeringRules
             "checklist"=>category is not null&&PilotEvidenceRequirements.Categories.Contains(category,StringComparer.Ordinal),
             "robot-model"=>category is "arm" or "mobile" or "quadruped" or "biped" or "other",
             "firmware"=>category is "esp32" or "stm32" or "arduino" or "raspberry-pi" or "jetson" or "rp2040" or "rp2350" or "other",
-            "validation"=>category is "sil" or "hil" or "bench" or "site" or "inspection",
+            "validation" or "test-case"=>category is "sil" or "hil" or "bench" or "site" or "inspection",
             _=>category is null
         };
         if(!validCategory)throw new ArgumentException("Invalid record category.");
@@ -61,6 +62,7 @@ public static class EngineeringRules
             Unit=r.Unit?.Trim(),Digest=r.Digest?.ToLowerInvariant()};
     }
 }
+public sealed record LinkValidationCase(Guid Version,Guid TestCaseId,Guid TestCaseVersion,string RollbackReference);
 public sealed record ReuseReviewedBom(Guid Version,Guid SourceProjectId,string CodePrefix,string CompatibilityReference);
 public sealed record ReusedBomReceipt(Guid Id,Guid Version,int CopiedRecords);
 public interface IEngineeringRecords
@@ -75,6 +77,7 @@ public interface IEngineeringRecords
     Task<SavedIdentity> ImportResultAsync(SessionPrincipal actor,ImportResultManifest request,CancellationToken ct);
     Task<SavedIdentity> EditAsync(SessionPrincipal actor,string kind,Guid id,EditEngineeringRecord r,CancellationToken ct);
     Task<SavedIdentity> ReviewAsync(SessionPrincipal actor,string kind,Guid id,ReviewEngineeringRecord r,CancellationToken ct);
+    Task<SavedIdentity> LinkTestCaseAsync(SessionPrincipal actor,Guid validationId,LinkValidationCase request,CancellationToken ct);
     Task<ReusedBomReceipt> ReuseChecklistAsync(SessionPrincipal actor,Guid targetId,ReuseReviewedBom r,CancellationToken ct);
     Task<ReusedBomReceipt> ReuseBomAsync(SessionPrincipal actor,Guid targetId,ReuseReviewedBom r,CancellationToken ct);
     Task<SavedIdentity> RetireAsync(SessionPrincipal actor,string kind,Guid id,ChangeEquipmentProfile r,CancellationToken ct);

@@ -105,6 +105,9 @@ jobs:
           dotnet-version: '10.0.x'
       - run: cargo build --manifest-path native/Cargo.toml --bin edge-agent
       - run: dotnet build src/Robotics.Api
+      - run: cargo build --manifest-path native/desktop-agent/Cargo.toml --bin axonforge-desktop-cli
+        env:
+          CARGO_TARGET_DIR: native/target
       - run: python3 tests/edge/roundtrip.py
 
   deployment:
@@ -126,4 +129,42 @@ jobs:
         with:
           name: embedded-thumbv6m-fixture
           path: /tmp/axonforge-embedded-build/
+          if-no-files-found: error
+
+  desktop-agent:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libxkbcommon-dev libx11-dev libxi-dev libxcursor-dev libxrandr-dev xvfb
+      - run: cargo test --manifest-path native/Cargo.toml --lib
+      - run: cargo build --release --manifest-path native/desktop-agent/Cargo.toml --features gui --bins
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a timeout 30s native/desktop-agent/target/release/axonforge-desktop-agent --ui-smoke
+      - if: runner.os == 'Linux'
+        run: |
+          mkdir -p desktop-release
+          cp native/desktop-agent/target/release/axonforge-desktop-{agent,cli} desktop-release/
+          cp docs/architecture/desktop-agent.md desktop-release/README.md
+          cp native/desktop-agent/Cargo.lock desktop-release/Cargo.lock
+          (cd desktop-release && sha256sum axonforge-desktop-agent axonforge-desktop-cli > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path desktop-release
+          Copy-Item native/desktop-agent/target/release/axonforge-desktop-agent.exe, native/desktop-agent/target/release/axonforge-desktop-cli.exe desktop-release/
+          Copy-Item docs/architecture/desktop-agent.md desktop-release/README.md
+          Copy-Item native/desktop-agent/Cargo.lock desktop-release/Cargo.lock
+          Get-ChildItem desktop-release/*.exe | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Set-Content desktop-release/SHA256SUMS
+          Get-Content desktop-release/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: axonforge-desktop-${{ runner.os }}
+          path: desktop-release/
           if-no-files-found: error

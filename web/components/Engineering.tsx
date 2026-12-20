@@ -10,6 +10,7 @@ import {
   CopyPlus,
   Play,
 } from "lucide-react";
+import ValidationCaseLink from "./ValidationCaseLink";
 import PilotEvidence from "./PilotEvidence";
 import CalibrationEvidence from "./CalibrationEvidence";
 import VirtualRehearsal from "./VirtualRehearsal";
@@ -44,6 +45,7 @@ export const engineeringModules = {
   ],
   "robot-models": ["robot-model", "Robot model references"],
   "firmware-artifacts": ["firmware", "Firmware artifacts"],
+  "validation-test-cases": ["test-case", "Validation test cases"],
   "validation-evidence": ["validation", "Validation evidence"],
   "retrofit-handover": ["handover", "Retrofit handover records"],
 } as const;
@@ -58,6 +60,10 @@ type Row = Audited & {
   unit: string | null;
   outcome: string | null;
   evidenceSource: string | null;
+  testCaseId: string | null;
+  testCaseVersion: string | null;
+  testCaseCode: string | null;
+  rollbackReference: string | null;
   importedResult: boolean;
   copiedFromId: string | null;
   copyReference: string | null;
@@ -118,6 +124,7 @@ const categories: Record<string, string[]> = {
     "other",
   ],
   validation: ["sil", "hil", "bench", "site", "inspection"],
+  "test-case": ["sil", "hil", "bench", "site", "inspection"],
 };
 const labels: Record<string, [string, string]> = {
   project: ["Scope / document reference", "Project objective and scope"],
@@ -137,6 +144,10 @@ const labels: Record<string, [string, string]> = {
   firmware: [
     "Build / artifact reference",
     "Firmware version, board and toolchain",
+  ],
+  "test-case": [
+    "Test procedure reference",
+    "Expected results / acceptance criteria",
   ],
   validation: [
     "Evidence artifact reference",
@@ -179,6 +190,7 @@ export default function Engineering({ module }: { module: Module }) {
     | "artifact"
     | "import-result"
     | "rehearsal"
+    | "link-case"
     | "calibration"
     | null
   >(null);
@@ -311,6 +323,11 @@ export default function Engineering({ module }: { module: Module }) {
             sort: true,
             cell: (x: Row) => x.evidenceSource ?? "Unclassified",
           },
+          {
+            key: "testCaseCode",
+            label: "Test case",
+            cell: (x: Row) => x.testCaseCode ?? "Unlinked",
+          },
         ]
       : []),
     ...(outcome
@@ -332,6 +349,17 @@ export default function Engineering({ module }: { module: Module }) {
     { key: "lifecycle", label: "Status", sort: true, cell: (x) => x.lifecycle },
     ...auditColumns<Row>(),
   ];
+  if (action === "link-case" && row)
+    return (
+      <ValidationCaseLink
+        row={row}
+        close={close}
+        saved={() => {
+          setNotice("Test case linked; independent evidence review required.");
+          saved();
+        }}
+      />
+    );
   if (action === "rehearsal" && row)
     return <VirtualRehearsal project={row} close={close} saved={saved} />;
   if (action === "import-result")
@@ -598,6 +626,18 @@ export default function Engineering({ module }: { module: Module }) {
                       "Reported evidence source",
                       row.evidenceSource ?? "Unclassified",
                     ] as [string, string],
+                    ["Test case", row.testCaseCode ?? "Unlinked"] as [
+                      string,
+                      string,
+                    ],
+                    ["Bound case version", row.testCaseVersion ?? "—"] as [
+                      string,
+                      string,
+                    ],
+                    [
+                      "Rollback / disposition reference",
+                      row.rollbackReference ?? "—",
+                    ] as [string, string],
                   ]
                 : []),
               ...(outcome
@@ -633,8 +673,10 @@ export default function Engineering({ module }: { module: Module }) {
               ["Reviewed at", row.reviewedAt ? timestamp(row.reviewedAt) : "—"],
             ]}
           />
-          {kind === "checklist" &&
-            independentReviewCategories.includes(row.category ?? "") &&
+          {(kind === "test-case" ||
+            (kind === "validation" && row.testCaseId) ||
+            (kind === "checklist" &&
+              independentReviewCategories.includes(row.category ?? ""))) &&
             row.lifecycle === "draft" && (
               <p className="text-sm">
                 An administrator other than the creator and last editor must
@@ -679,16 +721,19 @@ export default function Engineering({ module }: { module: Module }) {
             <IconButton label={"View " + r.name} click={() => open("view", r)}>
               <Eye size={16} />
             </IconButton>
-            {manage && r.lifecycle === "draft" && !r.importedResult && (
-              <>
-                <IconButton
-                  label={"Edit " + r.name}
-                  click={() => open("edit", r)}
-                >
-                  <Pencil size={16} />
-                </IconButton>
-              </>
-            )}
+            {manage &&
+              r.lifecycle === "draft" &&
+              !r.importedResult &&
+              !r.testCaseId && (
+                <>
+                  <IconButton
+                    label={"Edit " + r.name}
+                    click={() => open("edit", r)}
+                  >
+                    <Pencil size={16} />
+                  </IconButton>
+                </>
+              )}
             {manage && r.lifecycle !== "retired" && (
               <RowMenu label={"More actions for " + r.name}>
                 {r.lifecycle === "draft" &&
@@ -702,6 +747,17 @@ export default function Engineering({ module }: { module: Module }) {
                       onClick={() => open("artifact", r)}
                     >
                       <FileUp size={16} /> Verify and store evidence
+                    </button>
+                  )}
+                {r.lifecycle === "draft" &&
+                  kind === "validation" &&
+                  !r.testCaseId && (
+                    <button
+                      type="button"
+                      className="btn justify-start"
+                      onClick={() => open("link-case", r)}
+                    >
+                      <CopyPlus size={16} /> Link reviewed test case
                     </button>
                   )}
                 {r.lifecycle === "reviewed" && kind === "robot-model" && (
@@ -751,8 +807,12 @@ export default function Engineering({ module }: { module: Module }) {
                 )}
                 {r.lifecycle === "draft" &&
                   !(
-                    kind === "checklist" &&
-                    independentReviewCategories.includes(r.category ?? "") &&
+                    (kind === "test-case" ||
+                      (kind === "validation" && !!r.testCaseId) ||
+                      (kind === "checklist" &&
+                        independentReviewCategories.includes(
+                          r.category ?? "",
+                        ))) &&
                     (r.createdBy === me.actorId || r.updatedBy === me.actorId)
                   ) && (
                     <button
