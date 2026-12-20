@@ -157,6 +157,11 @@ export default function Shell({
                   icon: Activity,
                 },
                 {
+                  href: "/external-references",
+                  text: "External asset references",
+                  icon: Link2,
+                },
+                {
                   href: "/simvora",
                   text: "Simulation catalog",
                   icon: ScanLine,

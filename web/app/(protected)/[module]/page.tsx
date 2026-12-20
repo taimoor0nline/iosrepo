@@ -36,6 +36,7 @@ export default async function Page({
       "advisory-rules",
       "advisory-events",
       "simvora",
+      "external-references",
       "controller-training",
       "workspace",
       "teams",

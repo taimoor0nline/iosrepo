@@ -66,6 +66,7 @@ public static class RoboticsWebApp
             builder.Services.AddScoped<IAssetManagement, PostgresAssetManagement>();
             builder.Services.AddScoped<IEquipmentProfiles, PostgresEquipmentProfiles>();
             builder.Services.AddScoped<IEngineeringRecords, PostgresEngineeringRecords>();
+            builder.Services.AddScoped<IAssetHandoff,PostgresAssetHandoff>();
             builder.Services.AddScoped<IRobotModels,PostgresRobotModels>();
             builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(registryConnection));
             builder.Services.AddSingleton(TimeProvider.System);
@@ -159,6 +160,7 @@ public static class RoboticsWebApp
             app.MapRetention();
             app.MapAdvisoryMonitoring();
             app.MapSimvora();
+            app.MapAssetHandoff();
         }
         app.MapPost("/kinematics/forward", async (ArmRequest arm, EngineClient engine, CancellationToken ct) =>
         {

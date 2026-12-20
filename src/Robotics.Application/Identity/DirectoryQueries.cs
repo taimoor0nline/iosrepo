@@ -1,4 +1,5 @@
 using Robotics.Application.Edge;
+using Robotics.Application.Integrations;
 using Robotics.Application.Assets;
 using System.Linq.Expressions;
 using Robotics.Application.Workspaces;
@@ -216,6 +217,20 @@ public sealed record DirectoryFilters(ListQuery Query, string? SortBy, string? S
             "dataStatus"=>Sort(rows,x=>x.DataStatus),"approvedChannels"=>Sort(rows,x=>x.ApprovedChannels),"measuredChannels"=>Sort(rows,x=>x.MeasuredChannels),
             "onlineGateways"=>Sort(rows,x=>x.OnlineGateways),"lastGoodMeasuredAt"=>Sort(rows,x=>x.LastGoodMeasuredAt),"lastGoodFixtureAt"=>Sort(rows,x=>x.LastGoodFixtureAt),
             "unacknowledgedAdvisories"=>Sort(rows,x=>x.UnacknowledgedAdvisories),"retrofitProjects"=>Sort(rows,x=>x.RetrofitProjects),_=>SortAudit(rows)
+        };
+    }
+
+    public IOrderedQueryable<ExternalReferenceEntry> ExternalReferences(IQueryable<ExternalReferenceEntry> scoped)
+    {
+        var rows=Audit(scoped);
+        if(Status is not null){
+            if(Status is not ("active" or "retired"))throw new ArgumentException("Invalid external reference lifecycle.");
+            rows=rows.Where(x=>x.Lifecycle==Status);
+        }
+        if(Query.Search?.ToLowerInvariant() is {} term)rows=rows.Where(x=>x.AssetCode.ToLower().Contains(term)||x.SystemType.Contains(term)||x.SystemName.ToLower().Contains(term)||x.ExternalId.ToLower().Contains(term));
+        return SortBy switch {
+            null or "assetCode"=>Sort(rows,x=>x.AssetCode),"systemType"=>Sort(rows,x=>x.SystemType),"systemName"=>Sort(rows,x=>x.SystemName),
+            "externalId"=>Sort(rows,x=>x.ExternalId),"lifecycle"=>Sort(rows,x=>x.Lifecycle),_=>SortAudit(rows)
         };
     }
 
