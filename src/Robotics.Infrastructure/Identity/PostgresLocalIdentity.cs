@@ -64,9 +64,14 @@ public sealed class PostgresLocalIdentity(NpgsqlDataSource dataSource, TimeProvi
         Guid? actor = null;
         byte[]? salt = null, hash = null;
         bool enabled = false;
+        int failures = 0;
+        DateTimeOffset? lockedUntil = null;
         await using (var find = new NpgsqlCommand("""
-            SELECT organization_id,workspace_id,id,password_salt,password_hash,enabled
-            FROM identity_accounts WHERE username=@username FOR UPDATE
+            SELECT a.organization_id,a.workspace_id,a.id,a.password_salt,a.password_hash,a.enabled,
+                   a.failed_attempts,a.locked_until
+            FROM identity_accounts a JOIN actors p USING(organization_id,workspace_id,id)
+            WHERE a.username=@username AND p.kind=0 AND a.deleted_at IS NULL AND a.password_hash IS NOT NULL
+            FOR UPDATE OF a
             """, connection, transaction))
         {
             find.Parameters.AddWithValue("username", normalized);
@@ -78,10 +83,29 @@ public sealed class PostgresLocalIdentity(NpgsqlDataSource dataSource, TimeProvi
                 salt = reader.GetFieldValue<byte[]>(3);
                 hash = reader.GetFieldValue<byte[]>(4);
                 enabled = reader.GetBoolean(5);
+                failures = reader.GetInt32(6);
+                lockedUntil = reader.IsDBNull(7) ? null : reader.GetFieldValue<DateTimeOffset>(7);
             }
         }
         var now = clock.GetUtcNow();
-        if (!CredentialProtection.Verify(password, salt, hash) || !enabled || scope is null || actor is null)
+        var correct = CredentialProtection.Verify(password, salt, hash);
+        if (scope is not null && actor.HasValue && enabled && !(lockedUntil > now))
+        {
+            // The locked account row serializes attempts across API instances.
+            var count = correct ? 0 : (lockedUntil.HasValue ? 1 : failures + 1);
+            await using var track = new NpgsqlCommand("""
+                UPDATE identity_accounts SET failed_attempts=@count,locked_until=@until
+                WHERE organization_id=@org AND workspace_id=@work AND id=@actor
+                """, connection, transaction);
+            Scope(track, scope);
+            track.Parameters.AddWithValue("actor", actor.Value);
+            track.Parameters.AddWithValue("count", count);
+            track.Parameters.AddWithValue("until", NpgsqlDbType.TimestampTz, count >= 5 ? (object)now.AddMinutes(15) : DBNull.Value);
+            await track.ExecuteNonQueryAsync(ct);
+            if (count == 5)
+                await RecordEvent(connection, transaction, scope, null, actor, "login.locked", now, ct);
+        }
+        if (!correct || !enabled || lockedUntil > now || scope is null || actor is null)
         {
             await RecordEvent(connection, transaction, scope, null, actor, "login.denied", now, ct);
             await transaction.CommitAsync(ct);
@@ -113,20 +137,23 @@ public sealed class PostgresLocalIdentity(NpgsqlDataSource dataSource, TimeProvi
         if (hash is null) return null;
         await using var connection = await dataSource.OpenConnectionAsync(ct);
         await using var command = new NpgsqlCommand("""
-            SELECT a.id,s.id,a.organization_id,a.workspace_id,p.display_name,r.permissions
+            SELECT a.id,s.id,a.organization_id,a.workspace_id,p.display_name,r.permissions,p.kind
             FROM identity_sessions s
             JOIN identity_accounts a ON (a.organization_id,a.workspace_id,a.id)=(s.organization_id,s.workspace_id,s.account_id)
             JOIN actors p ON (p.organization_id,p.workspace_id,p.id)=(a.organization_id,a.workspace_id,a.id)
             JOIN identity_roles r ON (r.organization_id,r.workspace_id,r.id)=(a.organization_id,a.workspace_id,a.role_id)
-            WHERE s.token_hash=@hash AND s.revoked_at IS NULL AND s.expires_at>@now AND a.enabled
+            WHERE s.token_hash=@hash AND s.revoked_at IS NULL AND s.issued_at<=@now AND s.expires_at>@now AND a.enabled AND a.deleted_at IS NULL
             """, connection);
         command.Parameters.AddWithValue("hash", hash);
         command.Parameters.AddWithValue("now", clock.GetUtcNow());
         await using var reader = await command.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct)) return null;
+        var service = reader.GetInt32(6) == 1;
+        var grants = reader.GetFieldValue<string[]>(5)
+            .Where(p => Permissions.All.Contains(p) && (!service || p is Permissions.RegistryRead or Permissions.KinematicsUse)).ToArray();
         return new SessionPrincipal(reader.GetGuid(0), reader.GetGuid(1),
             new RecordScope(reader.GetGuid(2), reader.GetGuid(3)), reader.GetString(4),
-            reader.GetFieldValue<string[]>(5).Where(Permissions.All.Contains).ToArray());
+            grants, service);
     }
 
     public async Task RevokeAsync(SessionPrincipal principal, CancellationToken ct = default)
@@ -147,13 +174,42 @@ public sealed class PostgresLocalIdentity(NpgsqlDataSource dataSource, TimeProvi
         await transaction.CommitAsync(ct);
     }
 
-    private static void Scope(NpgsqlCommand command, RecordScope scope)
+    internal static async Task LockAdministratorAsync(NpgsqlConnection connection, NpgsqlTransaction transaction,
+        SessionPrincipal principal, DateTimeOffset now, CancellationToken ct)
+    {
+        if (principal.IsService || !principal.HasPermission(Permissions.IdentityManage))
+            throw new UnauthorizedAccessException();
+        // Separate statements ensure a fresh snapshot after a concurrent administrator commits.
+        await using var workspace = new NpgsqlCommand("""
+            SELECT 1 FROM workspace_scopes WHERE organization_id=@org AND workspace_id=@work FOR UPDATE
+            """, connection, transaction);
+        Scope(workspace, principal.Scope);
+        if (await workspace.ExecuteScalarAsync(ct) is null) throw new UnauthorizedAccessException();
+        await using var check = new NpgsqlCommand("""
+            SELECT 1 FROM identity_accounts a
+            JOIN actors p USING(organization_id,workspace_id,id)
+            JOIN identity_roles r ON (r.organization_id,r.workspace_id,r.id)=(a.organization_id,a.workspace_id,a.role_id)
+            JOIN identity_sessions s ON (s.organization_id,s.workspace_id,s.account_id)=(a.organization_id,a.workspace_id,a.id)
+            WHERE a.organization_id=@org AND a.workspace_id=@work AND a.id=@actor AND a.enabled
+              AND p.kind=0 AND a.deleted_at IS NULL AND @manage=ANY(r.permissions)
+              AND s.id=@session AND s.revoked_at IS NULL AND s.issued_at<=@now AND s.expires_at>@now
+            FOR UPDATE OF a,s
+            """, connection, transaction);
+        Scope(check, principal.Scope);
+        check.Parameters.AddWithValue("manage", Permissions.IdentityManage);
+        check.Parameters.AddWithValue("actor", principal.ActorId);
+        check.Parameters.AddWithValue("session", principal.SessionId);
+        check.Parameters.AddWithValue("now", now);
+        if (await check.ExecuteScalarAsync(ct) is null) throw new UnauthorizedAccessException();
+    }
+
+    internal static void Scope(NpgsqlCommand command, RecordScope scope)
     {
         command.Parameters.AddWithValue("org", scope.OrganizationId);
         command.Parameters.AddWithValue("work", scope.WorkspaceId);
     }
 
-    private static async Task RecordEvent(NpgsqlConnection connection, NpgsqlTransaction transaction,
+    internal static async Task RecordEvent(NpgsqlConnection connection, NpgsqlTransaction transaction,
         RecordScope? scope, Guid? actor, Guid? target, string action, DateTimeOffset now, CancellationToken ct)
     {
         await using var command = new NpgsqlCommand("""

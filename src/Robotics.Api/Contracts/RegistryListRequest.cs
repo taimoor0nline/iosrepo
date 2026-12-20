@@ -17,7 +17,7 @@ public abstract class RegistryListRequest
     public string? UpdatedFrom { get; init; }
     public string? UpdatedToExclusive { get; init; }
 
-    protected ListQuery ParseCommon()
+    public ListQuery ParseCommon()
     {
         var descending = SortDirection switch
         {

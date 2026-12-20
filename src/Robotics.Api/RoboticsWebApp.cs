@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.RateLimiting;
+using System.Threading.RateLimiting;
 using Npgsql;
 using Robotics.Api.Identity;
 using Robotics.Application.Identity;
@@ -31,12 +31,14 @@ public static class RoboticsWebApp
         builder.Services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            options.AddFixedWindowLimiter("login", limiter =>
-            {
-                limiter.PermitLimit = 20;
-                limiter.Window = TimeSpan.FromMinutes(1);
-                limiter.QueueLimit = 0;
-            });
+            options.AddPolicy("login", context => RateLimitPartition.GetFixedWindowLimiter(
+                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = 20,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0
+                }));
         });
         var registryConnection = builder.Configuration.GetConnectionString("Registry");
         if (!string.IsNullOrWhiteSpace(registryConnection))
@@ -47,6 +49,13 @@ public static class RoboticsWebApp
             builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(registryConnection));
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddScoped<PostgresLocalIdentity>();
+            builder.Services.AddScoped<IDirectoryQueries, PostgresDirectoryQueries>();
+            builder.Services.AddScoped<IUserAdministration, PostgresUserAdministration>();
+            builder.Services.AddScoped<IRoleAdministration, PostgresRoleAdministration>();
+            builder.Services.AddScoped<ISessionManagement, PostgresSessionManagement>();
+            builder.Services.AddScoped<IServiceAccounts, PostgresServiceAccounts>();
+            builder.Services.AddScoped<IPasswordRecovery, PostgresPasswordRecovery>();
+            builder.Services.AddScoped<IOfflinePasswordRecovery, PostgresPasswordRecovery>();
             builder.Services.AddScoped<ILocalIdentity>(sp => sp.GetRequiredService<PostgresLocalIdentity>());
             builder.Services.AddScoped<IIdentityBootstrap>(sp => sp.GetRequiredService<PostgresLocalIdentity>());
         }

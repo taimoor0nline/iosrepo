@@ -13,11 +13,14 @@ public static class Permissions
 }
 
 public sealed record SessionPrincipal(Guid ActorId, Guid SessionId, RecordScope Scope, string DisplayName,
-    IReadOnlyList<string> Permissions)
+    IReadOnlyList<string> Permissions, bool IsService = false)
 {
     public bool HasPermission(string permission) => Permissions.Contains(permission, StringComparer.Ordinal);
 }
-public sealed record IssuedSession(string Token, DateTimeOffset ExpiresAt);
+public sealed record IssuedSession(string Token, DateTimeOffset ExpiresAt)
+{
+    public override string ToString() => nameof(IssuedSession);
+}
 
 public interface ILocalIdentity
 {

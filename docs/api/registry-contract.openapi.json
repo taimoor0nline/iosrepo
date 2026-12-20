@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "AxonForge registry contracts",
-    "version": "0.3.0",
-    "description": "R03 iteration 1 authenticated asset read contracts and local session operations. Other registry and identity administration routes are not exposed."
+    "title": "AxonForge registry and identity API",
+    "version": "0.3.1",
+    "description": "R03 standalone identity, workspace administration and asset reads. The authenticated session determines the organization and workspace."
   },
   "paths": {
     "/api/v1/assets/": {
@@ -11,40 +11,9 @@
         "summary": "List assets within the verified workspace",
         "description": "Requires registry.read. Scope is derived from the session.",
         "parameters": [
-          {
-            "name": "page",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "default": 1
-            }
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "enum": [
-                10,
-                25,
-                50,
-                100
-              ],
-              "default": 25
-            }
-          },
-          {
-            "name": "search",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "maxLength": 100
-            }
-          },
+          {"$ref": "#/components/parameters/Page"},
+          {"$ref": "#/components/parameters/PageSize"},
+          {"$ref": "#/components/parameters/Search"},
           {
             "name": "sortBy",
             "in": "query",
@@ -63,19 +32,7 @@
               "default": "code"
             }
           },
-          {
-            "name": "sortDirection",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "enum": [
-                "asc",
-                "desc"
-              ],
-              "default": "asc"
-            }
-          },
+          {"$ref": "#/components/parameters/SortDirection"},
           {
             "name": "status",
             "in": "query",
@@ -89,82 +46,23 @@
               ]
             }
           },
-          {
-            "name": "createdBy",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "updatedBy",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "createdFrom",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time"
-            }
-          },
-          {
-            "name": "createdToExclusive",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time"
-            }
-          },
-          {
-            "name": "updatedFrom",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time"
-            }
-          },
-          {
-            "name": "updatedToExclusive",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "date-time"
-            }
-          }
+          {"$ref": "#/components/parameters/CreatedBy"},
+          {"$ref": "#/components/parameters/UpdatedBy"},
+          {"$ref": "#/components/parameters/CreatedFrom"},
+          {"$ref": "#/components/parameters/CreatedToExclusive"},
+          {"$ref": "#/components/parameters/UpdatedFrom"},
+          {"$ref": "#/components/parameters/UpdatedToExclusive"}
         ],
         "responses": {
           "200": {
             "description": "Authorized page",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AssetListResponse"
-                }
+                "schema": {"$ref": "#/components/schemas/AssetListResponse"}
               }
             }
           },
-          "400": {
-            "description": "Validation failure",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
+          "400": {"$ref": "#/components/responses/InvalidRequest"},
           "401": {
             "description": "Authentication required"
           },
@@ -179,24 +77,14 @@
         "summary": "View an asset in the verified workspace",
         "description": "Requires registry.read.",
         "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
+          {"$ref": "#/components/parameters/RecordId"}
         ],
         "responses": {
           "200": {
             "description": "Authorized asset",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AssetListItem"
-                }
+                "schema": {"$ref": "#/components/schemas/AssetListItem"}
               }
             }
           },
@@ -220,9 +108,7 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LoginRequest"
-              }
+              "schema": {"$ref": "#/components/schemas/LoginRequest"}
             }
           }
         },
@@ -231,9 +117,7 @@
             "description": "Opaque bearer session",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IssuedSession"
-                }
+                "schema": {"$ref": "#/components/schemas/IssuedSession"}
               }
             }
           },
@@ -242,8 +126,10 @@
           },
           "429": {
             "description": "Login rate limit exceeded"
-          }
-        }
+          },
+          "400": {"$ref": "#/components/responses/InvalidRequest"}
+        },
+        "description": "Only human accounts can sign in with a password."
       }
     },
     "/api/v1/identity/me": {
@@ -254,15 +140,40 @@
             "description": "Verified identity",
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionIdentity"
-                }
+                "schema": {"$ref": "#/components/schemas/SessionIdentity"}
               }
             }
           },
           "401": {
             "description": "Authentication required"
           }
+        }
+      },
+      "put": {
+        "summary": "Change your display name",
+        "description": "Available to signed-in human users.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/ProfileUpdate"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated profile identifier and version",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/VersionedRecord"}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/InvalidRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"}
         }
       }
     },
@@ -276,6 +187,613 @@
           "401": {
             "description": "Authentication required"
           }
+        }
+      }
+    },
+    "/api/v1/identity/profile": {
+      "get": {
+        "summary": "Read your editable profile",
+        "description": "Available to signed-in human users.",
+        "responses": {
+          "200": {
+            "description": "Current profile and edit version",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/Profile"}
+              }
+            }
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/EmptyNotFound"}
+        }
+      }
+    },
+    "/api/v1/identity/permissions": {
+      "get": {
+        "summary": "List supported permission names",
+        "description": "Requires identity.manage in the current workspace.",
+        "responses": {
+          "200": {
+            "description": "Assignable permissions",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/Permissions"}
+              }
+            }
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/identity/role-templates": {
+      "get": {
+        "summary": "List role templates",
+        "description": "Requires identity.manage in the current workspace.",
+        "responses": {
+          "200": {
+            "description": "Available role definitions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {"$ref": "#/components/schemas/RoleDefinition"}
+                }
+              }
+            }
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/identity/users": {
+      "get": {
+        "summary": "List users",
+        "description": "Requires identity.manage. Search matches username, display name or role name in the current workspace.",
+        "parameters": [
+          {"$ref": "#/components/parameters/Page"},
+          {"$ref": "#/components/parameters/PageSize"},
+          {"$ref": "#/components/parameters/Search"},
+          {"$ref": "#/components/parameters/SortDirection"},
+          {"$ref": "#/components/parameters/CreatedBy"},
+          {"$ref": "#/components/parameters/UpdatedBy"},
+          {"$ref": "#/components/parameters/CreatedFrom"},
+          {"$ref": "#/components/parameters/CreatedToExclusive"},
+          {"$ref": "#/components/parameters/UpdatedFrom"},
+          {"$ref": "#/components/parameters/UpdatedToExclusive"},
+          {"$ref": "#/components/parameters/AccountSort"},
+          {"$ref": "#/components/parameters/AccountStatus"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Workspace page and counts",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/AccountPage"}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/InvalidRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      },
+      "post": {
+        "summary": "Create a user",
+        "description": "Requires identity.manage in the current workspace.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/UserCreate"}
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "New record identifier and version",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/VersionedRecord"}
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "Path of the created record.",
+                "schema": {
+                  "type": "string",
+                  "format": "uri-reference"
+                }
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/InvalidRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/v1/identity/users/{id}": {
+      "get": {
+        "summary": "Read a user",
+        "description": "Requires identity.manage in the current workspace.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RecordId"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped record with audit fields",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/AccountDetails"}
+              }
+            }
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/EmptyNotFound"}
+        }
+      },
+      "put": {
+        "summary": "Update a user",
+        "description": "Requires identity.manage in the current workspace. Change the display name, role or activation state. At least one enabled administrator must remain.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RecordId"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/UserUpdate"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated record identifier and version",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/VersionedRecord"}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/InvalidRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      },
+      "delete": {
+        "summary": "Delete a user",
+        "description": "Requires identity.manage in the current workspace. Soft deletion retains the historical actor and revokes active sessions.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RecordId"},
+          {"$ref": "#/components/parameters/Version"}
+        ],
+        "responses": {
+          "204": {
+            "description": "User deleted"
+          },
+          "400": {"$ref": "#/components/responses/InvalidRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/v1/identity/roles": {
+      "get": {
+        "summary": "List roles",
+        "description": "Requires identity.manage. Search matches role names in the current workspace.",
+        "parameters": [
+          {"$ref": "#/components/parameters/Page"},
+          {"$ref": "#/components/parameters/PageSize"},
+          {"$ref": "#/components/parameters/Search"},
+          {"$ref": "#/components/parameters/SortDirection"},
+          {"$ref": "#/components/parameters/CreatedBy"},
+          {"$ref": "#/components/parameters/UpdatedBy"},
+          {"$ref": "#/components/parameters/CreatedFrom"},
+          {"$ref": "#/components/parameters/CreatedToExclusive"},
+          {"$ref": "#/components/parameters/UpdatedFrom"},
+          {"$ref": "#/components/parameters/UpdatedToExclusive"},
+          {"$ref": "#/components/parameters/RoleSort"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Workspace page and counts",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/RolePage"}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/InvalidRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      },
+      "post": {
+        "summary": "Create a role",
+        "description": "Requires identity.manage in the current workspace.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/RoleDefinition"}
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "New record identifier and version",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/VersionedRecord"}
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "Path of the created record.",
+                "schema": {
+                  "type": "string",
+                  "format": "uri-reference"
+                }
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/InvalidRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/v1/identity/roles/{id}": {
+      "get": {
+        "summary": "Read a role",
+        "description": "Requires identity.manage in the current workspace.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RecordId"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped record with audit fields",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/RoleDetails"}
+              }
+            }
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/EmptyNotFound"}
+        }
+      },
+      "put": {
+        "summary": "Update a role",
+        "description": "Requires identity.manage in the current workspace. The last enabled administrator must retain identity.manage. Roles assigned to service accounts cannot acquire identity.manage.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RecordId"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/RoleUpdate"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated record identifier and version",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/VersionedRecord"}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/InvalidRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      },
+      "delete": {
+        "summary": "Delete an unused role",
+        "description": "Requires identity.manage in the current workspace. A role that remains assigned cannot be deleted.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RecordId"},
+          {"$ref": "#/components/parameters/Version"}
+        ],
+        "responses": {
+          "204": {
+            "description": "Role deleted"
+          },
+          "400": {"$ref": "#/components/responses/InvalidRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/v1/identity/services": {
+      "get": {
+        "summary": "List service accounts",
+        "description": "Requires identity.manage. Search matches username, display name or role name in the current workspace.",
+        "parameters": [
+          {"$ref": "#/components/parameters/Page"},
+          {"$ref": "#/components/parameters/PageSize"},
+          {"$ref": "#/components/parameters/Search"},
+          {"$ref": "#/components/parameters/SortDirection"},
+          {"$ref": "#/components/parameters/CreatedBy"},
+          {"$ref": "#/components/parameters/UpdatedBy"},
+          {"$ref": "#/components/parameters/CreatedFrom"},
+          {"$ref": "#/components/parameters/CreatedToExclusive"},
+          {"$ref": "#/components/parameters/UpdatedFrom"},
+          {"$ref": "#/components/parameters/UpdatedToExclusive"},
+          {"$ref": "#/components/parameters/AccountSort"},
+          {"$ref": "#/components/parameters/AccountStatus"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Workspace page and counts",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/AccountPage"}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/InvalidRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      },
+      "post": {
+        "summary": "Create a service account",
+        "description": "Requires identity.manage. Service roles may include registry.read and kinematics.use only. Credentials expire after 30 days.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/AccountCreate"}
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Service credential and record version",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/ServiceGrant"}
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "Path of the created record.",
+                "schema": {
+                  "type": "string",
+                  "format": "uri-reference"
+                }
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/InvalidRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/v1/identity/services/{id}": {
+      "get": {
+        "summary": "Read a service account",
+        "description": "Requires identity.manage in the current workspace.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RecordId"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoped record with audit fields",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/AccountDetails"}
+              }
+            }
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/EmptyNotFound"}
+        }
+      },
+      "delete": {
+        "summary": "Disable a service account",
+        "description": "Requires identity.manage in the current workspace. Revokes service credentials. The disabled account remains in the service directory.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RecordId"},
+          {"$ref": "#/components/parameters/Version"}
+        ],
+        "responses": {
+          "204": {
+            "description": "Service account disabled"
+          },
+          "400": {"$ref": "#/components/responses/InvalidRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/v1/identity/services/{id}/rotate": {
+      "post": {
+        "summary": "Rotate a service credential",
+        "description": "Requires identity.manage in the current workspace. Rotation invalidates the old credential immediately.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RecordId"}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/ServiceRotation"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Replacement credential and record version",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/ServiceGrant"}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/InvalidRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/v1/identity/password/change": {
+      "post": {
+        "summary": "Change your password",
+        "description": "Available to signed-in human users. Verifies the current password and revokes all your sessions.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/PasswordChange"}
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Password changed. Sign in again."
+          },
+          "400": {"$ref": "#/components/responses/InvalidRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "429": {"$ref": "#/components/responses/RateLimited"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/v1/identity/users/{id}/recovery": {
+      "post": {
+        "summary": "Issue a password recovery token",
+        "description": "Requires identity.manage. Only another enabled human user in this workspace is eligible. Deliver the single-use token through a secure channel. It expires after 15 minutes and replaces any prior token.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RecordId"}
+        ],
+        "responses": {
+          "200": {
+            "description": "One-time recovery token and expiry",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/RecoveryGrant"}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/InvalidRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/v1/identity/password/reset": {
+      "post": {
+        "summary": "Redeem a password recovery token",
+        "description": "Requires a valid, unexpired recovery token. Successful redemption revokes all sessions for the account.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/PasswordReset"}
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Password reset. Sign in again."
+          },
+          "400": {"$ref": "#/components/responses/InvalidRequest"},
+          "429": {"$ref": "#/components/responses/RateLimited"},
+          "409": {"$ref": "#/components/responses/Conflict"}
+        }
+      }
+    },
+    "/api/v1/identity/sessions": {
+      "get": {
+        "summary": "List active sessions",
+        "description": "Human users can manage their own sessions. Managing another user’s sessions requires identity.manage in the same workspace.",
+        "parameters": [
+          {"$ref": "#/components/parameters/Page"},
+          {"$ref": "#/components/parameters/PageSize"},
+          {"$ref": "#/components/parameters/SessionUser"},
+          {"$ref": "#/components/parameters/SessionSort"},
+          {"$ref": "#/components/parameters/SessionDirection"}
+        ],
+        "responses": {
+          "200": {
+            "description": "Active sessions without bearer credentials",
+            "content": {
+              "application/json": {
+                "schema": {"$ref": "#/components/schemas/SessionPage"}
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/InvalidRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      }
+    },
+    "/api/v1/identity/sessions/{id}": {
+      "delete": {
+        "summary": "Revoke one session",
+        "description": "Human users can manage their own sessions. Managing another user’s sessions requires identity.manage in the same workspace.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RecordId"}
+        ],
+        "responses": {
+          "204": {
+            "description": "Session revoked"
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"}
+        }
+      }
+    },
+    "/api/v1/identity/users/{id}/sessions": {
+      "delete": {
+        "summary": "Revoke all sessions for a user",
+        "description": "Requires identity.manage in the current workspace. The target must be a human account.",
+        "parameters": [
+          {"$ref": "#/components/parameters/RecordId"}
+        ],
+        "responses": {
+          "204": {
+            "description": "All user sessions revoked"
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"$ref": "#/components/responses/NotFound"}
         }
       }
     }
@@ -333,30 +851,12 @@
               "inactive"
             ]
           },
-          "createdBy": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "updatedBy": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "createdFrom": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "createdToExclusive": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedFrom": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedToExclusive": {
-            "type": "string",
-            "format": "date-time"
-          }
+          "createdBy": {"type": "string", "format": "uuid"},
+          "updatedBy": {"type": "string", "format": "uuid"},
+          "createdFrom": {"type": "string", "format": "date-time"},
+          "createdToExclusive": {"type": "string", "format": "date-time"},
+          "updatedFrom": {"type": "string", "format": "date-time"},
+          "updatedToExclusive": {"type": "string", "format": "date-time"}
         }
       },
       "AssetListItem": {
@@ -374,14 +874,8 @@
           "version"
         ],
         "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "siteId": {
-            "type": "string",
-            "format": "uuid"
-          },
+          "id": {"type": "string", "format": "uuid"},
+          "siteId": {"type": "string", "format": "uuid"},
           "code": {
             "type": "string",
             "maxLength": 64
@@ -398,26 +892,11 @@
               "inactive"
             ]
           },
-          "createdBy": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "updatedBy": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "version": {
-            "type": "string",
-            "format": "uuid"
-          }
+          "createdBy": {"type": "string", "format": "uuid"},
+          "createdAt": {"type": "string", "format": "date-time"},
+          "updatedBy": {"type": "string", "format": "uuid"},
+          "updatedAt": {"type": "string", "format": "date-time"},
+          "version": {"type": "string", "format": "uuid"}
         }
       },
       "AssetListResponse": {
@@ -432,9 +911,7 @@
         "properties": {
           "items": {
             "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AssetListItem"
-            }
+            "items": {"$ref": "#/components/schemas/AssetListItem"}
           },
           "page": {
             "type": "integer",
@@ -521,10 +998,7 @@
             "type": "string",
             "pattern": "^[0-9a-f]{64}$"
           },
-          "expiresAt": {
-            "type": "string",
-            "format": "date-time"
-          }
+          "expiresAt": {"type": "string", "format": "date-time"}
         }
       },
       "SessionIdentity": {
@@ -534,30 +1008,375 @@
           "displayName",
           "organizationId",
           "workspaceId",
-          "permissions"
+          "permissions",
+          "isService"
         ],
         "properties": {
-          "actorId": {
-            "type": "string",
-            "format": "uuid"
-          },
+          "actorId": {"type": "string", "format": "uuid"},
           "displayName": {
             "type": "string"
           },
-          "organizationId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "workspaceId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "permissions": {
-            "type": "array",
-            "items": {
-              "type": "string"
+          "organizationId": {"type": "string", "format": "uuid"},
+          "workspaceId": {"type": "string", "format": "uuid"},
+          "permissions": {"$ref": "#/components/schemas/Permissions"},
+          "isService": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Username": {
+        "type": "string",
+        "minLength": 3,
+        "maxLength": 100,
+        "pattern": "^[a-zA-Z0-9._@-]+$",
+        "description": "Usernames are stored in lowercase."
+      },
+      "DisplayName": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "NewPassword": {
+        "type": "string",
+        "minLength": 15,
+        "maxLength": 128,
+        "format": "password",
+        "writeOnly": true
+      },
+      "Permissions": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "enum": [
+            "identity.manage",
+            "registry.read",
+            "kinematics.use"
+          ]
+        },
+        "uniqueItems": true
+      },
+      "VersionedRecord": {
+        "type": "object",
+        "required": [
+          "id",
+          "version"
+        ],
+        "properties": {
+          "id": {"type": "string", "format": "uuid"},
+          "version": {"type": "string", "format": "uuid"}
+        }
+      },
+      "RecordAudit": {
+        "type": "object",
+        "required": [
+          "id",
+          "createdBy",
+          "createdAt",
+          "updatedBy",
+          "updatedAt",
+          "version"
+        ],
+        "properties": {
+          "id": {"type": "string", "format": "uuid"},
+          "createdBy": {"type": "string", "format": "uuid"},
+          "createdAt": {"type": "string", "format": "date-time"},
+          "updatedBy": {"type": "string", "format": "uuid"},
+          "updatedAt": {"type": "string", "format": "date-time"},
+          "version": {"type": "string", "format": "uuid"}
+        }
+      },
+      "AccountDetails": {
+        "allOf": [
+          {"$ref": "#/components/schemas/RecordAudit"},
+          {
+            "type": "object",
+            "required": [
+              "username",
+              "displayName",
+              "roleId",
+              "roleName",
+              "enabled"
+            ],
+            "properties": {
+              "username": {"$ref": "#/components/schemas/Username"},
+              "displayName": {"$ref": "#/components/schemas/DisplayName"},
+              "roleId": {"type": "string", "format": "uuid"},
+              "roleName": {
+                "type": "string"
+              },
+              "enabled": {
+                "type": "boolean"
+              }
             }
           }
+        ]
+      },
+      "RoleDefinition": {
+        "type": "object",
+        "required": [
+          "name",
+          "permissions"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "permissions": {"$ref": "#/components/schemas/Permissions"}
+        }
+      },
+      "RoleDetails": {
+        "allOf": [
+          {"$ref": "#/components/schemas/RecordAudit"},
+          {"$ref": "#/components/schemas/RoleDefinition"}
+        ]
+      },
+      "RoleUpdate": {
+        "allOf": [
+          {"$ref": "#/components/schemas/RoleDefinition"},
+          {
+            "type": "object",
+            "required": [
+              "version"
+            ],
+            "properties": {
+              "version": {"type": "string", "format": "uuid"}
+            }
+          }
+        ]
+      },
+      "UserCreate": {
+        "allOf": [
+          {"$ref": "#/components/schemas/AccountCreate"},
+          {
+            "type": "object",
+            "required": [
+              "password"
+            ],
+            "properties": {
+              "password": {"$ref": "#/components/schemas/NewPassword"}
+            }
+          }
+        ]
+      },
+      "UserUpdate": {
+        "type": "object",
+        "required": [
+          "displayName",
+          "roleId",
+          "enabled",
+          "version"
+        ],
+        "properties": {
+          "displayName": {"$ref": "#/components/schemas/DisplayName"},
+          "roleId": {"type": "string", "format": "uuid"},
+          "enabled": {
+            "type": "boolean"
+          },
+          "version": {"type": "string", "format": "uuid"}
+        }
+      },
+      "Profile": {
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "displayName",
+          "version"
+        ],
+        "properties": {
+          "id": {"type": "string", "format": "uuid"},
+          "username": {"$ref": "#/components/schemas/Username"},
+          "displayName": {"$ref": "#/components/schemas/DisplayName"},
+          "version": {"type": "string", "format": "uuid"}
+        }
+      },
+      "ProfileUpdate": {
+        "type": "object",
+        "required": [
+          "displayName",
+          "version"
+        ],
+        "properties": {
+          "displayName": {"$ref": "#/components/schemas/DisplayName"},
+          "version": {"type": "string", "format": "uuid"}
+        }
+      },
+      "ServiceRotation": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {"type": "string", "format": "uuid"}
+        }
+      },
+      "ServiceGrant": {
+        "allOf": [
+          {"$ref": "#/components/schemas/VersionedRecord"},
+          {"$ref": "#/components/schemas/IssuedSession"}
+        ],
+        "description": "The new bearer credential is returned once. Directory reads never include this token."
+      },
+      "PasswordChange": {
+        "type": "object",
+        "required": [
+          "currentPassword",
+          "newPassword"
+        ],
+        "properties": {
+          "currentPassword": {
+            "type": "string",
+            "maxLength": 128,
+            "format": "password",
+            "writeOnly": true
+          },
+          "newPassword": {"$ref": "#/components/schemas/NewPassword"}
+        }
+      },
+      "RecoveryGrant": {
+        "type": "object",
+        "required": [
+          "token",
+          "expiresAt"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "expiresAt": {"type": "string", "format": "date-time"}
+        }
+      },
+      "PasswordReset": {
+        "type": "object",
+        "required": [
+          "token",
+          "newPassword"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "writeOnly": true
+          },
+          "newPassword": {"$ref": "#/components/schemas/NewPassword"}
+        }
+      },
+      "ActiveSession": {
+        "type": "object",
+        "required": [
+          "id",
+          "issuedAt",
+          "expiresAt",
+          "isCurrent"
+        ],
+        "properties": {
+          "id": {"type": "string", "format": "uuid"},
+          "issuedAt": {"type": "string", "format": "date-time"},
+          "expiresAt": {"type": "string", "format": "date-time"},
+          "isCurrent": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PageMetadata": {
+        "type": "object",
+        "required": [
+          "page",
+          "pageSize",
+          "totalCount",
+          "unfilteredCount"
+        ],
+        "properties": {
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "enum": [
+              10,
+              25,
+              50,
+              100
+            ]
+          },
+          "totalCount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "unfilteredCount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "AccountPage": {
+        "allOf": [
+          {"$ref": "#/components/schemas/PageMetadata"},
+          {
+            "type": "object",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {"$ref": "#/components/schemas/AccountDetails"}
+              }
+            }
+          }
+        ]
+      },
+      "RolePage": {
+        "allOf": [
+          {"$ref": "#/components/schemas/PageMetadata"},
+          {
+            "type": "object",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {"$ref": "#/components/schemas/RoleDetails"}
+              }
+            }
+          }
+        ]
+      },
+      "SessionPage": {
+        "allOf": [
+          {"$ref": "#/components/schemas/PageMetadata"},
+          {
+            "type": "object",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {"$ref": "#/components/schemas/ActiveSession"}
+              }
+            }
+          }
+        ]
+      },
+      "AccountCreate": {
+        "type": "object",
+        "required": [
+          "username",
+          "displayName",
+          "roleId"
+        ],
+        "properties": {
+          "username": {"$ref": "#/components/schemas/Username"},
+          "displayName": {"$ref": "#/components/schemas/DisplayName"},
+          "roleId": {"type": "string", "format": "uuid"}
         }
       }
     },
@@ -566,6 +1385,227 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "opaque"
+      }
+    },
+    "responses": {
+      "InvalidRequest": {
+        "description": "Malformed or invalid request.",
+        "content": {
+          "application/problem+json": {
+            "schema": {"$ref": "#/components/schemas/ProblemDetails"}
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "A valid, active session is required."
+      },
+      "Forbidden": {
+        "description": "This identity cannot perform the operation."
+      },
+      "EmptyNotFound": {
+        "description": "No matching record in the authorized scope."
+      },
+      "NotFound": {
+        "description": "No matching record in the authorized scope.",
+        "content": {
+          "application/problem+json": {
+            "schema": {"$ref": "#/components/schemas/ProblemDetails"}
+          }
+        }
+      },
+      "Conflict": {
+        "description": "The record changed, a unique value is in use, or the operation would violate an identity constraint.",
+        "content": {
+          "application/problem+json": {
+            "schema": {"$ref": "#/components/schemas/ProblemDetails"}
+          }
+        }
+      },
+      "RateLimited": {
+        "description": "Request limit exceeded. Try again later."
+      }
+    },
+    "parameters": {
+      "Page": {
+        "name": "page",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1
+        }
+      },
+      "PageSize": {
+        "name": "pageSize",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "enum": [
+            10,
+            25,
+            50,
+            100
+          ],
+          "default": 25
+        }
+      },
+      "Search": {
+        "name": "search",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "maxLength": 100
+        }
+      },
+      "SortDirection": {
+        "name": "sortDirection",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "asc",
+            "desc"
+          ],
+          "default": "asc"
+        }
+      },
+      "CreatedBy": {
+        "name": "createdBy",
+        "in": "query",
+        "required": false,
+        "schema": {"type": "string", "format": "uuid"}
+      },
+      "UpdatedBy": {
+        "name": "updatedBy",
+        "in": "query",
+        "required": false,
+        "schema": {"type": "string", "format": "uuid"}
+      },
+      "CreatedFrom": {
+        "name": "createdFrom",
+        "in": "query",
+        "required": false,
+        "schema": {"type": "string", "format": "date-time"},
+        "description": "Inclusive timestamp with an explicit offset."
+      },
+      "CreatedToExclusive": {
+        "name": "createdToExclusive",
+        "in": "query",
+        "required": false,
+        "schema": {"type": "string", "format": "date-time"},
+        "description": "Exclusive timestamp with an explicit offset."
+      },
+      "UpdatedFrom": {
+        "name": "updatedFrom",
+        "in": "query",
+        "required": false,
+        "schema": {"type": "string", "format": "date-time"},
+        "description": "Inclusive timestamp with an explicit offset."
+      },
+      "UpdatedToExclusive": {
+        "name": "updatedToExclusive",
+        "in": "query",
+        "required": false,
+        "schema": {"type": "string", "format": "date-time"},
+        "description": "Exclusive timestamp with an explicit offset."
+      },
+      "RecordId": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": {"type": "string", "format": "uuid"}
+      },
+      "AccountSort": {
+        "name": "sortBy",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "username",
+            "displayName",
+            "roleName",
+            "enabled",
+            "roleId",
+            "createdAt",
+            "updatedAt",
+            "createdBy",
+            "updatedBy"
+          ],
+          "default": "username"
+        }
+      },
+      "RoleSort": {
+        "name": "sortBy",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "name",
+            "createdAt",
+            "updatedAt",
+            "createdBy",
+            "updatedBy"
+          ],
+          "default": "name"
+        }
+      },
+      "AccountStatus": {
+        "name": "status",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "enabled",
+            "disabled"
+          ]
+        }
+      },
+      "Version": {
+        "name": "version",
+        "in": "query",
+        "required": true,
+        "description": "Use the current record version returned by the API.",
+        "schema": {"type": "string", "format": "uuid"}
+      },
+      "SessionUser": {
+        "name": "userId",
+        "in": "query",
+        "required": false,
+        "description": "Defaults to the signed-in user. Selecting another user requires identity.manage.",
+        "schema": {"type": "string", "format": "uuid"}
+      },
+      "SessionSort": {
+        "name": "sortBy",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "issuedAt",
+            "expiresAt"
+          ],
+          "default": "issuedAt"
+        }
+      },
+      "SessionDirection": {
+        "name": "sortDirection",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "asc",
+            "desc"
+          ],
+          "default": "desc"
+        }
       }
     }
   },

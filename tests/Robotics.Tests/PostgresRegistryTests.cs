@@ -36,6 +36,29 @@ public sealed class PostgresRegistryTests
     }
 
     [Fact]
+    public async Task Administration_migration_preserves_an_existing_administrator_and_audit_history()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await using var context = database.Open();
+        await context.GetService<IMigrator>().MigrateAsync("20261220000300_LocalIdentity");
+        await using var source = NpgsqlDataSource.Create(database.ConnectionString);
+        var scope = new RecordScope(Guid.NewGuid(), Guid.NewGuid());
+        var identity = new PostgresLocalIdentity(source, new TestClock(Now));
+        await identity.BootstrapAsync(scope, "existing", "Existing Administrator", IdentityHarness.AdminPassword);
+        var actorId = await context.Actors.Select(a => a.Id).SingleAsync();
+
+        await context.Database.MigrateAsync();
+        var login = Assert.IsType<IssuedSession>(await identity.SignInAsync("existing", IdentityHarness.AdminPassword));
+        var actor = Assert.IsType<SessionPrincipal>(await identity.AuthenticateAsync(login.Token));
+        Assert.Equal(scope, actor.Scope);
+        Assert.Equal(actorId, actor.ActorId);
+        Assert.True(actor.HasPermission(Permissions.IdentityManage));
+        Assert.False(actor.IsService);
+        await using var audit = source.CreateCommand("SELECT actor_id FROM identity_events WHERE action='bootstrap'");
+        Assert.Equal(actorId, (Guid)(await audit.ExecuteScalarAsync())!);
+    }
+
+    [Fact]
     public async Task Bootstrap_login_permissions_expiry_and_revocation_are_persisted()
     {
         await using var database = await TestDatabase.CreateAsync();
@@ -214,7 +237,7 @@ public sealed class PostgresRegistryTests
         context.ChangeTracker.Clear();
         await context.Database.MigrateAsync();
         await context.Database.MigrateAsync();
-        Assert.Equal(3, (await context.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(4, (await context.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Equal("Before upgrade", (await store.FindAsync<AssetRecord>(scope, asset.Id))!.Name);
 
         await using var connection = new NpgsqlConnection(database.ConnectionString);
@@ -334,43 +357,4 @@ public sealed class PostgresRegistryTests
         await store.SaveAsync(scope, Guid.NewGuid());
         return (actor, site.Id);
     }
-
-    private sealed class TestDatabase : IAsyncDisposable
-    {
-        private readonly string admin;
-        private readonly string name;
-        public string ConnectionString { get; }
-
-        private TestDatabase(string admin, string name)
-        {
-            this.admin = admin;
-            this.name = name;
-            ConnectionString = new NpgsqlConnectionStringBuilder(admin) { Database = name, Pooling = false }.ConnectionString;
-        }
-
-        public static async Task<TestDatabase> CreateAsync()
-        {
-            var configured = Environment.GetEnvironmentVariable("AXONFORGE_TEST_POSTGRES")
-                ?? throw new InvalidOperationException("AXONFORGE_TEST_POSTGRES must point to a disposable PostgreSQL test server with CREATE DATABASE permission.");
-            var admin = new NpgsqlConnectionStringBuilder(configured) { Pooling = false }.ConnectionString;
-            var name = "axonforge_r02_" + Guid.NewGuid().ToString("N");
-            await using var connection = new NpgsqlConnection(admin);
-            await connection.OpenAsync();
-            await using var command = new NpgsqlCommand($"CREATE DATABASE \"{name}\"", connection);
-            await command.ExecuteNonQueryAsync();
-            return new TestDatabase(admin, name);
-        }
-
-        public RegistryDbContext Open() => new(new DbContextOptionsBuilder<RegistryDbContext>()
-            .UseNpgsql(ConnectionString).Options);
-
-        public async ValueTask DisposeAsync()
-        {
-            await using var connection = new NpgsqlConnection(admin);
-            await connection.OpenAsync();
-            await using var command = new NpgsqlCommand($"DROP DATABASE \"{name}\" WITH (FORCE)", connection);
-            await command.ExecuteNonQueryAsync();
-        }
-    }
 }
-
