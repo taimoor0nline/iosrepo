@@ -25,7 +25,7 @@ CorePlatform's existing README describes a reusable control plane per product de
 
 Existing: native/, src/Robotics.Api/, src/Robotics.Domain/, src/Robotics.Application/, src/Robotics.Infrastructure/, tests/Robotics.Tests/.
 
-R02 supplies the scoped PostgreSQL registry, migrations, audit evidence and application/query contracts with explicit dependency direction. Actor/workspace anchors are not an identity provider. Registry HTTP routes stay unmapped until R03. R04 introduces the Next.js frontend and shared components. Later runtime crates will isolate transport, model, numerical algorithms and safety interfaces where the need is demonstrated. Do not scatter empty projects or fake modules.
+R02 supplies the scoped PostgreSQL registry, migrations, audit evidence and application/query contracts with explicit dependency direction. Actor/workspace anchors are not an identity provider. R03 supplies [standalone administration](../api/local-identity.md), credential and session management, and authenticated asset reads. Other registry operations remain unmapped. R04 introduces the Next.js frontend and shared components. Later runtime crates will isolate transport, model, numerical algorithms and safety interfaces where the need is demonstrated. Do not scatter empty projects or fake modules.
 
 ## Safety and validation
 

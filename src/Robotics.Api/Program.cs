@@ -1,51 +1,40 @@
 using Microsoft.EntityFrameworkCore;
 using Robotics.Api;
-using Robotics.Application.Lists;
-using Robotics.Application.Persistence;
+using Robotics.Api.Identity;
+using Robotics.Application.Identity;
+using Robotics.Domain.Records;
 using Robotics.Infrastructure.Persistence;
 
-var migrate = args.Contains("--migrate", StringComparer.Ordinal);
-var builder = WebApplication.CreateBuilder(args.Where(x => x != "--migrate").ToArray());
-builder.Services.AddProblemDetails();
-builder.Services.AddOpenApi();
-var registryConnection = builder.Configuration.GetConnectionString("Registry");
-if (!string.IsNullOrWhiteSpace(registryConnection))
+var commands = args.Where(x => x is "--migrate" or "--bootstrap-identity" or "--recover-admin").ToArray();
+if (commands.Length > 1) throw new InvalidOperationException("Run one maintenance command at a time.");
+await using var app = RoboticsWebApp.Build(args.Where(x => !commands.Contains(x)).ToArray());
+if (commands.Length == 0)
 {
-    builder.Services.AddDbContext<RegistryDbContext>(options => options.UseNpgsql(registryConnection));
-    builder.Services.AddScoped<IRegistryStore, RegistryStore>();
-    builder.Services.AddScoped<IAssetListReader, AssetListReader>();
-}
-if (migrate && string.IsNullOrWhiteSpace(registryConnection))
-    throw new InvalidOperationException("Set ConnectionStrings__Registry before running migrations.");
-builder.Services.AddHttpClient<EngineClient>(client =>
-{
-    client.BaseAddress = new Uri(builder.Configuration["ROBOTICS_ENGINE_URL"] ?? "http://127.0.0.1:5081");
-    client.Timeout = TimeSpan.FromSeconds(3);
-});
-var app = builder.Build();
-if (migrate)
-{
-    await using var scope = app.Services.CreateAsyncScope();
-    await scope.ServiceProvider.GetRequiredService<RegistryDbContext>().Database.MigrateAsync();
+    await app.RunAsync();
     return;
 }
-app.UseExceptionHandler();
-if (app.Environment.IsDevelopment()) app.MapOpenApi();
-// Registry HTTP routes remain unmapped until verified identity and authorization are implemented in R03.
-app.MapPost("/kinematics/forward", async (ArmRequest arm, EngineClient engine, CancellationToken ct) =>
+
+if (string.IsNullOrWhiteSpace(app.Configuration.GetConnectionString("Registry")))
+    throw new InvalidOperationException("Set ConnectionStrings__Registry before running maintenance commands.");
+await using var scope = app.Services.CreateAsyncScope();
+switch (commands[0])
 {
-    if (!arm.IsValid()) return Results.BadRequest("Lengths must be positive and all inputs finite.");
-    try
-    {
-        using var response = await engine.ForwardAsync(arm, ct);
-        if (response.StatusCode == System.Net.HttpStatusCode.BadRequest)
-            return Results.BadRequest("Invalid kinematics input.");
-        if (!response.IsSuccessStatusCode) return Results.StatusCode(502);
-        var position = await response.Content.ReadFromJsonAsync<Position>(cancellationToken: ct);
-        return position is null ? Results.StatusCode(502) : Results.Ok(position);
-    }
-    catch (HttpRequestException) { return Results.StatusCode(503); }
-    catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return Results.StatusCode(504); }
-    catch (System.Text.Json.JsonException) { return Results.StatusCode(502); }
-});
-app.Run();
+    case "--migrate":
+        await scope.ServiceProvider.GetRequiredService<RegistryDbContext>().Database.MigrateAsync();
+        break;
+    case "--bootstrap-identity":
+        await app.BootstrapLocalIdentityAsync();
+        break;
+    case "--recover-admin":
+        if (Console.IsOutputRedirected)
+            throw new InvalidOperationException("Run recovery at a private interactive console without output redirection.");
+        static string Required(string key) => Environment.GetEnvironmentVariable(key)
+            ?? throw new InvalidOperationException($"Set {key} before recovering access.");
+        var workspace = new RecordScope(Guid.Parse(Required("AXONFORGE_RECOVERY_ORG")),
+            Guid.Parse(Required("AXONFORGE_RECOVERY_WORKSPACE")));
+        var recovery = scope.ServiceProvider.GetRequiredService<IOfflinePasswordRecovery>();
+        var issued = await recovery.IssueOfflineAsync(workspace, Required("AXONFORGE_RECOVERY_USERNAME"));
+        Console.WriteLine($"Single-use recovery token expiring {issued.ExpiresAt:O}");
+        Console.WriteLine(issued.Token);
+        break;
+}

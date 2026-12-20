@@ -1,3 +1,4 @@
+#nullable enable annotations
 using Robotics.Application.Lists;
 using Robotics.Domain.Assets;
 using Robotics.Domain.Records;
