@@ -26,3 +26,14 @@ fn bounded_queue_preserves_all_pending_records_and_sequence_at_capacity() {
     assert_eq!(resumed.pending.last().unwrap().sequence,65);
     assert_eq!(resumed.pending.first().unwrap().sequence,11);
 }
+
+#[test]
+fn persisted_capacity_is_bounded_and_cannot_discard_pending_data() {
+    let mut queue=Queue::default();
+    assert!(queue.set_limit(63).is_err());
+    assert!(queue.set_limit(4097).is_err());
+    queue.set_limit(1024).unwrap();
+    let restored:Queue=serde_json::from_slice(&serde_json::to_vec(&queue).unwrap()).unwrap();
+    assert_eq!(restored.limit(),1024);
+    assert!(restored.valid());
+}

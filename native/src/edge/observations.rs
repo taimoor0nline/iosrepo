@@ -5,6 +5,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub const MAX_PENDING: usize = 64;
+pub const MAX_QUEUE_LIMIT: usize = 4096;
+fn default_limit()->usize { MAX_PENDING }
 pub const MAX_CHANNELS: usize = 200;
 pub const UPLOAD_BATCH: usize = 10;
 
@@ -67,17 +69,27 @@ pub struct Cursor {
     observed_at: DateTime<Utc>,
 }
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Queue {
     pub pending: Vec<Observation>,
     sequence: u64,
     cursors: Vec<Cursor>,
+    #[serde(default = "default_limit")]
+    limit: usize,
+}
+impl Default for Queue {
+    fn default()->Self { Self {pending:Vec::new(),sequence:0,cursors:Vec::new(),limit:MAX_PENDING} }
 }
 
 impl Queue {
+    pub fn limit(&self)->usize { self.limit }
+    pub fn set_limit(&mut self,limit:usize)->Result<(),&'static str>{
+        if !(MAX_PENDING..=MAX_QUEUE_LIMIT).contains(&limit)||limit<self.pending.len(){return Err("Queue limit must be 64–4096 and not below pending count")}
+        self.limit=limit;Ok(())
+    }
     pub fn due(&self, channel:&Channel, now:DateTime<Utc>) -> bool {
-        self.pending.len() < MAX_PENDING && !self.cursors.iter().any(|c|
+        self.pending.len() < self.limit && !self.cursors.iter().any(|c|
             c.channel_id == channel.id && c.revision == channel.approved_revision &&
             now < c.observed_at + Duration::seconds(channel.min_interval_seconds as i64))
     }
@@ -88,7 +100,7 @@ impl Queue {
         }
         let channel = lease.channels.iter().find(|c| c.id == sample.channel_id &&
             c.approved_revision == sample.approved_revision).ok_or("Channel revision is not approved for this gateway")?;
-        if self.pending.len() >= MAX_PENDING { return Err("Observation queue full; retry after upload"); }
+        if self.pending.len() >= self.limit { return Err("Observation queue full; retry after upload"); }
         if !sample.value.is_finite() || !matches!(sample.quality.as_str(), "good"|"uncertain"|"bad") ||
             sample.observed_at < now - Duration::days(7) || sample.observed_at > now + Duration::minutes(5) {
             return Err("Invalid observation envelope");
@@ -110,7 +122,7 @@ impl Queue {
     }
 
     pub fn valid(&self) -> bool {
-        self.pending.len() <= MAX_PENDING && self.cursors.len() <= MAX_CHANNELS && self.sequence <= i64::MAX as u64 &&
+        (MAX_PENDING..=MAX_QUEUE_LIMIT).contains(&self.limit) && self.pending.len() <= self.limit && self.cursors.len() <= MAX_CHANNELS && self.sequence <= i64::MAX as u64 &&
             self.pending.iter().all(|o| o.sequence > 0 && o.sequence <= self.sequence &&
                 !o.channel_id.is_nil() && !o.approved_revision.is_nil() && o.value.is_finite() &&
                 matches!(o.quality.as_str(),"good"|"uncertain"|"bad")) &&

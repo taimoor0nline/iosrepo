@@ -3,11 +3,29 @@ fn run()->Result<(),String>{
     use std::{env,fs,io::{self, BufRead, Read},path::PathBuf,thread,time::Duration};
     use p256::{ecdsa::VerifyingKey,pkcs8::DecodePublicKey};
     use robotics_engine::edge::{client::EdgeClient,connectors::Connectors,observations::Sample,state::{cycle,State,Store,Outcome}};
-    let command=env::args().nth(1).ok_or("Use enroll, queue, collect, once or run")?;
-    if env::args().len()!=2{return Err("Use enroll, queue, collect, once or run; credentials are never command arguments".into())}
+    let command=env::args().nth(1).ok_or("Use enroll, queue, queue-status, queue-quarantine, queue-configure, collect, once or run")?;
+    if env::args().len()!=2{return Err("Use enroll, queue, queue-status, queue-quarantine, queue-configure, collect, once or run; credentials are never command arguments".into())}
     let required=|name:&str|env::var(name).map_err(|_|format!("Set {name}"));
     let root=PathBuf::from(required("AXONFORGE_EDGE_STATE_DIR")?);
     let store=Store::open(&root)?;
+    if matches!(command.as_str(),"queue-status"|"queue-quarantine"|"queue-configure") {
+        let mut state=store.read()?.ok_or("Enroll gateway before inspection")?;
+        if command=="queue-status" {println!("{}",state.queue_status());return Ok(())}
+        if command=="queue-configure" {
+            let limit=required("AXONFORGE_EDGE_QUEUE_LIMIT")?.parse::<usize>().map_err(|_|"Invalid queue capacity")?;
+            state.set_queue_limit(&store,limit)?;
+            println!("queue-configured");return Ok(())
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all="camelCase",deny_unknown_fields)]
+        struct Review {sequence:u64,reason_reference:String}
+        let mut input=Vec::new();
+        io::stdin().lock().take(4097).read_to_end(&mut input).map_err(|_|"Cannot read review request")?;
+        if input.len()>4096{return Err("Review request too large".into())}
+        let request:Review=serde_json::from_slice(&input).map_err(|_|"Invalid review request")?;
+        state.quarantine(&store,request.sequence,&request.reason_reference)?;
+        println!("quarantined");return Ok(())
+    }
     let pem=fs::read_to_string(required("AXONFORGE_EDGE_SIGNING_PUBLIC_KEY")?).map_err(|_|"Cannot read pinned signing key")?;
     let pin=VerifyingKey::from_public_key_pem(&pem).map_err(|_|"Invalid pinned P-256 public key")?;
     let ca=env::var_os("AXONFORGE_EDGE_CA").map(fs::read).transpose().map_err(|_|"Cannot read CA certificate")?;
@@ -45,7 +63,7 @@ fn run()->Result<(),String>{
         println!("collected {count}");
         return Ok(());
     }
-    if command!="once" && command!="run"{return Err("Use enroll, queue, collect, once or run".into())}
+    if command!="once" && command!="run"{return Err("Use enroll, queue, queue-status, queue-quarantine, queue-configure, collect, once or run".into())}
     let client=EdgeClient::new(&state.origin,ca.as_deref())?;
     loop{
         let outcome=cycle(&store,&mut state,&client,&pin)?;
