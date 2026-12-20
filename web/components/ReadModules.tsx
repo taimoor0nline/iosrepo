@@ -1,37 +1,100 @@
 "use client";
 import { useState, useEffect } from "react";
-import { Eye, LogOut, Mail } from "lucide-react";
+import { Eye, LogOut, Mail, Pencil, Archive } from "lucide-react";
 import { api, type Asset, type Delivery, type Session } from "../lib/api";
 import { DataTable, auditColumns, timestamp, type Column } from "./DataTable";
-import { PageHeader, IconButton, Modal, ErrorState } from "./Ui";
+import { PageHeader, IconButton, Modal, ErrorState, Field } from "./Ui";
 import { MutationForm, RecordDetails } from "./Forms";
 import { useIdentity } from "./Shell";
+import { Lookup } from "./Workspace";
 export function Assets() {
   const me = useIdentity();
+  const canManage =
+    !me.isPartner &&
+    !me.isService &&
+    me.permissions.includes("identity.manage");
   const [selected, setSelected] = useState<Asset | null>(null);
+  const [action, setAction] = useState<
+    "create" | "edit" | "archive" | "view" | null
+  >(null);
+  const [revision, setRevision] = useState(0);
+  const [code, setCode] = useState(""),
+    [name, setName] = useState(""),
+    [site, setSite] = useState(""),
+    [status, setStatus] = useState("planned");
   const cols: Column<Asset>[] = [
     { key: "code", label: "Code", sort: true, cell: (x) => x.code },
     { key: "name", label: "Name", sort: true, cell: (x) => x.name },
     { key: "status", label: "Status", sort: true, cell: (x) => x.status },
     ...auditColumns<Asset>(),
   ];
+  function open(a: typeof action, x: Asset | null = null) {
+    setSelected(x);
+    setAction(a);
+    setName(x?.name ?? "");
+    setCode(x?.code ?? "");
+    setSite(x?.siteId ?? "");
+    setStatus(x?.status ?? "planned");
+  }
+  function close() {
+    setAction(null);
+    setSelected(null);
+  }
+  async function save() {
+    if (action === "create")
+      await api("assets", "POST", { code, name, siteId: site, status });
+    else if (selected && action === "edit")
+      await api("assets/" + selected.id, "PUT", {
+        name,
+        status,
+        version: selected.version,
+      });
+    else if (selected && action === "archive")
+      await api("assets/" + selected.id + "/archive", "POST", {
+        version: selected.version,
+      });
+    close();
+    setRevision((n) => n + 1);
+  }
   return (
     <>
-      <PageHeader title="Assets" />
+      <PageHeader
+        title="Assets"
+        create={canManage ? () => open("create") : undefined}
+      />
       <DataTable
         endpoint="assets"
         actorNames={!me.isPartner}
         columns={cols}
         sort="code"
         statuses={["planned", "active", "inactive"]}
+        revision={revision}
         actions={(x) => (
-          <IconButton label={"View " + x.code} click={() => setSelected(x)}>
-            <Eye size={16} />
-          </IconButton>
+          <>
+            <IconButton label={"View " + x.code} click={() => open("view", x)}>
+              <Eye size={16} />
+            </IconButton>
+            {canManage && (
+              <IconButton
+                label={"Edit " + x.code}
+                click={() => open("edit", x)}
+              >
+                <Pencil size={16} />
+              </IconButton>
+            )}
+            {canManage && x.status !== "inactive" && (
+              <IconButton
+                label={"Archive " + x.code}
+                click={() => open("archive", x)}
+              >
+                <Archive size={16} />
+              </IconButton>
+            )}
+          </>
         )}
       />
-      {selected && (
-        <Modal title={selected.name} close={() => setSelected(null)}>
+      {action === "view" && selected && (
+        <Modal title={selected.name} close={close}>
           <RecordDetails
             record={selected}
             actorNames={!me.isPartner}
@@ -43,6 +106,68 @@ export function Assets() {
             ]}
           />
         </Modal>
+      )}
+      {(action === "create" || action === "edit") && (
+        <MutationForm
+          title={action === "create" ? "Create asset" : "Edit asset"}
+          close={close}
+          save={save}
+        >
+          {action === "create" && (
+            <>
+              <Field label="Code">
+                <input
+                  required
+                  maxLength={64}
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                />
+              </Field>
+              <Lookup
+                endpoint="workspace/sites"
+                label="Site"
+                value={site}
+                change={setSite}
+              />
+            </>
+          )}
+          <Field label="Name">
+            <input
+              required
+              maxLength={200}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </Field>
+          <Field label="Registration status">
+            <select
+              aria-label="Registration status"
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+            >
+              <option value="planned">Planned</option>
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+            </select>
+          </Field>
+          <p className="text-xs text-muted">
+            Registration status is asset metadata, not permission to operate
+            machinery.
+          </p>
+        </MutationForm>
+      )}
+      {action === "archive" && selected && (
+        <MutationForm
+          title="Archive asset"
+          label="Archive"
+          close={close}
+          save={save}
+        >
+          <p>
+            Mark {selected.code} inactive and retain related channels, telemetry
+            and audit evidence?
+          </p>
+        </MutationForm>
       )}
     </>
   );

@@ -154,7 +154,7 @@ export function WorkspaceContext() {
     </>
   );
 }
-function Lookup({
+export function Lookup({
   endpoint,
   label,
   value,

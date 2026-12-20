@@ -8,6 +8,9 @@ import {
   type CatalogResource,
 } from "./Workspace";
 import Directory from "./Directory";
+import Gateways from "./Gateways";
+import Channels from "./Channels";
+import Observations from "./Observations";
 import { Assets, Sessions, Email } from "./ReadModules";
 export default function Module({
   module,
@@ -31,12 +34,20 @@ export default function Module({
       me.permissions.includes("identity.manage"))
   )
     return <Sessions userId={userId} />;
+  if (
+    module === "observations" &&
+    me.permissions.includes("registry.read") &&
+    !me.isPartner
+  )
+    return <Observations />;
   if (module === "assets" && me.permissions.includes("registry.read"))
     return <Assets />;
   if (me.permissions.includes("identity.manage")) {
     if (module === "users" || module === "roles" || module === "services")
       return <Directory key={module} module={module} />;
     if (module === "email") return <Email />;
+    if (module === "gateways") return <Gateways />;
+    if (module === "channels" && !me.isPartner) return <Channels />;
     if (module === "workspace") return <WorkspaceContext />;
     if (Object.hasOwn(catalog, module))
       return (

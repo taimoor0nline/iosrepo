@@ -47,3 +47,5 @@ mod tests {
         assert!(forward(&Arm { link1: -1.0, link2: 1.0, shoulder: 0.0, elbow: 0.0 }).is_err());
     }
 }
+
+pub mod edge;

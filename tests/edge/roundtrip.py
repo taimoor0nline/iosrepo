@@ -1,0 +1,143 @@
+"""Real API/Rust client TLS round trip; disposable test PostgreSQL only."""
+import http.server
+import json
+import os
+from pathlib import Path
+import secrets
+import ssl
+import subprocess
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+def api(origin, path, method="GET", body=None, scheme=None, token=None, expected=200):
+    headers = {"Accept": "application/json"}
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    if token is not None:
+        headers["Authorization"] = scheme + " " + token
+    req = urllib.request.Request(origin + "/api/v1/" + path, method=method,
+        headers=headers, data=json.dumps(body).encode() if body is not None else None)
+    try:
+        with urllib.request.urlopen(req, timeout=5) as response:
+            assert response.status == expected, (path, response.status)
+            data = response.read()
+            return json.loads(data) if data else None
+    except urllib.error.HTTPError as error:
+        assert error.code == expected, (path, error.code)
+        return None
+
+def main():
+    assert os.environ.get("ConnectionStrings__Registry"), "Use a new disposable database"
+    binary = os.environ.get("AXONFORGE_TEST_API_DLL", "src/Robotics.Api/bin/Debug/net10.0/Robotics.Api.dll")
+    rust = os.environ.get("AXONFORGE_TEST_EDGE_BIN", "native/target/debug/edge-agent")
+    with tempfile.TemporaryDirectory(prefix="axonforge-edge-") as tmp:
+        root = Path(tmp)
+        key = root / "signer.pem"
+        pub = root / "signer.pub.pem"
+        ca_key = root / "ca-key.pem"
+        ca_cert = root / "ca-cert.pem"
+        csr = root / "leaf.csr"
+        ext = root / "leaf.ext"
+        tls_key = root / "tls-key.pem"
+        tls_cert = root / "tls-cert.pem"
+        def openssl(*args):
+            subprocess.run(["openssl", *map(str,args)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        openssl("genpkey","-algorithm","EC","-pkeyopt","ec_paramgen_curve:P-256","-out",key)
+        openssl("pkey","-in",key,"-pubout","-out",pub)
+        openssl("req","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN=AxonForge fixture CA",
+            "-addext","basicConstraints=critical,CA:TRUE","-addext","keyUsage=critical,keyCertSign,cRLSign",
+            "-keyout",ca_key,"-out",ca_cert)
+        openssl("req","-new","-newkey","rsa:2048","-nodes","-subj","/CN=localhost","-keyout",tls_key,"-out",csr)
+        ext.write_text("basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost,IP:127.0.0.1\n")
+        openssl("x509","-req","-in",csr,"-CA",ca_cert,"-CAkey",ca_key,"-CAcreateserial","-days","1",
+            "-extfile",ext,"-out",tls_cert)
+        import socket
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1",0))
+            api_origin = "http://127.0.0.1:" + str(sock.getsockname()[1])
+        env = {**os.environ, "Edge__Enabled": "true", "Edge__SigningKeyPath": str(key),
+            "AXONFORGE_BOOTSTRAP_ORG": str(uuid.uuid4()),"AXONFORGE_BOOTSTRAP_WORKSPACE": str(uuid.uuid4()),
+            "AXONFORGE_BOOTSTRAP_USERNAME": "edge-fixture-" + secrets.token_hex(4),
+            "AXONFORGE_BOOTSTRAP_DISPLAY_NAME": "Edge fixture", "AXONFORGE_BOOTSTRAP_PASSWORD": secrets.token_urlsafe(32),
+            "Logging__LogLevel__Default": "Warning"}
+        # The dedicated edge CI job supplies a fresh PostgreSQL database.
+        # The script only uses the explicitly configured disposable connection.
+        for cmd in ("--migrate","--bootstrap-identity"):
+            subprocess.run(["dotnet",binary,cmd],env=env,check=True,stdout=subprocess.DEVNULL)
+        process = subprocess.Popen(["dotnet",binary,"--urls",api_origin],env=env,stdout=subprocess.DEVNULL)
+        server = None
+        try:
+            for i in range(100):
+                try:
+                    api(api_origin,"identity/me",expected=401)
+                    break
+                except (urllib.error.URLError, ConnectionError):
+                    time.sleep(.1)
+            else:
+                raise AssertionError("API did not start")
+            session = api(api_origin,"identity/login","POST",{"username":env["AXONFORGE_BOOTSTRAP_USERNAME"],"password":env["AXONFORGE_BOOTSTRAP_PASSWORD"]})["token"]
+            site = api(api_origin,"workspace/sites","POST",{"code":"S","name":"Fixture site"},"Bearer",session,201)["id"]
+            reg = api(api_origin,"edge-management","POST",{"siteId":site,"code":"GW","name":"Fixture gateway"},"Bearer",session,201)
+            class Proxy(http.server.BaseHTTPRequestHandler):
+                def log_message(self,*args): pass
+                def forward(self):
+                    size = int(self.headers.get("Content-Length","0"))
+                    assert size <= 65536
+                    data = self.rfile.read(size) if size else None
+                    req = urllib.request.Request(api_origin+self.path,method=self.command,data=data,
+                        headers={k:v for k,v in self.headers.items() if k.lower() in ("authorization","content-type","accept")})
+                    try:
+                        response=urllib.request.urlopen(req,timeout=5)
+                    except urllib.error.HTTPError as e:
+                        response=e
+                    with response:
+                        data=response.read()
+                        self.send_response(response.status)
+                        self.send_header("Content-Type",response.headers.get("Content-Type","application/json"))
+                        self.send_header("Content-Length",str(len(data)))
+                        self.end_headers()
+                        self.wfile.write(data)
+                do_GET = do_POST = forward
+            ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.load_cert_chain(tls_cert,tls_key)
+            def start(port=0):
+                srv=http.server.ThreadingHTTPServer(("127.0.0.1",port),Proxy)
+                srv.socket=ctx.wrap_socket(srv.socket,server_side=True)
+                thread=threading.Thread(target=srv.serve_forever,daemon=True)
+                thread.start()
+                return srv
+            server=start()
+            port=server.server_address[1]
+            state_dir = root / "state"
+            client_env={**os.environ, "AXONFORGE_EDGE_ORIGIN":"https://127.0.0.1:"+str(port),
+                "AXONFORGE_EDGE_SIGNING_PUBLIC_KEY":str(pub),"AXONFORGE_EDGE_CA":str(ca_cert),
+                "AXONFORGE_EDGE_STATE_DIR":str(state_dir)}
+            def run(command, stdin=None):
+                result=subprocess.run([rust,command], input=stdin,text=True,env=client_env,capture_output=True,timeout=20)
+                assert result.returncode == 0, (command, result.stderr)
+                return result.stdout.strip()
+            run("enroll",reg["enrollmentCode"]+"\n")
+            assert run("once") == "online"
+            detail=api(api_origin,"edge-management/"+reg["id"],scheme="Bearer",token=session)
+            assert detail["connection"]=="online" and detail["quality"]=="good"
+            server.shutdown();server.server_close();server=None
+            assert run("once")=="offline"
+            server=start(port)
+            assert run("once")=="online"
+            api(api_origin,"edge-management/"+reg["id"]+"/revoke","POST",{"version":reg["version"]},"Bearer",session)
+            assert run("once")=="revoked"
+            assert run("once")=="revoked"
+            assert (state_dir/"state.json").stat().st_mode & 0o077 == 0
+            print("Rust edge agent: TLS enrollment, signed configuration, heartbeat, offline/reconnect, and revocation passed")
+        finally:
+            if server:
+                server.shutdown();server.server_close()
+            process.terminate()
+            try: process.wait(10)
+            except subprocess.TimeoutExpired: process.kill()
+
+if __name__=="__main__": main()

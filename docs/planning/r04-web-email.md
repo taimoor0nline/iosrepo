@@ -60,3 +60,7 @@ The test suite includes the disposable PostgreSQL and TLS SMTP integration tests
 - The web production build, TypeScript, ESLint, and three frontend unit tests passed; the production npm dependency audit reported zero known vulnerabilities at the time of testing.
 - The Chromium/Playwright browser suite passed **1/1** connected end-to-end scenario (17.6 seconds) against the production web build, real API and isolated PostgreSQL. The scenario includes login/logout, role/user create and edit, audit and combined date/user filters, server-side paging/sorting, modal focus and keyboard dismissal, verified email, issue/rotate/disable service credentials, email settings/history, four widths (360/768/1024/1440), deletion, CSRF rejection, role-restricted navigation/API and session revocation. Earlier runs exposed accessible-selector and row-menu viewport issues, which were corrected before the final pass. Browser diagnostics remain local and use disposable fixture credentials. This is targeted regression evidence, not a complete WCAG conformance audit.
 - Production mail provider credentials, external mailbox delivery, deployment environment acceptance, and the remote PR/CI workflow have not been verified by these local tests. No equipment or physical operation was tested.
+
+## Repository consolidation
+
+[PR #8](https://github.com/taimoor0nline/iosrepo/pull/8) passed Rust, .NET and web GitHub CI and merged into main as `f15ede5653d1d2dbc1a6a873017d88cf115d7381`. Production SMTP provider validation remains separate.

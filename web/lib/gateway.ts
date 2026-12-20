@@ -4,6 +4,12 @@ const catalog =
   "(teams|team-members|customers|sites|locations|partners|partner-accounts|partner-sites|core-bindings)";
 const namedCatalog = "(teams|customers|sites|locations|partners)";
 const routes: [string, RegExp][] = [
+  ["GET", /^observations$/],
+  ["GET", new RegExp("^channels(/" + id + ")?$")],
+  ["POST", new RegExp("^channels(/" + id + "/(approve|retire))?$")],
+  ["GET", new RegExp("^edge-management(/(settings|" + id + "))?$")],
+  ["POST", new RegExp("^edge-management(/" + id + "/(enrollment|revoke))?$")],
+  ["PUT", new RegExp("^edge-management/" + id + "$")],
   ["GET", new RegExp("^workspace/(context|" + catalog + "(/" + id + ")?)$")],
   ["POST", new RegExp("^workspace/" + catalog + "$")],
   ["PUT", new RegExp("^workspace/(context|" + namedCatalog + "/" + id + ")$")],
@@ -38,6 +44,8 @@ const routes: [string, RegExp][] = [
     ),
   ],
   ["GET", new RegExp("^assets(/" + id + ")?$")],
+  ["POST", new RegExp("^assets(/" + id + "/archive)?$")],
+  ["PUT", new RegExp("^assets/" + id + "$")],
   [
     "GET",
     new RegExp(

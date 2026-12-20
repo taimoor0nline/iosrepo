@@ -256,13 +256,20 @@ public sealed class PostgresRegistryTests
         var scope = new RecordScope(Guid.NewGuid(), Guid.NewGuid());
         var (actor, site) = await SeedScope(context, scope);
         var asset = new AssetRecord(Guid.NewGuid(), scope, site, "A-01", "Before upgrade", AssetStatus.Planned, actor, Now);
+        var edge = new EdgeRecord(Guid.NewGuid(), scope, site, "LEGACY-GW", "Existing gateway", actor, Now);
         var store = new RegistryStore(context);
         store.Add(scope, asset);
+        store.Add(scope, edge);
         await store.SaveAsync(scope, Guid.NewGuid());
         context.ChangeTracker.Clear();
         await context.Database.MigrateAsync();
         await context.Database.MigrateAsync();
-        Assert.Equal(6, (await context.Database.GetAppliedMigrationsAsync()).Count());
+        var migrations = (await context.Database.GetAppliedMigrationsAsync()).ToArray();
+        Assert.Equal(9,migrations.Length);
+        Assert.Contains("20261220000900_ObservationHistory",migrations);
+        Assert.Contains("20261220000800_ObservationChannels",migrations);
+        Assert.Contains("20261220000700_EdgeLifecycle",migrations);
+        Assert.Equal("Existing gateway", (await store.FindAsync<EdgeRecord>(scope, edge.Id))!.Name);
         Assert.Equal("Before upgrade", (await store.FindAsync<AssetRecord>(scope, asset.Id))!.Name);
 
         await using var connection = new NpgsqlConnection(database.ConnectionString);
@@ -270,6 +277,9 @@ public sealed class PostgresRegistryTests
         await using var command = new NpgsqlCommand(
             "SELECT count(*) FROM pg_indexes WHERE schemaname='public' AND indexname='ix_assets_created_at'", connection);
         Assert.Equal(1L, (long)(await command.ExecuteScalarAsync())!);
+        await using var credential = new NpgsqlCommand("SELECT count(*) FROM edge_credentials WHERE edge_id=@id", connection);
+        credential.Parameters.AddWithValue("id",edge.Id);
+        Assert.Equal(0L,(long)(await credential.ExecuteScalarAsync())!);
     }
 
     [Fact]

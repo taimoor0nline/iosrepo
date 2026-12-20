@@ -1,3 +1,4 @@
+using Robotics.Application.Edge;
 using System.Linq.Expressions;
 using Robotics.Application.Workspaces;
 using Robotics.Application.Lists;
@@ -85,6 +86,53 @@ public sealed record DirectoryFilters(ListQuery Query, string? SortBy, string? S
             null or "name" => Sort(rows, x => x.Name),
             "code" => Sort(rows, x => x.Code),
             "parentName" => Sort(rows, x => x.ParentName),
+            _ => SortAudit(rows)
+        };
+    }
+
+    public IOrderedQueryable<EdgeEntry> Edges(IQueryable<EdgeEntry> scoped)
+    {
+        var rows = Audit(scoped);
+        if (Status is not null)
+        {
+            if (Status is not ("unprovisioned" or "pending" or "expired" or "active" or "revoked"))
+                throw new ArgumentException("Invalid gateway lifecycle.", nameof(Status));
+            rows = rows.Where(x => x.Lifecycle == Status);
+        }
+        if (Query.Search?.ToLowerInvariant() is { } search)
+            rows = rows.Where(x => x.Code.ToLower().Contains(search) || x.Name.ToLower().Contains(search) ||
+                x.SiteName.ToLower().Contains(search));
+        return SortBy switch
+        {
+            null or "code" => Sort(rows, x => x.Code),
+            "name" => Sort(rows, x => x.Name),
+            "siteName" => Sort(rows, x => x.SiteName),
+            "lifecycle" => Sort(rows, x => x.Lifecycle),
+            "connection" => Sort(rows, x => x.Connection),
+            "lastSeenAt" => Sort(rows, x => x.LastSeenAt),
+            _ => SortAudit(rows)
+        };
+    }
+
+    public IOrderedQueryable<ChannelEntry> Channels(IQueryable<ChannelEntry> scoped)
+    {
+        var rows = Audit(scoped);
+        if (Status is not null)
+        {
+            if (Status is not ("draft" or "approved" or "retired"))
+                throw new ArgumentException("Invalid channel lifecycle.", nameof(Status));
+            rows = rows.Where(x => x.Lifecycle == Status);
+        }
+        if (Query.Search?.ToLowerInvariant() is { } search)
+            rows = rows.Where(x => x.Code.ToLower().Contains(search) || x.Name.ToLower().Contains(search) ||
+                x.Protocol.ToLower().Contains(search));
+        return SortBy switch
+        {
+            null or "code" => Sort(rows, x => x.Code),
+            "name" => Sort(rows, x => x.Name),
+            "protocol" => Sort(rows, x => x.Protocol),
+            "unit" => Sort(rows, x => x.Unit),
+            "lifecycle" => Sort(rows, x => x.Lifecycle),
             _ => SortAudit(rows)
         };
     }
