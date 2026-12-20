@@ -8,7 +8,7 @@ The first commercial target is a read-only monitoring and retrofit-readiness pil
 
 ## Status
 
-The current implementation includes planar two-link kinematics served by a Rust HTTP process and an ASP.NET Core API, plus the R02 domain/application and PostgreSQL registry foundation. It does not connect to or operate physical robots. R03 iteration 1 adds standalone local identity, revocable sessions and protected asset reads; identity administration, the web UI and hardware support remain planned.
+The current implementation includes planar two-link kinematics served by a Rust HTTP process and an ASP.NET Core API, plus the R02 domain/application and PostgreSQL registry foundation. It does not connect to or operate physical robots. R03 adds standalone login, user and role administration, scoped service accounts, password recovery, session controls and protected asset reads. See [R03 verification and limits](docs/planning/r03-administration.md). R04 introduces the web UI. Hardware support remains planned.
 
 ## Technology
 
@@ -37,7 +37,7 @@ Lengths are metres, angles radians. Expected x=0.22, y=0. The Rust service binds
 
 ## PostgreSQL registry
 
-See [database setup and migrations](docs/deployment/postgresql.md) and [R02 registry contract](docs/api/registry-contract.md). The initial protected asset reads and local identity setup are documented in [R03 local identity](docs/api/local-identity.md). Other registry routes remain unmapped.
+See [database setup and migrations](docs/deployment/postgresql.md) and [R02 registry contract](docs/api/registry-contract.md). See [local identity and administration](docs/api/local-identity.md) and the [OpenAPI contract](docs/api/registry-contract.openapi.json) for setup, administration and protected asset reads. Other registry routes remain unmapped.
 
 ## Tests
 
@@ -60,4 +60,3 @@ AxonForge is the first software delivery priority. The 24-batch roadmap preserve
 - [Migration notes](docs/migration.md)
 
 AxonForge is the working product name, pending name clearance. No upstream source or hardware assets are incorporated. See the provenance inventory for release and hardware validation gates.
-

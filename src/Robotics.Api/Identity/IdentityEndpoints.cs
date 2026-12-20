@@ -8,6 +8,12 @@ public static class IdentityEndpoints
     public static void MapLocalIdentity(this WebApplication app)
     {
         var group = app.MapGroup("/api/v1/identity");
+        group.AddEndpointFilter(AdministrationEndpoints.HandleErrors);
+        group.MapAdministration();
+        group.MapDirectoryQueries();
+        group.MapServiceAccounts();
+        group.MapSessionManagement();
+        group.MapPasswordEndpoints();
         group.MapPost("/login", async (LoginRequest request, ILocalIdentity service, HttpContext context, CancellationToken ct) =>
         {
             context.Response.Headers.CacheControl = "no-store";
@@ -20,7 +26,7 @@ public static class IdentityEndpoints
             context.Response.Headers.CacheControl = "no-store";
             var session = SessionAuthenticationHandler.VerifiedSession(context);
             return Results.Ok(new { session.ActorId, session.DisplayName, session.Scope.OrganizationId,
-                session.Scope.WorkspaceId, session.Permissions });
+                session.Scope.WorkspaceId, session.IsService, session.Permissions });
         }).RequireAuthorization();
 
         group.MapPost("/logout", async (HttpContext context, ILocalIdentity service, CancellationToken ct) =>
@@ -42,5 +48,8 @@ public static class IdentityEndpoints
             Required("AXONFORGE_BOOTSTRAP_DISPLAY_NAME"), Required("AXONFORGE_BOOTSTRAP_PASSWORD"));
     }
 
-    public sealed record LoginRequest(string? Username, string? Password);
+    public sealed record LoginRequest(string? Username, string? Password)
+    {
+        public override string ToString() => nameof(LoginRequest);
+    }
 }

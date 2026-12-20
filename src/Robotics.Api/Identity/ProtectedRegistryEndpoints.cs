@@ -36,7 +36,7 @@ public static class ProtectedRegistryEndpoints
         });
     }
 
-    private static AssetListRequest RequestFrom(IQueryCollection query)
+    internal static AssetListRequest RequestFrom(IQueryCollection query)
     {
         string? Value(string key) => !query.TryGetValue(key, out var values) ? null :
             values.Count == 1 ? values[0] : throw new ArgumentException("Duplicate query value.", key);

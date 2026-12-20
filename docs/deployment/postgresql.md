@@ -18,5 +18,10 @@ dotnet test tests/Robotics.Tests
 
 Tests create databases named `axonforge_r02_<random>` and drop only the databases they created. Never point testing at production infrastructure. Missing test configuration fails tests explicitly. The API can start without a registry connection, but local identity and registry endpoints are unavailable and protected kinematics requests are denied. Configure and bootstrap local identity before API use.
 
-EF Core maps the PostgreSQL schema. Explicit baseline, index and local identity migrations are committed in `src/Robotics.Infrastructure/Persistence/Migrations` and recorded in EF's migration history. The R02 schema mapping/snapshot is frozen; create a new version when modifying the model. Npgsql EF Core provider (10.0.0, PostgreSQL license) and ASP.NET Core OpenAPI (10.0.0, MIT) are package dependencies; check transitive dependencies and current security notices during release qualification.
+EF Core maps the PostgreSQL schema. Explicit baseline, index, local identity and identity administration migrations are committed in `src/Robotics.Infrastructure/Persistence/Migrations` and recorded in EF's migration history. The R02 schema mapping/snapshot is frozen; create a new version when modifying the model. Npgsql EF Core provider (10.0.0, PostgreSQL license) and ASP.NET Core OpenAPI (10.0.0, MIT) are package dependencies; check transitive dependencies and current security notices during release qualification.
 
+## R03 upgrade
+
+Migration `20261220000400_IdentityAdministration` updates the existing identity tables in place. It allows accounts without passwords for service and retired identities, adds recovery, lockout and retirement fields, and indexes scoped role and audit queries. Existing human credentials, workspace assignments, sessions and event records remain in the database.
+
+Back up the database and stop earlier API instances before migrating. Run the migration command above, start the matching API and verify the existing administrator can sign in. Only a fresh identity installation needs [bootstrap](../api/local-identity.md). Never start the older API against passwordless accounts. Downgrade discards recovery and lockout state and is blocked when service or retired identities exist. Use a reviewed backup restore procedure for a full rollback.
