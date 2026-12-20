@@ -8,7 +8,7 @@ const engineering =
 const routes: [string, RegExp][] = [
   ["POST", new RegExp("^engineering/project/" + id + "/reuse-bom$")],
   ["GET", /^integrations\/external-references$/],
-  ["GET", new RegExp("^integrations/handoff/assets/" + id + "$")],
+  ["GET", new RegExp("^integrations/handoff/assets/" + id + "(/capture)?$")],
   [
     "POST",
     new RegExp("^integrations/external-references(/" + id + "/retire)?$"),

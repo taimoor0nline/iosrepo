@@ -1,11 +1,11 @@
 "use client";
 import { useState } from "react";
-import { Eye, ArrowLeft, FileDown } from "lucide-react";
+import { Eye, ArrowLeft, FileDown, ScanLine } from "lucide-react";
 import type { Audited } from "../lib/api";
 import { DataTable, auditColumns, timestamp, type Column } from "./DataTable";
-import { IconButton, PageHeader } from "./Ui";
+import { IconButton, PageHeader, RowMenu } from "./Ui";
 import { RecordDetails } from "./Forms";
-import { AssetHandoffDialog } from "./Handoff";
+import { AssetHandoffDialog, CaptureHandoffDialog } from "./Handoff";
 type FleetRow = Audited & {
   code: string;
   name: string;
@@ -78,6 +78,7 @@ const columns: Column<FleetRow>[] = [
 export default function Fleet() {
   const [row, setRow] = useState<FleetRow | null>(null);
   const [handoff, setHandoff] = useState<FleetRow | null>(null);
+  const [capture, setCapture] = useState<FleetRow | null>(null);
   if (row)
     return (
       <>
@@ -145,15 +146,32 @@ export default function Fleet() {
             <IconButton label={"View " + x.name} click={() => setRow(x)}>
               <Eye size={16} />
             </IconButton>
-            <IconButton
-              label={"Export handoff " + x.code}
-              click={() => setHandoff(x)}
-            >
-              <FileDown size={16} />
-            </IconButton>
+            <RowMenu label={"More actions for " + x.name}>
+              <button
+                type="button"
+                className="btn justify-start"
+                onClick={() => setHandoff(x)}
+              >
+                <FileDown size={16} /> Export asset handoff
+              </button>
+              <button
+                type="button"
+                className="btn justify-start"
+                onClick={() => setCapture(x)}
+              >
+                <ScanLine size={16} /> Export simulation capture
+              </button>
+            </RowMenu>
           </>
         )}
       />
+      {capture && (
+        <CaptureHandoffDialog
+          id={capture.id}
+          code={capture.code}
+          close={() => setCapture(null)}
+        />
+      )}
       {handoff && (
         <AssetHandoffDialog
           id={handoff.id}
