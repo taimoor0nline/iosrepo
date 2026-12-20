@@ -1,0 +1,17 @@
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /source
+COPY src/Robotics.Domain/Robotics.Domain.csproj src/Robotics.Domain/
+COPY src/Robotics.Application/Robotics.Application.csproj src/Robotics.Application/
+COPY src/Robotics.Infrastructure/Robotics.Infrastructure.csproj src/Robotics.Infrastructure/
+COPY src/Robotics.Api/Robotics.Api.csproj src/Robotics.Api/
+RUN dotnet restore src/Robotics.Api/Robotics.Api.csproj
+COPY src/ src/
+RUN dotnet publish src/Robotics.Api/Robotics.Api.csproj -c Release --no-restore -o /app /p:UseAppHost=false
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0
+WORKDIR /app
+COPY --from=build /app .
+ENV ASPNETCORE_HTTP_PORTS=8080
+USER app
+EXPOSE 8080
+ENTRYPOINT ["dotnet","Robotics.Api.dll"]

@@ -1,0 +1,12 @@
+FROM rust:1-bookworm AS build
+WORKDIR /source
+COPY native/ .
+RUN cargo build --release --bin robotics-engine --bin edge-agent
+
+FROM debian:bookworm-slim
+RUN groupadd --system robotics && useradd --system --gid robotics --home-dir /nonexistent robotics
+COPY --from=build /source/target/release/robotics-engine /usr/local/bin/robotics-engine
+COPY --from=build /source/target/release/edge-agent /usr/local/bin/edge-agent
+USER robotics
+EXPOSE 5081
+ENTRYPOINT ["robotics-engine"]

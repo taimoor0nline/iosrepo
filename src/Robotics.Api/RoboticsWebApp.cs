@@ -5,6 +5,8 @@ using Robotics.Infrastructure.Assets;
 using Robotics.Application.Edge;
 using Robotics.Infrastructure.Edge;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.HttpOverrides;
+using System.Net;
 using Microsoft.AspNetCore.Authorization;
 using System.Threading.RateLimiting;
 using Npgsql;
@@ -31,6 +33,22 @@ public static class RoboticsWebApp
     public static WebApplication Build(string[] args)
     {
         var builder = WebApplication.CreateBuilder(args);
+        if(Environment.GetEnvironmentVariable("AXONFORGE_REGISTRY_CONNECTION_FILE") is {Length:>0} connectionFile){
+            if(!Path.IsPathFullyQualified(connectionFile)||!string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Registry")))
+                throw new InvalidOperationException("Configure either the registry connection file or the direct connection string, not both.");
+            using var stream=File.OpenRead(connectionFile);
+            if(stream.Length is <1 or >4096)throw new InvalidOperationException("Invalid registry connection file size.");
+            using var reader=new StreamReader(stream);builder.Configuration["ConnectionStrings:Registry"]=reader.ReadToEnd().Trim();
+        }
+        var trustedProxy=Environment.GetEnvironmentVariable("AXONFORGE_TRUSTED_PROXY_IP");
+        if(!string.IsNullOrWhiteSpace(trustedProxy)){
+            if(!IPAddress.TryParse(trustedProxy,out var ip))throw new InvalidOperationException("Trusted proxy must be one exact IP address.");
+            builder.Services.Configure<ForwardedHeadersOptions>(o=>{
+                o.ForwardedHeaders=ForwardedHeaders.XForwardedFor|ForwardedHeaders.XForwardedProto;
+                o.ForwardLimit=1;o.KnownIPNetworks.Clear();o.KnownProxies.Clear();o.KnownProxies.Add(ip);
+            });
+        }
+        builder.Services.AddHsts(o=>o.MaxAge=TimeSpan.FromDays(365));
         builder.Services.AddProblemDetails();
         builder.Services.AddOpenApi();
         builder.Services.AddAuthentication(SessionAuthenticationHandler.SchemeName)
@@ -133,15 +151,33 @@ public static class RoboticsWebApp
             client.Timeout = TimeSpan.FromSeconds(3);
         });
         var app = builder.Build();
-        app.UseExceptionHandler();
-        app.Use(async (context, next) =>
-        {
-            context.Response.Headers.CacheControl = "no-store";
+        if(!string.IsNullOrWhiteSpace(trustedProxy))app.UseForwardedHeaders();
+        if(!app.Environment.IsDevelopment())app.UseHsts();
+        app.Use(async (context,next)=>{
+            context.Response.OnStarting(()=>{
+                var headers=context.Response.Headers;
+                headers.CacheControl="no-store";
+                headers["X-Content-Type-Options"]="nosniff";
+                headers["X-Frame-Options"]="DENY";
+                headers["Referrer-Policy"]="no-referrer";
+                headers["Content-Security-Policy"]="default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+                return Task.CompletedTask;
+            });
             await next(context);
         });
+        app.UseExceptionHandler();
         app.UseRateLimiter();
         app.UseAuthentication();
         app.UseAuthorization();
+        app.MapGet("/health/live",()=>Results.Ok(new {status="live"})).AllowAnonymous();
+        app.MapGet("/health/ready",async(HttpContext ctx,CancellationToken ct)=>{
+            var source=ctx.RequestServices.GetService<NpgsqlDataSource>();
+            if(source is null)return Results.StatusCode(503);
+            try{
+                await using var command=source.CreateCommand("SELECT 1");command.CommandTimeout=3;
+                return await command.ExecuteScalarAsync(ct) is int value&&value==1 ? Results.Ok(new{status="ready"}):Results.StatusCode(503);
+            }catch(NpgsqlException){return Results.StatusCode(503);}
+        }).AllowAnonymous();
         if (app.Environment.IsDevelopment()) app.MapOpenApi().RequireAuthorization();
         if (!string.IsNullOrWhiteSpace(registryConnection))
         {

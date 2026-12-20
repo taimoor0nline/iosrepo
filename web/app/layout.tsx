@@ -1,14 +1,16 @@
 import type { Metadata } from "next";
+import { connection } from "next/server";
 import "./globals.css";
 export const metadata: Metadata = {
   title: "AxonForge",
   description: "Industrial robotics and edge automation administration",
 };
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  await connection();
   return (
     <html lang="en">
       <body>{children}</body>

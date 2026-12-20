@@ -1,0 +1,105 @@
+name: axonforge
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: axonforge
+      POSTGRES_USER: axonforge
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    volumes:
+      - registry:/var/lib/postgresql/data
+    networks: [registry]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "axonforge", "-d", "axonforge"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    image: axonforge-api:local
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    command: ["--migrate"]
+    environment:
+      AXONFORGE_REGISTRY_CONNECTION_FILE: /run/secrets/registry_connection
+    secrets:
+      - registry_connection
+    networks: [registry]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  engine:
+    image: axonforge-engine:local
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.engine
+    environment:
+      ROBOTICS_ENGINE_BIND: 0.0.0.0:5081
+    networks: [engine]
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    restart: unless-stopped
+
+  api:
+    image: axonforge-api:local
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.api
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      AXONFORGE_REGISTRY_CONNECTION_FILE: /run/secrets/registry_connection
+      ROBOTICS_ENGINE_URL: http://engine:5081
+      AXONFORGE_TRUSTED_PROXY_IP: ${AXONFORGE_TRUSTED_PROXY_IP:-}
+      Edge__Enabled: "false"
+      Email__Enabled: "false"
+    secrets:
+      - registry_connection
+    networks: [registry, engine, application]
+    ports:
+      - "127.0.0.1:5080:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      engine:
+        condition: service_started
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    restart: unless-stopped
+
+  web:
+    image: axonforge-web:local
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+    environment:
+      AXONFORGE_API_URL: http://api:8080
+      AXONFORGE_WEB_ORIGIN: ${AXONFORGE_WEB_ORIGIN:?Set the public HTTPS origin}
+    depends_on:
+      api:
+        condition: service_started
+    networks: [application]
+    ports:
+      - "127.0.0.1:3000:3000"
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    restart: unless-stopped
+
+networks:
+  registry:
+    internal: true
+  engine:
+    internal: true
+  application:
+volumes:
+  registry:
+secrets:
+  db_password:
+    file: ${AXONFORGE_DB_PASSWORD_FILE:?Set the private database password file path}
+  registry_connection:
+    file: ${AXONFORGE_REGISTRY_CONNECTION_HOST_FILE:?Set the private database connection file path}

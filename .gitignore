@@ -10,3 +10,5 @@ web/next-env.d.ts
 web/.env*
 web/test-results/
 web/playwright-report/
+deploy/secrets/
+deploy/backups/

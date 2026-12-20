@@ -1,0 +1,16 @@
+# Install on the trusted host, not within the application containers.
+# Replace both hostnames with customer-owned DNS names and review certificate policy.
+app.example.invalid {
+    header Strict-Transport-Security "max-age=31536000"
+    reverse_proxy 127.0.0.1:3000
+}
+edge.example.invalid {
+    header Strict-Transport-Security "max-age=31536000"
+    @edge path /api/v1/edge/enroll /api/v1/edge/configuration /api/v1/edge/channels /api/v1/edge/observations /api/v1/edge/heartbeat
+    handle @edge {
+        reverse_proxy 127.0.0.1:5080
+    }
+    handle {
+        respond 404
+    }
+}
