@@ -1,4 +1,5 @@
 using Robotics.Api.Edge;
+using Robotics.Api.Integrations;
 using Robotics.Application.Assets;
 using Robotics.Infrastructure.Assets;
 using Robotics.Application.Edge;
@@ -93,6 +94,18 @@ public static class RoboticsWebApp
             builder.Services.AddScoped<IIdentityBootstrap>(sp => sp.GetRequiredService<PostgresLocalIdentity>());
             builder.Services.AddScoped<IWorkspaceProvisioning>(sp => sp.GetRequiredService<PostgresLocalIdentity>());
             builder.Services.AddScoped<IWorkspaceCatalog, PostgresWorkspaceCatalog>();
+            var simvora = builder.Configuration.GetSection("Simvora").Get<SimvoraSettings>() ?? new();
+            var simvoraOrigin = simvora.Validate(builder.Environment.IsDevelopment());
+            builder.Services.AddSingleton(simvora);
+            builder.Services.AddHttpClient<ISimvoraCatalog, SimvoraCatalog>(client =>
+            {
+                client.BaseAddress = simvoraOrigin;
+                client.Timeout = TimeSpan.FromSeconds(4);
+                client.MaxResponseContentBufferSize = 262144;
+            }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            {
+                AllowAutoRedirect = false, UseCookies = false, MaxResponseHeadersLength = 32
+            }).RedactLoggedHeaders(["Authorization"]);
             var core=builder.Configuration.GetSection("CorePlatform").Get<CorePlatformSettings>()??new CorePlatformSettings();
             var coreOrigin=core.Validate(builder.Environment.IsDevelopment());
             builder.Services.AddSingleton(core);
@@ -133,6 +146,7 @@ public static class RoboticsWebApp
             app.MapEdge();
             app.MapChannels();
             app.MapObservationHistory();
+            app.MapSimvora();
         }
         app.MapPost("/kinematics/forward", async (ArmRequest arm, EngineClient engine, CancellationToken ct) =>
         {

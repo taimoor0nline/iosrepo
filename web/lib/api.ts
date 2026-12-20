@@ -45,7 +45,7 @@ export interface Page<T> {
   page: number;
   pageSize: number;
   totalCount: number;
-  unfilteredCount: number;
+  unfilteredCount: number | null;
 }
 export interface Me {
   actorId: string;

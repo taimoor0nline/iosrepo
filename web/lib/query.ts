@@ -35,7 +35,7 @@ export function dayBoundary(date: string, next = false): string {
 }
 export function queryString(
   q: Query,
-  mode: "audit" | "sessions" | "observations" = "audit",
+  mode: "audit" | "sessions" | "observations" | "external" = "audit",
 ) {
   const p = new URLSearchParams({
     page: String(q.page),
@@ -43,6 +43,10 @@ export function queryString(
     sortBy: q.sortBy,
     sortDirection: q.sortDirection,
   });
+  if (mode === "external") {
+    if (q.search) p.set("search", q.search);
+    return p.toString();
+  }
   if (mode === "sessions") return p.toString();
   if (mode === "observations") {
     if (q.search) p.set("search", q.search);

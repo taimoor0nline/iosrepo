@@ -5,6 +5,7 @@ const catalog =
 const namedCatalog = "(teams|customers|sites|locations|partners)";
 const routes: [string, RegExp][] = [
   ["GET", /^observations$/],
+  ["GET", /^integrations\/simvora\/(capabilities|catalog)$/],
   ["GET", new RegExp("^channels(/" + id + ")?$")],
   ["POST", new RegExp("^channels(/" + id + "/(approve|retire))?$")],
   ["GET", new RegExp("^edge-management(/(settings|" + id + "))?$")],

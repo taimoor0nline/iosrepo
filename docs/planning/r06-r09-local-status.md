@@ -1,20 +1,16 @@
-# AxonForge R06–R09 local integration status
+# AxonForge R06–R09 integration status
 
-Status: local software candidates, not release acceptance. The existing R01–R05
-merged work is the base. R06 through R09 are stacked dedicated batch branches;
-the public repository has not received these candidates. Release gates must not
-be bypassed, including explicit publication authorization, independent CI and
-all relevant acceptance checks.
+Status: incremental software foundations merged into main via [PR #10](https://github.com/taimoor0nline/iosrepo/pull/10) at commit `19c30a6b11c22350268d790ff115b12131c7cb6a`. All four GitHub CI jobs passed: Rust, .NET/PostgreSQL, production browser/web, and the HTTPS Rust/.NET edge fixture. This is not full release or device acceptance.
 
-| Batch | Locally implemented | Open work |
+| Batch | Merged implementation | Open work |
 | --- | --- | --- |
-| R06 | Gateway identity, enrollment, signed configuration, heartbeat and revocation; Rust agent candidate | Compile the agent and run Rust/.NET HTTPS fixture and isolated reconnect tests |
+| R06 | Gateway identity, enrollment, signed configuration, heartbeat and revocation; Rust agent with compiled HTTPS round-trip fixture | Durable offline spool, isolated reconnect and physical network/device acceptance |
 | R07 | Same-site approved mapping registry, gateway-assigned read-only contracts, shared administration grid | Actual OPC UA/Modbus TCP/MQTT approved adapter libraries/gateways and independent fixtures; selected RTU profile |
 | R08 | Atomic durable ingest/history, provenance, timestamp/quality validation, bounded replay window and retry deduplication, pagination/filtering | Agent spool, configurable retention and storage budgets, export/replay tools, benchmark and restart/drop tests |
 | R09 | Real audited asset registration, update and archive, connected UI | Machine/model and inventory details, retrofit project revision approvals, document/SOP links, BOM and inspection/commissioning checklists |
 
-19 of the 24 batches remain open for complete acceptance: four partial local
-candidates (R06–R09), R10–R15 remaining monitoring MMP and deployment/pilot,
+19 of the 24 batches remain open for complete acceptance: four partial merged
+foundations (R06–R09), R10–R15 remaining monitoring MMP and deployment/pilot,
 R16–R20 equipment-specific gated automation, R21–R24 robotics, firmware,
 retrofit engineering and evidence extensions. Keep physical readiness and
 software test acceptance distinct.
