@@ -12,6 +12,8 @@ public static class RetentionEndpoints
             var actor=VerifiedSession(ctx.HttpContext);return actor.IsPartner||actor.IsService?Results.Forbid():await next(ctx);
         });
         group.AddEndpointFilter(AdministrationEndpoints.HandleErrors);
+        group.MapGet("/capacity",async(HttpContext ctx,IConfiguration settings,ITelemetryCapacity service,CancellationToken ct)=>
+            Results.Ok(await service.ReadAsync(VerifiedSession(ctx).Scope,settings.GetValue<bool>("Retention:ScheduledPurgeEnabled"),ct)));
         group.MapGet("/status",(IConfiguration settings)=>Results.Ok(new {workerEnabled=settings.GetValue<bool>("Retention:ScheduledPurgeEnabled")}));
         group.MapGet("/",async(HttpContext ctx,ITelemetryRetention service,CancellationToken ct)=>{
             var r=ProtectedRegistryEndpoints.RequestFrom(ctx.Request.Query);return Results.Ok(await service.ListAsync(VerifiedSession(ctx).Scope,new(r.ParseCommon(),ctx.Request.Query.ContainsKey("sortBy")?r.SortBy:null,r.Status),ct));

@@ -1,0 +1,5 @@
+# R06 — Bounded backlog drain and sizing diagnostics
+
+The per-cycle heartbeat and approved-channel refresh are unchanged. On a verified current lease the Rust edge runtime drains up to four ten-sample upload batches, persisting the queue after each complete receipt. Errors stop the cycle; unacknowledged data is preserved, and a revoked or rejected request retains the existing fail-closed behavior. The API batch and request limits are unchanged. Queue status includes remaining sample capacity, oldest queued observation and maximum samples per cycle. Forty samples is a configured algorithmic bound, not a measured sustained production throughput guarantee; actual cycle time includes network timeouts, collection, disk persistence and the 30-second sleep.
+
+The independent HTTPS integration fixture queues 45 samples and checks that one cycle removes 40 and the next removes five without losing provenance. A real gateway sizing assessment remains necessary for actual collection cadence, disk capacity, network rate limits, offline window and incident recovery.

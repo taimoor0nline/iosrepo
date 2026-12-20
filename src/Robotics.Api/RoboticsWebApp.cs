@@ -103,6 +103,7 @@ public static class RoboticsWebApp
             builder.Services.AddScoped<IObservationStore, PostgresObservationStore>();
             builder.Services.AddScoped<IFleetOverview,PostgresFleetOverview>();
             builder.Services.AddScoped<ITelemetryRetention,PostgresTelemetryRetention>();
+            builder.Services.AddScoped<ITelemetryCapacity,PostgresTelemetryCapacity>();
             if(builder.Configuration.GetValue<bool>("Retention:ScheduledPurgeEnabled"))
             {
                 builder.Services.AddSingleton<ScheduledRetentionRunner>();
@@ -119,6 +120,7 @@ public static class RoboticsWebApp
             if (smtp.Enabled) builder.Services.AddHostedService<EmailWorker>();
             builder.Services.AddScoped<IEmailAdministration, PostgresEmailAdministration>();
             builder.Services.AddScoped<IEmailRecovery, PostgresPasswordRecovery>();
+            builder.Services.AddScoped<ISelfServiceRecovery, PostgresSelfServiceRecovery>();
             builder.Services.AddScoped<IPasswordRecovery, PostgresPasswordRecovery>();
             builder.Services.AddScoped<IOfflinePasswordRecovery, PostgresPasswordRecovery>();
             builder.Services.AddScoped<ILocalIdentity>(sp => sp.GetRequiredService<PostgresLocalIdentity>());
@@ -136,6 +138,17 @@ public static class RoboticsWebApp
             }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
             {
                 AllowAutoRedirect = false, UseCookies = false, MaxResponseHeadersLength = 32
+            }).RedactLoggedHeaders(["Authorization"]);
+            var federation=builder.Configuration.GetSection("FederatedIdentity").Get<FederatedIdentitySettings>()??new FederatedIdentitySettings();
+            federation.Validate(builder.Environment.IsDevelopment());
+            builder.Services.AddSingleton(federation);
+            builder.Services.AddHttpClient<IFederatedIdentity,IntrospectedFederatedIdentity>(client=>
+            {
+                client.Timeout=TimeSpan.FromSeconds(3);
+                client.MaxResponseContentBufferSize=32768;
+            }).ConfigurePrimaryHttpMessageHandler(()=>new SocketsHttpHandler
+            {
+                AllowAutoRedirect=false,UseCookies=false,MaxResponseHeadersLength=32
             }).RedactLoggedHeaders(["Authorization"]);
             var commercial=builder.Configuration.GetSection("Commercial").Get<CommercialSettings>()??new CommercialSettings();
             var commercialOrigin=commercial.Validate(builder.Environment.IsDevelopment());

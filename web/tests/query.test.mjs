@@ -207,3 +207,11 @@ test("commercial verification is read-only through the BFF", () => {
   assert.equal(permitted("POST", "workspace/commercial-status"), false);
   assert.equal(permitted("PUT", "workspace/commercial-status"), false);
 });
+test("public password recovery can only request by POST", () => {
+  assert.equal(permitted("POST", "identity/password/recovery-request"), true);
+  assert.equal(permitted("GET", "identity/password/recovery-request"), false);
+});
+test("telemetry capacity diagnostics are read-only", () => {
+  assert.equal(permitted("GET", "telemetry-retention/capacity"), true);
+  assert.equal(permitted("POST", "telemetry-retention/capacity"), false);
+});

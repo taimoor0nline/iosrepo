@@ -2,6 +2,7 @@ using Npgsql;
 using NpgsqlTypes;
 using Robotics.Application.Email;
 using Robotics.Application.Identity;
+using Robotics.Domain.Records;
 using static Robotics.Infrastructure.Identity.PostgresLocalIdentity;
 
 namespace Robotics.Infrastructure.Email;
@@ -9,8 +10,19 @@ namespace Robotics.Infrastructure.Email;
 public sealed class EmailOutboxWriter(SmtpSettings settings, EmailPayloadProtection protection)
 {
     public EmailSettings Settings => new(settings.Enabled, settings.Enabled ? settings.Sender : null);
-    public async Task<EmailReceipt> EnqueueAsync(NpgsqlConnection connection, NpgsqlTransaction tx,
+    public bool SelfServiceRecoveryEnabled => settings.Enabled && settings.SelfServiceRecoveryEnabled;
+    public Task<EmailReceipt> EnqueueAsync(NpgsqlConnection connection, NpgsqlTransaction tx,
         SessionPrincipal actor, Guid target, string recipient, string template, EmailContent content,
+        DateTimeOffset now, DateTimeOffset expires, byte[]? recoveryHash, CancellationToken ct) =>
+        EnqueueCoreAsync(connection, tx, actor.Scope, actor.ActorId, target, recipient, template, content, now, expires, recoveryHash, ct);
+
+    public Task<EmailReceipt> EnqueuePublicRecoveryAsync(NpgsqlConnection connection, NpgsqlTransaction tx,
+        RecordScope scope, Guid target, string recipient, EmailContent content, DateTimeOffset now,
+        DateTimeOffset expires, byte[] recoveryHash, CancellationToken ct) =>
+        EnqueueCoreAsync(connection, tx, scope, null, target, recipient, "recovery", content, now, expires, recoveryHash, ct);
+
+    private async Task<EmailReceipt> EnqueueCoreAsync(NpgsqlConnection connection, NpgsqlTransaction tx,
+        RecordScope scope, Guid? actorId, Guid target, string recipient, string template, EmailContent content,
         DateTimeOffset now, DateTimeOffset expires, byte[]? recoveryHash, CancellationToken ct)
     {
         if (!settings.Enabled) throw new EmailUnavailableException();
@@ -20,7 +32,7 @@ public sealed class EmailOutboxWriter(SmtpSettings settings, EmailPayloadProtect
               expires_at,status,next_attempt_at,created_by,created_at,updated_by,updated_at,version)
             VALUES(@org,@work,@id,@target,@recipient,@template,@payload,@hash,@expires,'queued',@now,@actor,@now,@actor,@now,@version)
             """, connection, tx);
-        Scope(command, actor.Scope);
+        Scope(command, scope);
         command.Parameters.AddWithValue("id", id);
         command.Parameters.AddWithValue("target", target);
         command.Parameters.AddWithValue("recipient", recipient);
@@ -29,10 +41,10 @@ public sealed class EmailOutboxWriter(SmtpSettings settings, EmailPayloadProtect
         command.Parameters.AddWithValue("hash", NpgsqlDbType.Bytea, (object?)recoveryHash ?? DBNull.Value);
         command.Parameters.AddWithValue("expires", expires);
         command.Parameters.AddWithValue("now", now);
-        command.Parameters.AddWithValue("actor", actor.ActorId);
+        command.Parameters.AddWithValue("actor", NpgsqlDbType.Uuid, (object?)actorId ?? DBNull.Value);
         command.Parameters.AddWithValue("version", Guid.NewGuid());
         await command.ExecuteNonQueryAsync(ct);
-        await RecordEvent(connection, tx, actor.Scope, actor.ActorId, id, "email.queued", now, ct);
+        await RecordEvent(connection, tx, scope, actorId, id, "email.queued", now, ct);
         return new EmailReceipt(id);
     }
 }

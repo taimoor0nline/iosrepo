@@ -165,6 +165,8 @@ public sealed class PostgresLocalIdentity(NpgsqlDataSource dataSource, TimeProvi
             JOIN actors p ON (p.organization_id,p.workspace_id,p.id)=(a.organization_id,a.workspace_id,a.id)
             JOIN identity_roles r ON (r.organization_id,r.workspace_id,r.id)=(a.organization_id,a.workspace_id,a.role_id)
             WHERE s.token_hash=@hash AND s.revoked_at IS NULL AND s.issued_at<=@now AND s.expires_at>@now AND a.enabled AND a.deleted_at IS NULL
+              AND (NOT s.federated OR (p.kind=0 AND NOT ('identity.manage'=ANY(r.permissions))
+                AND NOT EXISTS(SELECT 1 FROM partner_accounts pa WHERE (pa.organization_id,pa.workspace_id,pa.account_id)=(a.organization_id,a.workspace_id,a.id))))
             """, connection);
         command.Parameters.AddWithValue("hash", hash);
         command.Parameters.AddWithValue("now", clock.GetUtcNow());

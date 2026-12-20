@@ -144,7 +144,7 @@ def main():
             assert detail["connection"]=="online" and detail["quality"]=="good"
             server.shutdown();server.server_close();server=None
             assert run("once")=="offline"
-            observed=datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(minutes=1)
+            observed=datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(minutes=10)
             sample={"channelId":channel["id"],"approvedRevision":approved["version"],
                 "observedAt":observed.isoformat(),"value":27.25,"quality":"good"}
             # A local read-only simulator can enqueue while disconnected. This command creates
@@ -170,8 +170,22 @@ def main():
             assert all(row["sourceKind"]=="fixture" for row in page["items"])
             assert run("once")=="online"
             assert api(api_origin,"observations?channelId="+channel["id"],scheme="Bearer",token=session)["totalCount"]==2
-            # Independent Modbus TCP fixture: the only accepted request is a single
-            # input-register read. No write function can pass this fixture.
+            # A backlog larger than one request is drained in up to four 10-sample
+            # batches. The remainder persists across the next process invocation.
+            for i in range(2,47):
+                pending_sample={**sample,"observedAt":(observed+datetime.timedelta(seconds=5*i)).isoformat(),"value":float(i)}
+                assert run("queue",json.dumps(pending_sample)+"\n")=="queued"
+            stats=json.loads(run("queue-status"))
+            assert stats["pending"]==45 and stats["remainingCapacity"]==19 and stats["maximumSamplesPerCycle"]==40
+            assert stats["oldestObservedAt"] is not None
+            assert run("once")=="online"
+            stats=json.loads(run("queue-status"))
+            assert stats["pending"]==5
+            assert run("once")=="online"
+            assert json.loads(run("queue-status"))["pending"]==0
+            assert api(api_origin,"observations?channelId="+channel["id"],scheme="Bearer",token=session)["totalCount"]==47
+            # Independent Modbus TCP fixture: the only accepted requests are explicit
+            # input/holding-register reads. No write function can pass this fixture.
             mb_requests = []
             class ModbusFixture(socketserver.StreamRequestHandler):
                 def handle(self):
@@ -181,9 +195,11 @@ def main():
                     transaction,protocol,length,unit=struct.unpack(">HHHB",header)
                     body=self.rfile.read(length-1)
                     mb_requests.append((protocol,unit,body))
-                    if protocol!=0 or unit!=1 or body!=struct.pack(">BHH",4,10,1):
-                        return
-                    self.wfile.write(struct.pack(">HHHBBBH",transaction,0,5,unit,4,2,1234))
+                    if protocol!=0 or unit!=1: return
+                    if body==struct.pack(">BHH",4,10,1):
+                        self.wfile.write(struct.pack(">HHHBBBH",transaction,0,5,unit,4,2,1234))
+                    elif body==struct.pack(">BHH",3,20,2):
+                        self.wfile.write(struct.pack(">HHHBBBi",transaction,0,7,unit,3,4,-123456))
             with socketserver.TCPServer(("127.0.0.1",0),ModbusFixture) as modbus:
                 worker=threading.Thread(target=modbus.serve_forever,daemon=True)
                 worker.start()
@@ -236,10 +252,37 @@ def main():
                     server=start(port)
                     assert run("once")=="online"
                     assert api(api_origin,"observations?channelId="+mapping["id"],scheme="Bearer",token=session)["totalCount"]==2
+                    # Explicit signed 32-bit holding-register read; never a write.
+                    signed=api(api_origin,"channels","POST",{"assetId":asset,"gatewayId":reg["id"],"code":"SIGNED",
+                        "name":"Fixture signed reading","protocol":"modbus-tcp","sourceRef":"fixture.modbus.signed",
+                        "unit":"kPa","sourceKind":"fixture","minIntervalSeconds":5},"Bearer",session,201)
+                    api(api_origin,"channels/"+signed["id"]+"/approve","POST",{"version":signed["version"],
+                        "approvalReference":"SIMULATOR-R07-I32"},"Bearer",session)
+                    assert run("once")=="online"
+                    config=[{"sourceRef":"fixture.modbus.signed","protocol":"modbus-tcp",
+                        "sourceKind":"fixture","endpoint":"127.0.0.1:"+str(modbus.server_address[1]),
+                        "unitId":1,"register":65535,"registerTable":"holding","registerFormat":"i32-be","scale":0.01,"unit":"kPa"}]
+                    local_config.write_text(json.dumps(config))
+                    refuse("collect",{})
+                    config[0]["register"]=20
+                    local_config.write_text(json.dumps(config))
+                    assert run("collect")=="collected 1"
+                    assert mb_requests[-1]==(0,1,struct.pack(">BHH",3,20,2))
+                    assert run("once")=="online"
+                    signed_history=api(api_origin,"observations?channelId="+signed["id"],scheme="Bearer",token=session)
+                    assert signed_history["totalCount"]==1 and abs(signed_history["items"][0]["value"]+1234.56)<0.000001
+                    assert signed_history["items"][0]["sourceKind"]=="fixture"
                     del client_env["AXONFORGE_EDGE_CONNECTORS"]
                 finally:
                     modbus.shutdown()
                     worker.join(timeout=5)
+            # A documented RTU bridge mapping must survive the actual edge channel parser.
+            bridge=api(api_origin,"channels","POST",{"assetId":asset,"gatewayId":reg["id"],"code":"BRIDGE",
+                "name":"RTU bridge fixture","protocol":"modbus-rtu","sourceRef":"fixture.rtu.bridge",
+                "unit":"Cel","sourceKind":"fixture","minIntervalSeconds":5},"Bearer",session,201)
+            api(api_origin,"channels/"+bridge["id"]+"/approve","POST",{"version":bridge["version"],
+                "approvalReference":"RTU-BRIDGE-FIXTURE"},"Bearer",session)
+            assert run("once")=="online"
             api(api_origin,"edge-management/"+reg["id"]+"/revoke","POST",{"version":reg["version"]},"Bearer",session)
             assert run("once")=="revoked"
             assert run("once")=="revoked"

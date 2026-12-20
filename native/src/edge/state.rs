@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 use super::{client::{EdgeClient, Failure, valid_secret}, verify, DeviceIdentity, Heartbeat, SignedConfiguration,
     observations::{Channel, ChannelLease, Queue, Sample, UPLOAD_BATCH, validate_channels}};
 const MAX_STATE_BYTES:usize=2*1024*1024;
+// Four bounded uploads per authorized cycle; enough to drain the 16 native mappings
+// without changing the server batch or request limit.
+const MAX_UPLOADS_PER_CYCLE:usize=4;
 use p256::ecdsa::VerifyingKey;
 
 #[derive(Serialize,Deserialize)]
@@ -38,6 +41,9 @@ impl State {
     }
     pub fn queue_status(&self)->serde_json::Value {
         serde_json::json!({"pending":self.queue.pending.len(),"capacity":self.queue.limit(),"blocked":self.queue_blocked,"revoked":self.revoked,
+            "remainingCapacity":self.queue.limit()-self.queue.pending.len(),
+            "oldestObservedAt":self.queue.pending.iter().map(|o|o.observed_at).min(),
+            "maximumSamplesPerCycle":UPLOAD_BATCH*MAX_UPLOADS_PER_CYCLE,
             "reviewable":self.queue.pending.iter().take(UPLOAD_BATCH).map(|o|serde_json::json!({"sequence":o.sequence,"channelId":o.channel_id,"approvedRevision":o.approved_revision,"observedAt":o.observed_at,"quality":o.quality})).collect::<Vec<_>>()})
     }
     pub fn quarantine(&mut self,store:&Store,sequence:u64,reference:&str)->Result<(),&'static str>{
@@ -190,22 +196,27 @@ pub fn cycle(store:&Store,state:&mut State,client:&EdgeClient,pin:&VerifyingKey)
     let heartbeat=Heartbeat{sequence:state.sequence,sampled_at:Utc::now(),
         quality:if state.queue_blocked{"uncertain"}else{"good"},status:if state.queue_blocked{"degraded"}else{"ready"}};
     if let Err(error)=client.heartbeat(&token,&heartbeat){ return failed(store,state,pin,error); }
-    if state.queue.pending.is_empty(){ return Ok(Outcome::Online); }
-    let count=state.queue.pending.len().min(UPLOAD_BATCH);
-    match client.upload(&token,&state.queue.pending[..count]) {
-        Ok(())=>{
-            state.queue.pending.drain(..count);
-            state.queue_blocked=false;
-            store.save(state)?;
-            Ok(Outcome::Online)
-        },
-        Err(Failure::Rejected)=>{
-            // A retired revision, time-window violation or other nonretryable response
-            // cannot silently discard samples or be reported as successful.
-            state.queue_blocked=true;
-            store.save(state)?;
-            Ok(Outcome::QueueBlocked)
-        },
-        Err(error)=>failed(store,state,pin,error),
+    for _ in 0..MAX_UPLOADS_PER_CYCLE {
+        if state.queue.pending.is_empty(){break}
+        // Do not continue sending using an expired authorization lease between batches.
+        if !state.channel_lease.as_ref().is_some_and(|l|l.expires_at>Utc::now()) {
+            return Ok(Outcome::ConfigurationUnavailable);
+        }
+        let count=state.queue.pending.len().min(UPLOAD_BATCH);
+        match client.upload(&token,&state.queue.pending[..count]) {
+            Ok(())=>{
+                state.queue.pending.drain(..count);
+                state.queue_blocked=false;
+                // Each complete receipt advances the persisted queue independently.
+                store.save(state)?;
+            },
+            Err(Failure::Rejected)=>{
+                state.queue_blocked=true;
+                store.save(state)?;
+                return Ok(Outcome::QueueBlocked);
+            },
+            Err(error)=>return failed(store,state,pin,error),
+        }
     }
+    Ok(Outcome::Online)
 }

@@ -272,7 +272,10 @@ public sealed class PostgresRegistryTests
         await context.Database.MigrateAsync();
         await context.Database.MigrateAsync();
         var migrations = (await context.Database.GetAppliedMigrationsAsync()).ToArray();
-        Assert.Equal(22,migrations.Length);
+        Assert.Equal(25,migrations.Length);
+        Assert.Contains("20261220002500_TelemetryCapacityIndex",migrations);
+        Assert.Contains("20261220002400_FederatedRedemptions",migrations);
+        Assert.Contains("20261220002300_PublicRecoveryAudit",migrations);
         Assert.Contains("20261220002200_ChannelTemplateLineage",migrations);
         Assert.Contains("20261220002100_StoredEvidenceArtifacts",migrations);
         Assert.Contains("20261220002000_ScheduledRetention",migrations);

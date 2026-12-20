@@ -7,7 +7,7 @@ public sealed record EmailSettings(bool Enabled, string? Sender);
 public sealed record VerifiedRecipient(string? Address, Guid Version);
 public sealed record SetRecipient(string? Address, bool Verified, Guid Version);
 public sealed record EmailDelivery(Guid Id, string Template, string Recipient, string Status, int Attempts,
-    DateTimeOffset CreatedAt, Guid CreatedBy, DateTimeOffset UpdatedAt, Guid? UpdatedBy, Guid Version);
+    DateTimeOffset CreatedAt, Guid? CreatedBy, DateTimeOffset UpdatedAt, Guid? UpdatedBy, Guid Version);
 public sealed record EmailReceipt(Guid Id);
 public sealed record EmailContent(string Subject, string Body)
 {
@@ -31,6 +31,10 @@ public interface IEmailAdministration
     Task<EmailReceipt> QueueTestAsync(SessionPrincipal actor, CancellationToken ct);
     Task<PageResult<EmailDelivery>> ListAsync(SessionPrincipal actor, DirectoryFilters filters, CancellationToken ct);
     Task<EmailDelivery?> FindAsync(SessionPrincipal actor, Guid id, CancellationToken ct);
+}
+public interface ISelfServiceRecovery
+{
+    Task RequestAsync(string? username, CancellationToken ct);
 }
 public interface IEmailRecovery
 {

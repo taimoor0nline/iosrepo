@@ -3842,6 +3842,199 @@
           }
         }
       }
+    },
+    "/api/v1/identity/password/recovery-request": {
+      "post": {
+        "summary": "Request optional self-service recovery",
+        "description": "Uniform response for privileged, unknown, unverified, throttled, ineligible and eligible accounts; deployment opt-in. No recipient or token returned.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "username"
+                ],
+                "properties": {
+                  "username": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted without account disclosure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accepted": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "accepted"
+                  ]
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/v1/identity/federated-exchange": {
+      "post": {
+        "summary": "Exchange an approved external delegated access token",
+        "description": "Optional server-side introspection and explicitly mapped ordinary local human. One redemption; maximum five-minute local session. No browser gateway exposure.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "accessToken"
+                ],
+                "properties": {
+                  "accessToken": {
+                    "type": "string",
+                    "maxLength": 8192
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Short-lived local bearer session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedSession"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/v1/telemetry-retention/capacity": {
+      "get": {
+        "summary": "Calculate scoped telemetry and retention capacity",
+        "description": "Internal administrator; configured peak is an estimate, retained recent counts are independently bounded per source.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Planning diagnostics",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "approvedChannels",
+                    "configuredDailySamples",
+                    "scheduledChannels",
+                    "evidenceHeldChannels",
+                    "channelsWithoutScheduledRetention",
+                    "scheduledAboveDailyPurgeLimit",
+                    "dailyPurgeLimit",
+                    "fixtureReceived",
+                    "measuredReceived",
+                    "fixtureCountCapped",
+                    "measuredCountCapped",
+                    "scheduledWorkerEnabled",
+                    "calculatedAt",
+                    "receivedFrom"
+                  ],
+                  "properties": {
+                    "approvedChannels": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "configuredDailySamples": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "scheduledChannels": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "evidenceHeldChannels": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "channelsWithoutScheduledRetention": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "scheduledAboveDailyPurgeLimit": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "dailyPurgeLimit": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "fixtureReceived": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "measuredReceived": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "fixtureCountCapped": {
+                      "type": "boolean"
+                    },
+                    "measuredCountCapped": {
+                      "type": "boolean"
+                    },
+                    "scheduledWorkerEnabled": {
+                      "type": "boolean"
+                    },
+                    "calculatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "receivedFrom": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5448,7 +5641,10 @@
                 "format": "uuid"
               },
               "createdBy": {
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "format": "uuid"
               },
               "createdAt": {

@@ -11,6 +11,21 @@ test("connected administration workflows, grid filters, authorization and respon
 }) => {
   await page.goto("/users");
   await expect(page).toHaveURL(/\/login$/);
+  await page.getByRole("link", { name: "Forgot password" }).click();
+  await expect(page).toHaveURL(/\/forgot$/);
+  await expect(
+    page.getByRole("heading", { name: "Forgot password" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Password", { exact: true })).toHaveCount(0);
+  await expect(
+    page.getByRole("link", { name: "Users", exact: true }),
+  ).toHaveCount(0);
+  await page.getByLabel("Username").fill("fixture-unknown-account");
+  await page.getByRole("button", { name: "Request recovery code" }).click();
+  await expect(page.getByRole("status")).toContainText(
+    "If email recovery is available",
+  );
+  await page.getByRole("link", { name: "Return to sign in" }).click();
   await page.getByLabel("Username").fill("e2e-admin");
   await page.getByLabel("Password", { exact: true }).fill(adminPassword);
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -177,6 +192,19 @@ test("connected administration workflows, grid filters, authorization and respon
     page.getByRole("heading", { name: "Delivery history" }),
   ).toBeVisible();
 
+  await page.goto("/telemetry-retention");
+  await expect(
+    page.getByRole("heading", { name: "Telemetry capacity review" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Calculate", exact: true }).click();
+  await expect(
+    page.getByText("Configured peak samples/day", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Measured-source records received (last 24 h)", {
+      exact: true,
+    }),
+  ).toBeVisible();
   await page.getByRole("link", { name: "Users", exact: true }).click();
   for (const width of [360, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 850 });

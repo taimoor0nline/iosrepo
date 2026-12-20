@@ -230,7 +230,12 @@ export function RecordDetails({
     <Details
       values={[
         ...fields,
-        ["Created by", names[record.createdBy] || record.createdBy],
+        [
+          "Created by",
+          record.createdBy
+            ? names[record.createdBy] || record.createdBy
+            : "System",
+        ],
         ["Created at", timestamp(record.createdAt)],
         [
           "Updated by",

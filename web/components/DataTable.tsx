@@ -31,7 +31,7 @@ export const auditColumns = <T extends Audited>(): Column<T>[] => [
     key: "createdBy",
     label: "Created by",
     sort: true,
-    cell: (x, n) => n[x.createdBy] || x.createdBy,
+    cell: (x, n) => (x.createdBy ? n[x.createdBy] || x.createdBy : "System"),
   },
   {
     key: "createdAt",

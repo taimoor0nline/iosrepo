@@ -1,9 +1,16 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Eye, Pencil, Trash2, CalendarClock } from "lucide-react";
+import { Eye, Pencil, Trash2, CalendarClock, RefreshCw } from "lucide-react";
 import { api, type Audited } from "../lib/api";
 import { DataTable, auditColumns, timestamp, type Column } from "./DataTable";
-import { Field, IconButton, Modal, PageHeader, ErrorState } from "./Ui";
+import {
+  Field,
+  IconButton,
+  Modal,
+  PageHeader,
+  ErrorState,
+  Details,
+} from "./Ui";
 import { MutationForm, RecordDetails } from "./Forms";
 import { Lookup } from "./Workspace";
 type Policy = Audited & {
@@ -77,6 +84,101 @@ const columns: Column<Policy>[] = [
   },
   ...auditColumns<Policy>(),
 ];
+type Capacity = {
+  calculatedAt: string;
+  approvedChannels: number;
+  configuredDailySamples: number;
+  scheduledChannels: number;
+  evidenceHeldChannels: number;
+  channelsWithoutScheduledRetention: number;
+  scheduledAboveDailyPurgeLimit: number;
+  dailyPurgeLimit: number;
+  fixtureReceived: number;
+  measuredReceived: number;
+  fixtureCountCapped: boolean;
+  measuredCountCapped: boolean;
+  scheduledWorkerEnabled: boolean;
+};
+function CapacityPanel() {
+  const [data, setData] = useState<Capacity | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function refresh() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setData(null);
+    try {
+      setData(await api<Capacity>(root + "/capacity"));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const fmt = (value: number, capped = false) =>
+    (capped ? "At least " : "") + value.toLocaleString();
+  return (
+    <section className="panel p-4 mb-4">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-semibold">Telemetry capacity review</h2>
+        <button className="btn" onClick={refresh} disabled={busy}>
+          <RefreshCw size={16} />
+          {busy ? "Calculating…" : data ? "Refresh" : "Calculate"}
+        </button>
+      </div>
+      {error && <ErrorState error={error} />}
+      {data && (
+        <>
+          <Details
+            values={[
+              ["Approved channels", fmt(data.approvedChannels)],
+              ["Configured peak samples/day", fmt(data.configuredDailySamples)],
+              [
+                "Fixture records received (last 24 h)",
+                fmt(data.fixtureReceived, data.fixtureCountCapped),
+              ],
+              [
+                "Measured-source records received (last 24 h)",
+                fmt(data.measuredReceived, data.measuredCountCapped),
+              ],
+              ["Scheduled channels", fmt(data.scheduledChannels)],
+              ["Evidence-held channels", fmt(data.evidenceHeldChannels)],
+              [
+                "Channels without effective schedule",
+                fmt(data.channelsWithoutScheduledRetention),
+              ],
+              [
+                "Schedules above daily purge limit",
+                fmt(data.scheduledAboveDailyPurgeLimit),
+              ],
+              [
+                "Maximum scheduled purge/channel/day",
+                fmt(data.dailyPurgeLimit),
+              ],
+              ["Calculated at", timestamp(data.calculatedAt)],
+            ]}
+          />
+          {data.scheduledAboveDailyPurgeLimit > 0 && (
+            <p role="status" className="text-sm mt-3">
+              Configured collection can exceed the scheduled deletion budget.
+              Review retention and actual throughput.
+            </p>
+          )}
+          {!data.scheduledWorkerEnabled && (
+            <p className="text-sm mt-2">
+              Automatic deletion is disabled by deployment.
+            </p>
+          )}
+          <p className="text-xs text-muted mt-2">
+            Configured peak is a planning estimate, not measured throughput.
+            Received counts include retained records only.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
 export default function Retention() {
   const [row, setRow] = useState<Policy | null>(null),
     [action, setAction] = useState<
@@ -197,6 +299,7 @@ export default function Retention() {
           {notice}
         </p>
       )}
+      <CapacityPanel key={revision} />
       <DataTable
         endpoint={root}
         columns={columns}

@@ -23,9 +23,11 @@ async function handler(
   )
     return json("Invalid request origin", 403);
   const login = path === "identity/login",
-    reset = path === "identity/password/reset";
+    reset = path === "identity/password/reset",
+    recovery = path === "identity/password/recovery-request";
   const token = req.cookies.get(cookie)?.value;
-  if (!login && !reset && !token) return json("Sign in required", 401);
+  if (!login && !reset && !recovery && !token)
+    return json("Sign in required", 401);
   const secure =
     !(
       process.env.AXONFORGE_INSECURE_LOCAL_COOKIE === "true" &&
@@ -38,7 +40,8 @@ async function handler(
     path: "/",
   };
   const headers: Record<string, string> = { Accept: "application/json" };
-  if (!login && !reset && token) headers.Authorization = "Bearer " + token;
+  if (!login && !reset && !recovery && token)
+    headers.Authorization = "Bearer " + token;
   let body: string | undefined;
   if (req.method === "POST" || req.method === "PUT") {
     body = await req.text();

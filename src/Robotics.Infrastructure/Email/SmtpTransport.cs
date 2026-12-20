@@ -10,6 +10,7 @@ namespace Robotics.Infrastructure.Email;
 public sealed class SmtpSettings
 {
     public bool Enabled { get; init; }
+    public bool SelfServiceRecoveryEnabled { get; init; }
     public string Host { get; init; } = "";
     public int Port { get; init; } = 587;
     public string Sender { get; init; } = "";

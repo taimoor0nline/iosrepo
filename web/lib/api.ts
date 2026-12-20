@@ -24,7 +24,11 @@ export async function api<T>(
     const data = await res.json().catch(() => null);
     if (
       res.status === 401 &&
-      !["identity/login", "identity/password/reset"].includes(path)
+      ![
+        "identity/login",
+        "identity/password/reset",
+        "identity/password/recovery-request",
+      ].includes(path)
     )
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full reload discards authenticated client state
       window.location.assign("/login");
@@ -59,7 +63,7 @@ export interface Me {
 export interface Audited {
   id: string;
   version: string;
-  createdBy: string;
+  createdBy: string | null;
   createdAt: string;
   updatedBy: string | null;
   updatedAt: string;
