@@ -57,6 +57,28 @@ public sealed class R24ValidationCaseTests
         Assert.Equal(0,coverage.GetProperty("reviewedOther").GetInt64());
         var evidence=await Read(await f.H.Client.GetAsync(path+"/artifact/download"));
         Assert.Equal(bytes,Convert.FromBase64String(evidence.GetProperty("base64").GetString()!));
+        // An adverse reviewed outcome on the exact same case takes precedence.
+        // A fixture may not masquerade as physical HIL evidence.
+        var invalid=await f.H.Client.PostAsJsonAsync("/api/v1/engineering/validation",new{projectId,data=new{
+            input.code,input.name,input.reference,input.detail,category="hil",input.outcome,input.evidenceSource,input.digest,input.occurredAt}});
+        Assert.Equal(HttpStatusCode.BadRequest,invalid.StatusCode);
+        var blocked=await Read(await f.H.Client.PostAsJsonAsync("/api/v1/engineering/validation",new{projectId,data=new{
+            code="VC-BLOCK",name="Blocked follow-up",reference="DISPOSITION",detail="Not executed",category="sil",
+            outcome="blocked",evidenceSource="not-executed",digest=new string('b',64),occurredAt=DateTimeOffset.UtcNow}}));
+        var blockedPath="/api/v1/engineering/validation/"+blocked.GetProperty("id").GetGuid();
+        var blockade=await Read(await f.H.Client.PostAsJsonAsync(blockedPath+"/link-test-case",
+            new LinkValidationCase(blocked.GetProperty("version").GetGuid(),caseId,plan.GetProperty("version").GetGuid(),"NOT-EXECUTED")));
+        await Read(await reviewer.PostAsJsonAsync(blockedPath+"/review",new{version=blockade.GetProperty("version").GetGuid(),reviewReference="REVIEW-BLOCK"}));
+        var blockedReport=await Read(await f.H.Client.GetAsync(reportPath));
+        var adverse=blockedReport.GetProperty("caseCoverage").EnumerateArray().Single();
+        Assert.Equal(0,adverse.GetProperty("reviewedPassOnly").GetInt64());
+        Assert.Equal(1,adverse.GetProperty("reviewedOther").GetInt64());
+        Assert.Equal("not-established-by-report",blockedReport.GetProperty("physicalAcceptance").GetString());
+        await Read(await f.H.Client.PostAsJsonAsync(casePath+"/retire",new{version=plan.GetProperty("version").GetGuid()}));
+        var retiredCoverage=(await Read(await f.H.Client.GetAsync(reportPath))).GetProperty("caseCoverage").EnumerateArray().Single();
+        Assert.Equal(1,retiredCoverage.GetProperty("retired").GetInt64());
+        Assert.Equal(0,retiredCoverage.GetProperty("reviewedPassOnly").GetInt64());
+        Assert.Equal(0,retiredCoverage.GetProperty("reviewedOther").GetInt64());
         var pkg=await Read(await f.H.Client.GetAsync("/api/v1/engineering/project/"+projectId+"/handover-package"));
         Assert.Contains(pkg.GetProperty("records").EnumerateArray(),v=>v.GetProperty("id").GetGuid()==caseId);
         Assert.Equal("not-established-by-package",pkg.GetProperty("physicalAcceptance").GetString());

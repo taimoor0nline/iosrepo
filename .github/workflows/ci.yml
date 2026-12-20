@@ -20,12 +20,43 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --manifest-path native/Cargo.toml
-      - run: cargo metadata --manifest-path native/Cargo.toml --format-version 1 > rust-dependencies.json
+      - run: cargo test --locked --manifest-path native/Cargo.toml
+      - run: cargo metadata --locked --manifest-path native/Cargo.toml --format-version 1 > rust-dependencies.json
+      - run: python3 tools/qa/license_inventory.py --metadata rust-dependencies.json --output rust-third-party-notices.zip
       - uses: actions/upload-artifact@v4
         with:
           name: rust-dependency-evidence
-          path: rust-dependencies.json
+          path: |
+            rust-dependencies.json
+            rust-third-party-notices.zip
+          if-no-files-found: error
+  rust-advisory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: python3 -m unittest discover -s tools/qa -v
+      - run: cargo install cargo-audit --locked --version 0.23.0
+      - name: Scan both pinned Rust lockfiles
+        shell: bash
+        run: |
+          mkdir -p rust-audit-evidence
+          for scope in engine desktop; do
+            lock=native/Cargo.lock
+            if [ "$scope" = desktop ]; then lock=native/desktop-agent/Cargo.lock; fi
+            set +e
+            cargo audit --file "$lock" --json > "rust-audit-evidence/$scope.json" 2> "rust-audit-evidence/$scope.stderr"
+            code=$?
+            set -e
+            echo "$code" > "rust-audit-evidence/$scope.exit"
+            python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert "vulnerabilities" in r; print("RustSec vulnerability summary:", r["vulnerabilities"].get("count"))' "rust-audit-evidence/$scope.json"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rust-advisory-evidence
+          path: rust-audit-evidence/
           if-no-files-found: error
   dotnet:
     runs-on: ubuntu-latest
@@ -122,6 +153,11 @@ jobs:
       - working-directory: web
         run: npm run test:browser
       - uses: actions/upload-artifact@v4
+        with:
+          name: qa-pilot-responsive-evidence
+          path: web/test-results/**/qa-pilot-*.png
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: browser-diagnostics
@@ -150,10 +186,10 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - run: cargo build --manifest-path native/Cargo.toml --bin edge-agent
+      - run: cargo build --locked --manifest-path native/Cargo.toml --bin edge-agent
       - run: dotnet build src/Robotics.Api
       - run: sudo apt-get update && sudo apt-get install -y libudev-dev
-      - run: cargo build --manifest-path native/desktop-agent/Cargo.toml --bin axonforge-desktop-cli
+      - run: cargo build --locked --manifest-path native/desktop-agent/Cargo.toml --bin axonforge-desktop-cli
         env:
           CARGO_TARGET_DIR: native/target
       - run: python3 tests/edge/roundtrip.py
@@ -164,6 +200,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash tests/deploy/compose-smoke.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qa-disposable-load
+          path: /tmp/axonforge-qa-load.json
+          if-no-files-found: error
 
   embedded-fixture:
     runs-on: ubuntu-latest
@@ -194,18 +235,22 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libgl1-mesa-dri libxkbcommon-dev libxkbcommon-x11-0 libx11-dev libxi-dev libxcursor-dev libxrandr-dev libudev-dev xvfb
-      - run: cargo test --manifest-path native/Cargo.toml --lib
+      - run: cargo test --locked --manifest-path native/Cargo.toml --lib
       - if: runner.os == 'Linux'
         run: python3 -m unittest discover -s tools/desktop -v
-      - run: cargo test --manifest-path native/desktop-agent/Cargo.toml --lib
-      - run: cargo build --release --manifest-path native/desktop-agent/Cargo.toml --features gui --bins
+      - run: cargo test --locked --manifest-path native/desktop-agent/Cargo.toml --lib
+      - run: cargo build --locked --release --manifest-path native/desktop-agent/Cargo.toml --features gui --bins
       - if: runner.os == 'Linux'
-        run: cargo metadata --manifest-path native/desktop-agent/Cargo.toml --features gui --format-version 1 > desktop-dependencies.json
+        run: cargo metadata --locked --manifest-path native/desktop-agent/Cargo.toml --features gui --format-version 1 > desktop-dependencies.json
+      - if: runner.os == 'Linux'
+        run: python3 tools/qa/license_inventory.py --metadata desktop-dependencies.json --output desktop-third-party-notices.zip
       - if: runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
           name: desktop-dependency-evidence
-          path: desktop-dependencies.json
+          path: |
+            desktop-dependencies.json
+            desktop-third-party-notices.zip
           if-no-files-found: error
       - if: runner.os == 'Linux'
         run: native/desktop-agent/target/release/axonforge-desktop-cli discover

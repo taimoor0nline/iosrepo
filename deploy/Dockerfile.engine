@@ -1,7 +1,7 @@
 FROM rust:1-bookworm AS build
 WORKDIR /source
 COPY native/ .
-RUN cargo build --release --bin robotics-engine --bin edge-agent
+RUN cargo build --locked --release --bin robotics-engine --bin edge-agent
 
 FROM debian:bookworm-slim
 RUN groupadd --system robotics && useradd --system --gid robotics --home-dir /nonexistent robotics
