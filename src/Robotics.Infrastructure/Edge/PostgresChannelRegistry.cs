@@ -41,7 +41,7 @@ public sealed class PostgresChannelRegistry(NpgsqlDataSource source, RegistryDbC
         var name = IdentityRules.Name(r.Name);
         var sourceRef = IdentityRules.Name(r.SourceRef,120);
         var unit = IdentityRules.Name(r.Unit,32);
-        if (r.Protocol is not ("opc-ua" or "modbus-tcp" or "mqtt") ||
+        if (r.Protocol is not ("opc-ua" or "modbus-tcp" or "mqtt" or "modbus-rtu") ||
             r.SourceKind is not ("fixture" or "measured") ||
             r.MinIntervalSeconds is < 1 or > 3600 || r.AssetId==Guid.Empty || r.GatewayId==Guid.Empty ||
             sourceRef.Any(c=>!(char.IsAsciiLetterOrDigit(c)||c is '_' or '.' or '-')))

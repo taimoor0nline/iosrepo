@@ -10,6 +10,8 @@ pub mod observations;
 #[cfg(unix)]
 pub mod connectors;
 #[cfg(unix)]
+mod broker;
+#[cfg(unix)]
 pub mod state;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
