@@ -9,6 +9,8 @@ import {
   Mail,
   PanelLeftClose,
   PanelLeftOpen,
+  Menu,
+  X,
   LogOut,
   UserRound,
   Monitor,
@@ -44,6 +46,7 @@ export default function Shell({
   children: React.ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState(false),
+    [mobileOpen, setMobileOpen] = useState(false),
     [error, setError] = useState("");
   const path = usePathname();
   const entries = [
@@ -199,17 +202,15 @@ export default function Shell({
           <aside
             className={`bg-[#132738] text-white shrink-0 md:sticky md:top-0 md:h-dvh md:overflow-y-auto ${collapsed ? "md:w-[64px]" : "md:w-[226px]"}`}
           >
-            <div className="flex items-center justify-between gap-2 px-3 py-4 border-b border-white/15">
+            <div className={`flex items-center justify-between gap-2 px-3 py-4 border-b border-white/15 ${collapsed ? "md:flex-col md:gap-3" : ""}`}>
               <Link href="/profile" className="flex items-center gap-2 min-w-0">
                 <span className="grid place-items-center w-8 h-8 shrink-0 rounded-md bg-[#17818c] font-bold">
                   AF
                 </span>
-                {!collapsed && (
-                  <span className="text-lg font-semibold">AxonForge</span>
-                )}
+                <span className={`text-lg font-semibold ${collapsed ? "md:hidden" : ""}`}>AxonForge</span>
               </Link>
               <button
-                className="p-1"
+                className="hidden md:inline-flex items-center justify-center h-8 w-8 shrink-0"
                 aria-label={
                   collapsed ? "Expand navigation" : "Collapse navigation"
                 }
@@ -221,10 +222,21 @@ export default function Shell({
                   <PanelLeftClose size={18} />
                 )}
               </button>
+              <button
+                type="button"
+                className="md:hidden inline-flex items-center justify-center h-9 w-9 shrink-0 rounded-md hover:bg-white/10"
+                aria-label={mobileOpen ? "Close navigation" : "Open navigation"}
+                aria-expanded={mobileOpen}
+                aria-controls="main-navigation"
+                onClick={() => setMobileOpen((open) => !open)}
+              >
+                {mobileOpen ? <X size={20} /> : <Menu size={20} />}
+              </button>
             </div>
             <nav
+              id="main-navigation"
               aria-label="Main navigation"
-              className="flex flex-wrap md:flex-col gap-1 p-2"
+              className={`${mobileOpen ? "flex" : "hidden"} md:flex flex-col gap-1 p-2 max-h-[45dvh] overflow-y-auto md:max-h-none md:overflow-visible`}
             >
               {entries.map(({ href, text, icon: Icon }) => (
                 <Link
@@ -233,17 +245,18 @@ export default function Shell({
                   aria-current={path === href ? "page" : undefined}
                   key={href}
                   href={href}
+                  onClick={() => setMobileOpen(false)}
                   className={`flex items-center gap-3 px-3 py-2 rounded-md text-sm ${path === href ? "bg-[#285163] text-white" : "text-slate-200 hover:bg-white/10"}`}
                 >
                   <Icon size={18} />
-                  {!collapsed && text}
+                  <span className={collapsed ? "md:hidden" : ""}>{text}</span>
                 </Link>
               ))}
             </nav>
           </aside>
           <div className="min-w-0 flex-1">
-            <header className="h-[60px] flex items-center justify-between px-4 sm:px-6 bg-white border-b border-line">
-              <span className="font-medium text-muted">
+            <header className="h-[60px] flex items-center justify-between gap-3 px-4 sm:px-6 bg-white border-b border-line">
+              <span className="font-medium text-muted truncate min-w-0">
                 Workspace administration
               </span>
               <div className="flex items-center gap-3 min-w-0">

@@ -106,19 +106,21 @@ export default function PilotEvidence({ id }: { id: string }) {
     <section className="border-t border-line pt-4 grid gap-3">
       <div className="flex flex-wrap justify-between items-center gap-2">
         <h2 className="font-semibold">Pilot documentation evidence</h2>
-        <button
-          className="btn"
-          type="button"
-          disabled={exporting}
-          onClick={downloadHandover}
-        >
-          <Download size={16} /> Export handover package
-        </button>
-        {report && (
-          <button className="btn" type="button" onClick={download}>
-            <Download size={16} /> Export report
+        <div className="flex flex-wrap gap-2 items-center">
+          <button
+            className="btn"
+            type="button"
+            disabled={exporting}
+            onClick={downloadHandover}
+          >
+            <Download size={16} /> Export handover package
           </button>
-        )}
+          {report && (
+            <button className="btn" type="button" onClick={download}>
+              <Download size={16} /> Export report
+            </button>
+          )}
+        </div>
       </div>
       {exportError && <ErrorState error={exportError} />}
       {error ? (

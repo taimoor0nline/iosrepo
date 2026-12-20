@@ -93,11 +93,13 @@ curl -fsS -H "Authorization: Bearer $token" http://127.0.0.1:5080/api/v1/email/s
 curl -fsS -H "Authorization: Bearer $token" http://127.0.0.1:5080/api/v1/integrations/simvora/capabilities | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["state"]=="unmapped" and not d["catalogEnabled"]'
 # A separate organization/workspace proves isolation under real HTTP load.
 "${integrated[@]}" run --rm --no-deps \
+  -e AXONFORGE_ORGANIZATION_NAME="QA Fixture Organization" \
+  -e AXONFORGE_WORKSPACE_NAME="QA Fixture Workspace" \
   -e AXONFORGE_BOOTSTRAP_ORG=55555555-5555-4555-8555-555555555555 \
   -e AXONFORGE_BOOTSTRAP_WORKSPACE=66666666-6666-4666-8666-666666666666 \
   -e AXONFORGE_BOOTSTRAP_USERNAME=qa-other \
   -e AXONFORGE_BOOTSTRAP_DISPLAY_NAME=QAOtherFixture \
-  -e 'AXONFORGE_BOOTSTRAP_PASSWORD=Fixture only password for QA other 43' api --bootstrap-identity
+  -e 'AXONFORGE_BOOTSTRAP_PASSWORD=Fixture only password for QA other 43' api --provision-workspace
 other_token=$(curl -fsS -H 'Content-Type: application/json' -d '{"username":"qa-other","password":"Fixture only password for QA other 43"}' http://127.0.0.1:5080/api/v1/identity/login | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
 printf '{"a":"%s","b":"%s"}\n' "$token" "$other_token" | python3 tests/deploy/qa_load.py
 unset token other_token
