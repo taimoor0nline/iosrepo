@@ -165,3 +165,11 @@ test("scoped asset location and retention routes are allowed, not generic mutati
   assert.equal(permitted("POST","telemetry-retention/"+id+"/schedule"),false);
   assert.equal(permitted("PUT","assets/"+id+"/operation"),false);
 });
+
+test("stored evidence routes are restricted to firmware and validation", () => {
+  const id="12345678-1234-1234-1234-123456789abc";
+  assert.equal(permitted("GET","engineering/validation/"+id+"/artifact"),true);
+  assert.equal(permitted("POST","engineering/firmware/"+id+"/artifact"),true);
+  assert.equal(permitted("POST","engineering/project/"+id+"/artifact"),false);
+  assert.equal(permitted("DELETE","engineering/validation/"+id+"/artifact"),false);
+});
