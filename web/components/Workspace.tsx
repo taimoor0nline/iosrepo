@@ -162,6 +162,7 @@ export function Lookup({
   optional = false,
   current,
   status,
+  showUnit = false,
 }: {
   endpoint: string;
   label: string;
@@ -170,6 +171,7 @@ export function Lookup({
   optional?: boolean;
   current?: string | null;
   status?: string;
+  showUnit?: boolean;
 }) {
   const [search, setSearch] = useState(""),
     [rows, setRows] = useState<
@@ -179,6 +181,7 @@ export function Lookup({
         displayName?: string;
         code?: string;
         parentName?: string | null;
+        unit?: string;
       }[]
     >([]),
     [error, setError] = useState("");
@@ -237,6 +240,7 @@ export function Lookup({
                 : r.code
                   ? " (" + r.code + ")"
                   : ""}
+              {showUnit && r.unit ? " — " + r.unit : ""}
             </option>
           ))}
         </select>

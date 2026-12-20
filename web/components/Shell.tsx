@@ -129,6 +129,16 @@ export default function Shell({
                   icon: ClipboardCheck,
                 },
                 {
+                  href: "/advisory-rules",
+                  text: "Advisory rules",
+                  icon: Activity,
+                },
+                {
+                  href: "/advisory-events",
+                  text: "Advisory events",
+                  icon: Activity,
+                },
+                {
                   href: "/observations",
                   text: "Telemetry history",
                   icon: Activity,

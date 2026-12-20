@@ -13,6 +13,7 @@ import Channels from "./Channels";
 import Observations from "./Observations";
 import Simvora from "./Simvora";
 import ControllerTraining from "./ControllerTraining";
+import Advisories from "./Advisories";
 import Engineering, { engineeringModules } from "./Engineering";
 import EquipmentProfiles from "./EquipmentProfiles";
 import { Assets, Sessions, Email } from "./ReadModules";
@@ -73,6 +74,12 @@ export default function Module({
         module={module as keyof typeof engineeringModules}
       />
     );
+  if (
+    (module === "advisory-rules" || module === "advisory-events") &&
+    me.permissions.includes("registry.read") &&
+    !me.isPartner
+  )
+    return <Advisories key={module} events={module === "advisory-events"} />;
   if (module === "assets" && me.permissions.includes("registry.read"))
     return <Assets />;
   if (me.permissions.includes("identity.manage")) {

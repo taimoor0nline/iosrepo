@@ -6,6 +6,17 @@ const namedCatalog = "(teams|customers|sites|locations|partners)";
 const engineering =
   "(project|component|bom|checklist|robot-model|firmware|validation|handover)";
 const routes: [string, RegExp][] = [
+  ["GET", /^advisories\/(rules|events)$/],
+  [
+    "POST",
+    new RegExp(
+      "^advisories/(rules(/" +
+        id +
+        "/retire)?|events/" +
+        id +
+        "/(acknowledge|notify-self))$",
+    ),
+  ],
   ["GET", new RegExp("^engineering/" + engineering + "(/" + id + ")?$")],
   [
     "POST",

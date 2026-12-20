@@ -152,13 +152,14 @@ export function RecordDetails({
   const [names, setNames] = useState<Record<string, string>>({});
   useEffect(() => {
     if (!actorNames) return;
+    const ids = [record.createdBy, record.updatedBy].filter(
+      (id): id is string => !!id && /^[0-9a-f-]{36}$/i.test(id),
+    );
+    if (!ids.length) return;
     const c = new AbortController();
     api<{ id: string; displayName: string }[]>(
       "identity/actor-names?" +
-        new URLSearchParams([
-          ["id", record.createdBy],
-          ...(record.updatedBy ? [["id", record.updatedBy]] : []),
-        ]),
+        new URLSearchParams(ids.map((id) => ["id", id])),
       "GET",
       undefined,
       c.signal,

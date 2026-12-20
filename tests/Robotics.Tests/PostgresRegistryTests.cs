@@ -267,7 +267,7 @@ public sealed class PostgresRegistryTests
         await context.Database.MigrateAsync();
         await context.Database.MigrateAsync();
         var migrations = (await context.Database.GetAppliedMigrationsAsync()).ToArray();
-        Assert.Equal(12,migrations.Length);
+        Assert.Equal(13,migrations.Length);
         Assert.Contains("20261220001000_EquipmentProfileApproval",migrations);
         Assert.Contains("20261220000900_ObservationHistory",migrations);
         Assert.Contains("20261220000800_ObservationChannels",migrations);

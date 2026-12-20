@@ -66,8 +66,11 @@ public sealed class PostgresObservationStore(NpgsqlDataSource source,RegistryDbC
                 """,c,tx);
             BindSample(insert,s,observed,identity);
             DeviceAccess.Bind(insert,identity);
-            insert.Parameters.AddWithValue("id",Guid.NewGuid()); insert.Parameters.AddWithValue("received",received);
+            var observationId=Guid.NewGuid();
+            insert.Parameters.AddWithValue("id",observationId); insert.Parameters.AddWithValue("received",received);
             await insert.ExecuteNonQueryAsync(ct);
+            if(AdvisoryRules.IsFreshGood(s.Quality,observed,received))
+                await PostgresAdvisoryMonitoring.EvaluateAsync(c,tx,identity,s,observationId,observed,received,ct);
             accepted++;
         }
         await tx.CommitAsync(ct);
