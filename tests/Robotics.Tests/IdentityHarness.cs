@@ -15,7 +15,7 @@ internal sealed class IdentityHarness : IAsyncDisposable
     public const string AdminPassword = "Fixture only: admin password 432";
     private readonly TestDatabase database;
     private readonly WebApplication app;
-    public RecordScope Scope { get; } = new(Guid.NewGuid(), Guid.NewGuid());
+    public RecordScope Scope { get; }
     public Guid AdminId { get; private set; }
     public Guid AdminRoleId { get; private set; }
     public string ConnectionString => database.ConnectionString;
@@ -23,17 +23,21 @@ internal sealed class IdentityHarness : IAsyncDisposable
     public HttpClient Client { get; } = new();
     public HttpClient Anonymous { get; } = new();
 
-    private IdentityHarness(TestDatabase database, bool development)
+    private IdentityHarness(TestDatabase database, bool development, RecordScope scope, string[] extraArgs)
     {
         this.database = database;
+        Scope = scope;
         Source = NpgsqlDataSource.Create(ConnectionString);
         app = RoboticsWebApp.Build(["--ConnectionStrings:Registry=" + ConnectionString,
-            development ? "--environment=Development" : "--environment=Production", "--urls=http://127.0.0.1:0", "--Logging:LogLevel:Default=Warning"]);
+            development ? "--environment=Development" : "--environment=Production", "--urls=http://127.0.0.1:0", "--Logging:LogLevel:Default=Warning", ..extraArgs]);
     }
 
-    public static async Task<IdentityHarness> CreateAsync(bool development = false)
+    public static Task<IdentityHarness> CreateAsync(bool development = false, params string[] extraArgs) =>
+        CreateScopedAsync(new RecordScope(Guid.NewGuid(),Guid.NewGuid()),development,extraArgs);
+
+    public static async Task<IdentityHarness> CreateScopedAsync(RecordScope scope, bool development, params string[] extraArgs)
     {
-        var h = new IdentityHarness(await TestDatabase.CreateAsync(), development);
+        var h = new IdentityHarness(await TestDatabase.CreateAsync(), development,scope,extraArgs);
         try
         {
             await using var db = h.database.Open();

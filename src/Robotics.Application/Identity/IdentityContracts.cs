@@ -13,7 +13,7 @@ public static class Permissions
 }
 
 public sealed record SessionPrincipal(Guid ActorId, Guid SessionId, RecordScope Scope, string DisplayName,
-    IReadOnlyList<string> Permissions, bool IsService = false)
+    IReadOnlyList<string> Permissions, bool IsService = false, bool IsPartner = false)
 {
     public bool HasPermission(string permission) => Permissions.Contains(permission, StringComparer.Ordinal);
 }

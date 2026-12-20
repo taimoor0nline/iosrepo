@@ -5,7 +5,9 @@ import { api, type Asset, type Delivery, type Session } from "../lib/api";
 import { DataTable, auditColumns, timestamp, type Column } from "./DataTable";
 import { PageHeader, IconButton, Modal, ErrorState } from "./Ui";
 import { MutationForm, RecordDetails } from "./Forms";
+import { useIdentity } from "./Shell";
 export function Assets() {
+  const me = useIdentity();
   const [selected, setSelected] = useState<Asset | null>(null);
   const cols: Column<Asset>[] = [
     { key: "code", label: "Code", sort: true, cell: (x) => x.code },
@@ -18,6 +20,7 @@ export function Assets() {
       <PageHeader title="Assets" />
       <DataTable
         endpoint="assets"
+        actorNames={!me.isPartner}
         columns={cols}
         sort="code"
         statuses={["planned", "active", "inactive"]}
@@ -31,6 +34,7 @@ export function Assets() {
         <Modal title={selected.name} close={() => setSelected(null)}>
           <RecordDetails
             record={selected}
+            actorNames={!me.isPartner}
             fields={[
               ["Code", selected.code],
               ["Name", selected.name],

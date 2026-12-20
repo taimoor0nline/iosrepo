@@ -8,7 +8,7 @@ The first commercial target is a read-only monitoring and retrofit-readiness pil
 
 ## Status
 
-The current implementation includes planar two-link kinematics served by a Rust HTTP process and an ASP.NET Core API, plus the R02 domain/application and PostgreSQL registry foundation. It does not connect to or operate physical robots. R03 adds standalone login, user and role administration, scoped service accounts, password recovery, session controls and protected asset reads. See [R03 verification and limits](docs/planning/r03-administration.md). R04 adds the shared Next.js administration UI and standalone email outbox; see [deployment and verification](docs/planning/r04-web-email.md). Hardware support remains planned.
+The current implementation includes planar two-link kinematics served by a Rust HTTP process and an ASP.NET Core API, plus the R02 domain/application and PostgreSQL registry foundation. It does not connect to or operate physical robots. R03 adds standalone login, user and role administration, scoped service accounts, password recovery, session controls and protected asset reads. See [R03 verification and limits](docs/planning/r03-administration.md). R04 adds the shared Next.js administration UI and standalone email outbox; see [deployment and verification](docs/planning/r04-web-email.md). R05 adds deployment-managed organization/workspace provisioning, scoped customer/site/location/team directories, partner access restrictions and optional CorePlatform machine-identity integration; see [R05 setup](docs/planning/r05-workspaces.md). Hardware support remains planned.
 
 ## Technology
 

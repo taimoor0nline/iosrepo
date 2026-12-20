@@ -1,0 +1,66 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Robotics.Application.Identity;
+using Robotics.Domain.Records;
+using Xunit;
+
+namespace Robotics.Tests;
+
+public sealed class R05CorePlatformTests
+{
+    [Fact]
+    public async Task CorePlatform_key_is_live_verified_and_local_binding_cannot_grant_admin_or_cross_scope()
+    {
+        var builder = WebApplication.CreateBuilder(["--urls=http://127.0.0.1:0","--Logging:LogLevel:Default=Warning"]);
+        await using var upstream = builder.Build();
+        var active = true;
+        var allowScope = true;
+        var wrongTenant = false;
+        var fixtureKey = "sk_fixture_only_coreplatform_key";
+        upstream.MapPost("/api/v1/service-identity/introspect", (HttpContext context) =>
+        {
+            if (!active || context.Request.Headers["X-API-Key"] != fixtureKey) return Results.Unauthorized();
+            return Results.Ok(new { authenticated = true, tenantPublicId = wrongTenant ? "other-tenant" : "tenant-fixture",
+                keyPublicId = "key-fixture", scopes = allowScope ? new[] { "service_identity.introspect", "axonforge.registry.read" } : new[] { "service_identity.introspect" },
+                expiresAtUtc = DateTimeOffset.UtcNow.AddMinutes(5) });
+        });
+        await upstream.StartAsync();
+        var scope=new RecordScope(Guid.NewGuid(),Guid.NewGuid());
+        await using var h = await IdentityHarness.CreateScopedAsync(scope,true, "--CorePlatform:Enabled=true",
+            "--CorePlatform:BaseUrl=" + upstream.Urls.Single(), "--CorePlatform:AllowLoopbackFixture=true",
+            "--CorePlatform:Mappings:0:TenantPublicId=tenant-fixture",
+            "--CorePlatform:Mappings:0:OrganizationId="+scope.OrganizationId,
+            "--CorePlatform:Mappings:0:WorkspaceId="+scope.WorkspaceId);
+        var role = await h.Client.PostAsJsonAsync("/api/v1/identity/roles", new CreateRole("API read", [Permissions.RegistryRead]));
+        var roleId = (await role.Content.ReadFromJsonAsync<SavedIdentity>())!.Id;
+        var service = await h.Client.PostAsJsonAsync("/api/v1/identity/services", new { username = "core-service", displayName = "Core service", roleId });
+        service.EnsureSuccessStatusCode();
+        var directory = await h.Client.GetFromJsonAsync<JsonElement>("/api/v1/identity/services?search=core-service");
+        var serviceId = directory.GetProperty("items")[0].GetProperty("id").GetGuid();
+
+        var binding = await h.Client.PostAsJsonAsync("/api/v1/workspace/core-bindings", new { accountId = serviceId, tenantPublicId = "tenant-fixture", keyPublicId = "key-fixture" });
+        Assert.Equal(HttpStatusCode.Created, binding.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,(await h.Client.PostAsJsonAsync("/api/v1/workspace/core-bindings",new{accountId=serviceId,tenantPublicId="other-tenant",keyPublicId="other-key"})).StatusCode);
+        using var external = new HttpClient { BaseAddress = h.Client.BaseAddress };
+        external.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("CorePlatform", fixtureKey);
+        Assert.Equal(HttpStatusCode.OK, (await external.GetAsync("/api/v1/assets/")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await external.GetAsync("/api/v1/identity/users")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await external.PostAsJsonAsync("/kinematics/forward", new { })).StatusCode);
+        wrongTenant = true;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await external.GetAsync("/api/v1/assets/")).StatusCode);
+        wrongTenant = false;
+        allowScope = false;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await external.GetAsync("/api/v1/assets/")).StatusCode);
+        allowScope = true;
+        active = false;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await external.GetAsync("/api/v1/assets/")).StatusCode);
+        active=true;
+        var bound=await binding.Content.ReadFromJsonAsync<SavedIdentity>();
+        Assert.Equal(HttpStatusCode.NoContent,(await h.Client.DeleteAsync("/api/v1/workspace/core-bindings/"+bound!.Id+"?version="+bound.Version)).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await external.GetAsync("/api/v1/assets/")).StatusCode);
+    }
+}

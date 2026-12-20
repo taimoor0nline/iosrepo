@@ -13,6 +13,13 @@ import {
   UserRound,
   Monitor,
   Boxes,
+  Building2,
+  UsersRound,
+  MapPin,
+  BriefcaseBusiness,
+  Handshake,
+  Layers,
+  Link2,
 } from "lucide-react";
 import { api, type Me } from "../lib/api";
 import { ErrorState } from "./Ui";
@@ -41,6 +48,20 @@ export default function Shell({
           { href: "/roles", text: "Roles", icon: ShieldCheck },
           { href: "/services", text: "Service accounts", icon: KeyRound },
           { href: "/email", text: "Email", icon: Mail },
+          { href: "/workspace", text: "Workspace", icon: Building2 },
+          { href: "/teams", text: "Teams", icon: UsersRound },
+          { href: "/team-members", text: "Team memberships", icon: Link2 },
+          { href: "/customers", text: "Customers", icon: BriefcaseBusiness },
+          { href: "/sites", text: "Sites", icon: MapPin },
+          { href: "/locations", text: "Locations", icon: Layers },
+          { href: "/partners", text: "Service partners", icon: Handshake },
+          {
+            href: "/partner-accounts",
+            text: "Partner accounts",
+            icon: UsersRound,
+          },
+          { href: "/partner-sites", text: "Partner site grants", icon: Link2 },
+          { href: "/core-bindings", text:"CorePlatform bindings", icon:Link2 },
         ]
       : []),
     ...(me.permissions.includes("registry.read")
@@ -60,7 +81,7 @@ export default function Shell({
     <IdentityContext.Provider value={me}>
       <div className="min-h-dvh flex flex-col md:flex-row">
         <aside
-          className={`bg-[#132738] text-white shrink-0 md:sticky md:top-0 md:h-dvh ${collapsed ? "md:w-[64px]" : "md:w-[226px]"}`}
+          className={`bg-[#132738] text-white shrink-0 md:sticky md:top-0 md:h-dvh md:overflow-y-auto ${collapsed ? "md:w-[64px]" : "md:w-[226px]"}`}
         >
           <div className="flex items-center justify-between gap-2 px-3 py-4 border-b border-white/15">
             <Link href="/profile" className="flex items-center gap-2 min-w-0">

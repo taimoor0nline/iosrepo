@@ -1,6 +1,12 @@
 "use client";
 import { useIdentity } from "./Shell";
 import Profile from "./Profile";
+import {
+  WorkspaceContext,
+  WorkspaceCatalog,
+  catalog,
+  type CatalogResource,
+} from "./Workspace";
 import Directory from "./Directory";
 import { Assets, Sessions, Email } from "./ReadModules";
 export default function Module({
@@ -31,6 +37,11 @@ export default function Module({
     if (module === "users" || module === "roles" || module === "services")
       return <Directory key={module} module={module} />;
     if (module === "email") return <Email />;
+    if (module === "workspace") return <WorkspaceContext />;
+    if (Object.hasOwn(catalog, module))
+      return (
+        <WorkspaceCatalog key={module} resource={module as CatalogResource} />
+      );
   }
   return <p role="alert">Access denied.</p>;
 }

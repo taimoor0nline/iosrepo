@@ -11,14 +11,14 @@ public static class DirectoryEndpoints
         group.MapGet("/actors", async (IDirectoryQueries queries, HttpContext context, CancellationToken ct) =>
         {
             var principal = SessionAuthenticationHandler.VerifiedSession(context);
-            if (principal.IsService || !(principal.HasPermission(Permissions.IdentityManage) || principal.HasPermission(Permissions.RegistryRead)))
+            if (principal.IsService || principal.IsPartner || !(principal.HasPermission(Permissions.IdentityManage) || principal.HasPermission(Permissions.RegistryRead)))
                 return Results.Forbid();
             return Results.Ok(await queries.ActorsAsync(principal.Scope, Filters(context).Query, ct));
         });
         group.MapGet("/actor-names", async (IDirectoryQueries queries, HttpContext context, CancellationToken ct) =>
         {
             var principal = SessionAuthenticationHandler.VerifiedSession(context);
-            if (principal.IsService || !(principal.HasPermission(Permissions.IdentityManage) || principal.HasPermission(Permissions.RegistryRead)))
+            if (principal.IsService || principal.IsPartner || !(principal.HasPermission(Permissions.IdentityManage) || principal.HasPermission(Permissions.RegistryRead)))
                 return Results.Forbid();
             var ids = context.Request.Query["id"];
             if (ids.Count is < 1 or > 200 || ids.Any(x => !Guid.TryParse(x,out _)))

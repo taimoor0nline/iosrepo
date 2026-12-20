@@ -143,12 +143,15 @@ export function RolePicker({
 export function RecordDetails({
   record,
   fields,
+  actorNames = true,
 }: {
   record: Audited;
   fields: [string, ReactNode][];
+  actorNames?: boolean;
 }) {
   const [names, setNames] = useState<Record<string, string>>({});
   useEffect(() => {
+    if (!actorNames) return;
     const c = new AbortController();
     api<{ id: string; displayName: string }[]>(
       "identity/actor-names?" +
@@ -165,7 +168,7 @@ export function RecordDetails({
       )
       .catch(() => {});
     return () => c.abort();
-  }, [record.createdBy, record.updatedBy]);
+  }, [record.createdBy, record.updatedBy, actorNames]);
   return (
     <Details
       values={[

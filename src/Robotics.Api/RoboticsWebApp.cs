@@ -3,6 +3,11 @@ using Microsoft.AspNetCore.Authorization;
 using System.Threading.RateLimiting;
 using Npgsql;
 using Robotics.Api.Email;
+using Robotics.Api.Workspaces;
+using Robotics.Application.Workspaces;
+using Robotics.Application.Integrations;
+using Robotics.Infrastructure.Integrations;
+using Robotics.Infrastructure.Workspaces;
 using Robotics.Application.Email;
 using Robotics.Infrastructure.Email;
 using Robotics.Api.Identity;
@@ -71,6 +76,21 @@ public static class RoboticsWebApp
             builder.Services.AddScoped<IOfflinePasswordRecovery, PostgresPasswordRecovery>();
             builder.Services.AddScoped<ILocalIdentity>(sp => sp.GetRequiredService<PostgresLocalIdentity>());
             builder.Services.AddScoped<IIdentityBootstrap>(sp => sp.GetRequiredService<PostgresLocalIdentity>());
+            builder.Services.AddScoped<IWorkspaceProvisioning>(sp => sp.GetRequiredService<PostgresLocalIdentity>());
+            builder.Services.AddScoped<IWorkspaceCatalog, PostgresWorkspaceCatalog>();
+            var core=builder.Configuration.GetSection("CorePlatform").Get<CorePlatformSettings>()??new CorePlatformSettings();
+            var coreOrigin=core.Validate(builder.Environment.IsDevelopment());
+            builder.Services.AddSingleton(core);
+            if(coreOrigin is not null)
+                builder.Services.AddHttpClient<ICorePlatformIdentity,CorePlatformIdentity>(client=>
+                {
+                    client.BaseAddress=coreOrigin;
+                    client.Timeout=TimeSpan.FromSeconds(3);
+                    client.MaxResponseContentBufferSize=65536;
+                }).ConfigurePrimaryHttpMessageHandler(()=>new SocketsHttpHandler
+                {
+                    AllowAutoRedirect=false,UseCookies=false,MaxResponseHeadersLength=32
+                }).RedactLoggedHeaders(["X-API-Key"]);
         }
         builder.Services.AddHttpClient<EngineClient>(client =>
         {
@@ -93,6 +113,7 @@ public static class RoboticsWebApp
             app.MapLocalIdentity();
             app.MapEmail();
             app.MapProtectedRegistry();
+            app.MapWorkspaceAdministration();
         }
         app.MapPost("/kinematics/forward", async (ArmRequest arm, EngineClient engine, CancellationToken ct) =>
         {

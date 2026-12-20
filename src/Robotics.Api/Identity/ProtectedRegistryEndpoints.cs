@@ -17,8 +17,10 @@ public static class ProtectedRegistryEndpoints
             try
             {
                 var filters = RequestFrom(context.Request.Query).Parse();
-                var scope = SessionAuthenticationHandler.VerifiedSession(context).Scope;
-                var result = await reader.ReadAsync(scope, filters.Query, filters.SortBy, filters.Status, ct);
+                var principal = SessionAuthenticationHandler.VerifiedSession(context);
+                var result = principal.IsPartner
+                    ? await reader.ReadForPartnerAsync(principal.Scope,principal.ActorId,filters.Query,filters.SortBy,filters.Status,ct)
+                    : await reader.ReadAsync(principal.Scope, filters.Query, filters.SortBy, filters.Status, ct);
                 return Results.Ok(AssetListResponse.From(result));
             }
             catch (ArgumentException e)
@@ -28,10 +30,12 @@ public static class ProtectedRegistryEndpoints
             }
         });
 
-        assets.MapGet("/{id:guid}", async (Guid id, IRegistryStore store, HttpContext context, CancellationToken ct) =>
+        assets.MapGet("/{id:guid}", async (Guid id, IRegistryStore store,IAssetListReader reader, HttpContext context, CancellationToken ct) =>
         {
-            var scope = SessionAuthenticationHandler.VerifiedSession(context).Scope;
-            var result = await store.FindAsync<AssetRecord>(scope, id, ct);
+            var principal = SessionAuthenticationHandler.VerifiedSession(context);
+            var result = principal.IsPartner
+                ? await reader.FindForPartnerAsync(principal.Scope,principal.ActorId,id,ct)
+                : await store.FindAsync<AssetRecord>(principal.Scope, id, ct);
             return result is null ? Results.NotFound() : Results.Ok(AssetListItem.From(result));
         });
     }

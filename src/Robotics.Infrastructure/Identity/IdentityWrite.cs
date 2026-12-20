@@ -28,7 +28,8 @@ internal sealed class IdentityWrite(NpgsqlDataSource source, TimeProvider clock)
                 SELECT 1 FROM identity_accounts a JOIN actors p USING(organization_id,workspace_id,id)
                 JOIN identity_roles r ON (r.organization_id,r.workspace_id,r.id)=(a.organization_id,a.workspace_id,a.role_id)
                 WHERE a.organization_id=@org AND a.workspace_id=@work AND a.enabled AND a.deleted_at IS NULL
-                    AND p.kind=0 AND @manage=ANY(r.permissions) LIMIT 1
+                    AND p.kind=0 AND @manage=ANY(r.permissions)
+                    AND NOT EXISTS(SELECT 1 FROM partner_accounts pa WHERE (pa.organization_id,pa.workspace_id,pa.account_id)=(a.organization_id,a.workspace_id,a.id)) LIMIT 1
                 """, connection, transaction);
             Scope(guard, actor.Scope);
             guard.Parameters.AddWithValue("manage", Permissions.IdentityManage);

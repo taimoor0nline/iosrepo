@@ -26,7 +26,7 @@ public static class IdentityEndpoints
             context.Response.Headers.CacheControl = "no-store";
             var session = SessionAuthenticationHandler.VerifiedSession(context);
             return Results.Ok(new { session.ActorId, session.DisplayName, session.Scope.OrganizationId,
-                session.Scope.WorkspaceId, session.IsService, session.Permissions });
+                session.Scope.WorkspaceId, session.IsService, session.IsPartner, session.Permissions });
         }).RequireAuthorization();
 
         group.MapPost("/logout", async (HttpContext context, ILocalIdentity service, CancellationToken ct) =>
