@@ -34,3 +34,5 @@ row, rather than an ambiguous lifecycle cell. The SMTP STARTTLS fixture delivere
 both a test and a recovery message, committed delivery status, and verified the
 single-use token. These are software-fixture results, not physical or field
 acceptance. Rust compilation and GitHub CI are still pending.
+
+The [equipment profile review iteration](r09-equipment-profiles.md) extends this foundation; see it for the current approved-revision and document-reference scope.

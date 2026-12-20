@@ -257,23 +257,30 @@ public sealed class PostgresRegistryTests
         var (actor, site) = await SeedScope(context, scope);
         var asset = new AssetRecord(Guid.NewGuid(), scope, site, "A-01", "Before upgrade", AssetStatus.Planned, actor, Now);
         var edge = new EdgeRecord(Guid.NewGuid(), scope, site, "LEGACY-GW", "Existing gateway", actor, Now);
+        var profile = new EquipmentProfileRecord(Guid.NewGuid(),scope,asset.Id,1,"Legacy profile",actor,Now);
         var store = new RegistryStore(context);
         store.Add(scope, asset);
         store.Add(scope, edge);
+        store.Add(scope, profile);
         await store.SaveAsync(scope, Guid.NewGuid());
         context.ChangeTracker.Clear();
         await context.Database.MigrateAsync();
         await context.Database.MigrateAsync();
         var migrations = (await context.Database.GetAppliedMigrationsAsync()).ToArray();
-        Assert.Equal(9,migrations.Length);
+        Assert.Equal(10,migrations.Length);
+        Assert.Contains("20261220001000_EquipmentProfileApproval",migrations);
         Assert.Contains("20261220000900_ObservationHistory",migrations);
         Assert.Contains("20261220000800_ObservationChannels",migrations);
         Assert.Contains("20261220000700_EdgeLifecycle",migrations);
         Assert.Equal("Existing gateway", (await store.FindAsync<EdgeRecord>(scope, edge.Id))!.Name);
         Assert.Equal("Before upgrade", (await store.FindAsync<AssetRecord>(scope, asset.Id))!.Name);
+        Assert.Equal("Legacy profile",(await store.FindAsync<EquipmentProfileRecord>(scope,profile.Id))!.Name);
 
         await using var connection = new NpgsqlConnection(database.ConnectionString);
         await connection.OpenAsync();
+        await using var legacyProfile=new NpgsqlCommand("SELECT lifecycle FROM equipment_profiles WHERE id=@id",connection);
+        legacyProfile.Parameters.AddWithValue("id",profile.Id);
+        Assert.Equal("draft",(string)(await legacyProfile.ExecuteScalarAsync())!);
         await using var command = new NpgsqlCommand(
             "SELECT count(*) FROM pg_indexes WHERE schemaname='public' AND indexname='ix_assets_created_at'", connection);
         Assert.Equal(1L, (long)(await command.ExecuteScalarAsync())!);
