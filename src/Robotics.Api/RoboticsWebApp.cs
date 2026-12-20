@@ -80,6 +80,7 @@ public static class RoboticsWebApp
             builder.Services.AddScoped<IEdgeRegistry, PostgresEdgeRegistry>();
             builder.Services.AddScoped<IChannelRegistry, PostgresChannelRegistry>();
             builder.Services.AddScoped<IObservationStore, PostgresObservationStore>();
+            builder.Services.AddScoped<IAdvisoryMonitoring,PostgresAdvisoryMonitoring>();
             var smtp = builder.Configuration.GetSection("Email").Get<SmtpSettings>() ?? new SmtpSettings();
             smtp.Validate();
             builder.Services.AddSingleton(smtp);
@@ -150,6 +151,7 @@ public static class RoboticsWebApp
             app.MapEdge();
             app.MapChannels();
             app.MapObservationHistory();
+            app.MapAdvisoryMonitoring();
             app.MapSimvora();
         }
         app.MapPost("/kinematics/forward", async (ArmRequest arm, EngineClient engine, CancellationToken ct) =>

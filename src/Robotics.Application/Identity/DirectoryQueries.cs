@@ -174,6 +174,21 @@ public sealed record DirectoryFilters(ListQuery Query, string? SortBy, string? S
         };
     }
 
+    public IOrderedQueryable<AdvisoryRule> AdvisoryRules(IQueryable<AdvisoryRule> scoped)
+    {
+        var rows=Audit(scoped);
+        if(Status is not null){
+            if(Status is not ("active" or "retired"))throw new ArgumentException("Invalid advisory rule lifecycle.");
+            rows=rows.Where(x=>x.Lifecycle==Status);
+        }
+        if(Query.Search?.ToLowerInvariant() is {} term)rows=rows.Where(x=>x.Name.ToLower().Contains(term)||x.ChannelCode.ToLower().Contains(term)||x.SourceKind.Contains(term));
+        return SortBy switch {
+            null or "name"=>Sort(rows,x=>x.Name),"channelCode"=>Sort(rows,x=>x.ChannelCode),"sourceKind"=>Sort(rows,x=>x.SourceKind),
+            "direction"=>Sort(rows,x=>x.Direction),"threshold"=>Sort(rows,x=>x.Threshold),"severity"=>Sort(rows,x=>x.Severity),
+            "lifecycle"=>Sort(rows,x=>x.Lifecycle),"lastObservedAt"=>Sort(rows,x=>x.LastObservedAt),_=>SortAudit(rows)
+        };
+    }
+
     private IQueryable<T> Audit<T>(IQueryable<T> rows) where T : IDirectoryEntry
     {
         var audit = Query.Audit;

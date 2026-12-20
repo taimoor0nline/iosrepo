@@ -1,0 +1,7 @@
+# R11 advisory monitoring
+
+Approved channel revisions can have up to twenty active, immutable threshold rules (above/below; notice/warning). Accepted, good-quality observations within five minutes of server receipt and not in the future evaluate the rules in the same transaction. Newer samples only; an event is created on a transition from normal to exceeded, and a later eligible sample within threshold resets the episode. Historical/uncertain/bad/future samples do not trigger events. No inference of normal/healthy from absence of samples; the UI exposes last evaluated time.
+
+Advisory events capture their exact observation id/value/time; the rule preserves the threshold and unit, and source kind remains distinguishable. Internal administrators may acknowledge one time with a review note, retire rules, and explicitly queue an email reminder to their own verified address using the existing encrypted durable SMTP outbox and per-recipient throttle. The reminder excludes process values. An acknowledgment is not resolution; notification is not safety control. No automated email distribution, camera or external analytics adapter yet.
+
+Rules and events use the shared audited/paged grids. Rule creation has five logical inputs, acknowledgment and retirement use compact dialogs. Complex details open as a full-page view. Dedicated permissions for engineering/operator workflows beyond the current internal admin role, integration fixtures, suppression/hysteresis and independent physical acceptance remain deferred.
