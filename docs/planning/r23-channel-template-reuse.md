@@ -1,0 +1,5 @@
+# R23 read-only channel template reuse
+
+An authorized administrator can reuse an approved channel descriptor across distinct assets with explicitly selected approved source and target profiles of the same manufacturer/model. The source channel must be at its current approved revision, and both profile revisions and the compatibility reference are persisted in immutable lineage. The target gateway must belong to the target asset site. The new code/name and target gateway signal reference must be supplied explicitly; this does not copy register addresses, approval, credentials, measured samples or any operating rights. Protocol, unit, provenance and minimum interval are inherited. Only a draft is created, requiring a separate target review; retirement of the target profile blocks approval of a pending draft.
+
+The shared channel register exposes an icon action, dedicated form with scoped lookups, and provenance in the read-only detail. Actual manufacturer compatibility and protocol/field acceptance remain equipment-specific gates.
