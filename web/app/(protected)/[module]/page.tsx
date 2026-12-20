@@ -14,6 +14,7 @@ export default async function Page({
       "profile",
       "sessions",
       "assets",
+      "equipment-profiles",
       "users",
       "roles",
       "services",

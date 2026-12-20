@@ -140,3 +140,19 @@ test("telemetry recording is read-only through the BFF", () => {
   assert.equal(permitted("POST", "observations/recording"), false);
   assert.equal(permitted("POST", "edge/observations"), false);
 });
+
+test("equipment profiles allow only the scoped management workflow", () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  assert.equal(permitted("GET", "equipment-profiles"), true);
+  assert.equal(permitted("POST", "equipment-profiles"), true);
+  assert.equal(permitted("PUT", "equipment-profiles/" + id), true);
+  assert.equal(
+    permitted("POST", "equipment-profiles/" + id + "/approve"),
+    true,
+  );
+  assert.equal(permitted("DELETE", "equipment-profiles/" + id), false);
+  assert.equal(
+    permitted("POST", "equipment-profiles/" + id + "/command"),
+    false,
+  );
+});

@@ -24,6 +24,7 @@ import {
   Radio,
   Activity,
   ScanLine,
+  ClipboardCheck,
 } from "lucide-react";
 import { api, type Me } from "../lib/api";
 import { ErrorState } from "./Ui";
@@ -81,6 +82,11 @@ export default function Shell({
           { href: "/assets", text: "Assets", icon: Boxes },
           ...(!me.isPartner
             ? [
+                {
+                  href: "/equipment-profiles",
+                  text: "Equipment profiles",
+                  icon: ClipboardCheck,
+                },
                 {
                   href: "/observations",
                   text: "Telemetry history",

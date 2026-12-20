@@ -1,4 +1,5 @@
 using Robotics.Application.Edge;
+using Robotics.Application.Assets;
 using System.Linq.Expressions;
 using Robotics.Application.Workspaces;
 using Robotics.Application.Lists;
@@ -134,6 +135,25 @@ public sealed record DirectoryFilters(ListQuery Query, string? SortBy, string? S
             "unit" => Sort(rows, x => x.Unit),
             "lifecycle" => Sort(rows, x => x.Lifecycle),
             _ => SortAudit(rows)
+        };
+    }
+
+    public IOrderedQueryable<EquipmentProfileEntry> EquipmentProfiles(IQueryable<EquipmentProfileEntry> scoped)
+    {
+        var rows=Audit(scoped);
+        if(Status is not null)
+        {
+            if(Status is not ("draft" or "approved" or "retired"))throw new ArgumentException("Invalid profile lifecycle.",nameof(Status));
+            rows=rows.Where(x=>x.Lifecycle==Status);
+        }
+        if(Query.Search?.ToLowerInvariant() is { } search)
+            rows=rows.Where(x=>x.Name.ToLower().Contains(search)||x.AssetCode.ToLower().Contains(search)||
+                (x.Manufacturer!=null&&x.Manufacturer.ToLower().Contains(search))||(x.Model!=null&&x.Model.ToLower().Contains(search)));
+        return SortBy switch
+        {
+            null or "name"=>Sort(rows,x=>x.Name),"assetCode"=>Sort(rows,x=>x.AssetCode),"revision"=>Sort(rows,x=>x.Revision),
+            "manufacturer"=>Sort(rows,x=>x.Manufacturer),"model"=>Sort(rows,x=>x.Model),"lifecycle"=>Sort(rows,x=>x.Lifecycle),
+            _=>SortAudit(rows)
         };
     }
 
