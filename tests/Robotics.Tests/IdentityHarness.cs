@@ -23,17 +23,17 @@ internal sealed class IdentityHarness : IAsyncDisposable
     public HttpClient Client { get; } = new();
     public HttpClient Anonymous { get; } = new();
 
-    private IdentityHarness(TestDatabase database)
+    private IdentityHarness(TestDatabase database, bool development)
     {
         this.database = database;
         Source = NpgsqlDataSource.Create(ConnectionString);
         app = RoboticsWebApp.Build(["--ConnectionStrings:Registry=" + ConnectionString,
-            "--environment=Production", "--urls=http://127.0.0.1:0", "--Logging:LogLevel:Default=Warning"]);
+            development ? "--environment=Development" : "--environment=Production", "--urls=http://127.0.0.1:0", "--Logging:LogLevel:Default=Warning"]);
     }
 
-    public static async Task<IdentityHarness> CreateAsync()
+    public static async Task<IdentityHarness> CreateAsync(bool development = false)
     {
-        var h = new IdentityHarness(await TestDatabase.CreateAsync());
+        var h = new IdentityHarness(await TestDatabase.CreateAsync(), development);
         try
         {
             await using var db = h.database.Open();

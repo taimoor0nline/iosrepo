@@ -12,6 +12,21 @@ public sealed class DirectoryTests
     private const string Root = "/api/v1/identity";
 
     [Fact]
+    public async Task Generated_identity_document_requires_authentication_and_is_only_mapped_in_development()
+    {
+        const string path = "/openapi/v1.json";
+        await using var dev = await IdentityHarness.CreateAsync(development: true);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await dev.Anonymous.GetAsync(path)).StatusCode);
+        var document = await dev.Client.GetFromJsonAsync<JsonElement>(path);
+        var operations = document.GetProperty("paths");
+        Assert.True(operations.GetProperty($"{Root}/login").TryGetProperty("post", out _));
+        Assert.True(operations.GetProperty($"{Root}/password/reset").TryGetProperty("post", out _));
+        Assert.True(operations.GetProperty($"{Root}/role-templates").TryGetProperty("get", out _));
+        await using var production = await IdentityHarness.CreateAsync();
+        Assert.Equal(HttpStatusCode.NotFound, (await production.Client.GetAsync(path)).StatusCode);
+    }
+
+    [Fact]
     public async Task Directory_projects_only_public_fields_and_enforces_current_administrator_permission()
     {
         await using var h = await IdentityHarness.CreateAsync();
