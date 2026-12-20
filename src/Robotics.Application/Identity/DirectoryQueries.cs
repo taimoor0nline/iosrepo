@@ -157,6 +157,23 @@ public sealed record DirectoryFilters(ListQuery Query, string? SortBy, string? S
         };
     }
 
+    public IOrderedQueryable<EngineeringEntry> Engineering(IQueryable<EngineeringEntry> scoped)
+    {
+        var rows=Audit(scoped);
+        if(Status is not null){
+            if(Status is not ("draft" or "reviewed" or "retired"))throw new ArgumentException("Invalid engineering lifecycle.");
+            rows=rows.Where(x=>x.Lifecycle==Status);
+        }
+        if(Query.Search?.ToLowerInvariant() is { } search)
+            rows=rows.Where(x=>x.Code.ToLower().Contains(search)||x.Name.ToLower().Contains(search)||x.Reference.ToLower().Contains(search)||
+                (x.ProjectCode!=null&&x.ProjectCode.ToLower().Contains(search)));
+        return SortBy switch {
+            null or "code"=>Sort(rows,x=>x.Code),"name"=>Sort(rows,x=>x.Name),"projectCode"=>Sort(rows,x=>x.ProjectCode),
+            "category"=>Sort(rows,x=>x.Category),"quantity"=>Sort(rows,x=>x.Quantity),"outcome"=>Sort(rows,x=>x.Outcome),
+            "lifecycle"=>Sort(rows,x=>x.Lifecycle),"occurredAt"=>Sort(rows,x=>x.OccurredAt),_=>SortAudit(rows)
+        };
+    }
+
     private IQueryable<T> Audit<T>(IQueryable<T> rows) where T : IDirectoryEntry
     {
         var audit = Query.Audit;

@@ -1,0 +1,539 @@
+"use client";
+import { useState, type FormEvent } from "react";
+import { Eye, Pencil, ShieldCheck, Ban, ArrowLeft } from "lucide-react";
+import { api, type Audited } from "../lib/api";
+import { DataTable, auditColumns, timestamp, type Column } from "./DataTable";
+import { ErrorState, Field, FormActions, IconButton, PageHeader } from "./Ui";
+import { MutationForm, RecordDetails } from "./Forms";
+import { Lookup } from "./Workspace";
+import { useIdentity } from "./Shell";
+
+export const engineeringModules = {
+  "retrofit-projects": ["project", "Retrofit projects"],
+  "component-inventory": ["component", "Component inventory"],
+  "retrofit-bom": ["bom", "Retrofit bill of materials"],
+  "commissioning-checklists": [
+    "checklist",
+    "Inspection & commissioning records",
+  ],
+  "robot-models": ["robot-model", "Robot model references"],
+  "firmware-artifacts": ["firmware", "Firmware artifacts"],
+  "validation-evidence": ["validation", "Validation evidence"],
+  "retrofit-handover": ["handover", "Retrofit handover records"],
+} as const;
+type Module = keyof typeof engineeringModules;
+type Row = Audited & {
+  code: string;
+  name: string;
+  reference: string;
+  detail: string;
+  category: string | null;
+  quantity: number | null;
+  unit: string | null;
+  outcome: string | null;
+  digest: string | null;
+  occurredAt: string | null;
+  lifecycle: string;
+  projectId: string | null;
+  projectCode: string | null;
+  profileId: string;
+  profileRevision: string;
+  reviewReference: string | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+};
+const categories: Record<string, string[]> = {
+  component: [
+    "plc",
+    "ecu",
+    "gateway",
+    "sensor",
+    "actuator",
+    "controller",
+    "other",
+  ],
+  checklist: ["inspection", "installation", "commissioning", "risk-review"],
+  "robot-model": ["arm", "mobile", "quadruped", "biped", "other"],
+  firmware: [
+    "esp32",
+    "stm32",
+    "arduino",
+    "raspberry-pi",
+    "jetson",
+    "rp2040",
+    "rp2350",
+    "other",
+  ],
+  validation: ["sil", "hil", "bench", "site"],
+};
+const labels: Record<string, [string, string]> = {
+  project: ["Scope / document reference", "Project objective and scope"],
+  component: [
+    "Part / serial / asset reference",
+    "Manufacturer, model and interface",
+  ],
+  bom: ["Part number / quote reference", "Part specification"],
+  checklist: [
+    "Checklist / evidence reference",
+    "Inspection criteria and findings",
+  ],
+  "robot-model": [
+    "URDF / CAD artifact reference",
+    "Model revision and hardware compatibility",
+  ],
+  firmware: [
+    "Build / artifact reference",
+    "Firmware version, board and toolchain",
+  ],
+  validation: [
+    "Evidence artifact reference",
+    "Test case, equipment identity and findings",
+  ],
+  handover: [
+    "Handover package reference",
+    "Customer, scope and outstanding actions",
+  ],
+};
+const blank = {
+  code: "",
+  name: "",
+  reference: "",
+  detail: "",
+  category: "",
+  quantity: "",
+  unit: "",
+  outcome: "",
+  digest: "",
+  occurredAt: "",
+  parent: "",
+};
+type Form = typeof blank;
+export default function Engineering({ module }: { module: Module }) {
+  const [kind, title] = engineeringModules[module];
+  const root = "engineering/" + kind;
+  const me = useIdentity(),
+    manage = me.permissions.includes("identity.manage");
+  const [action, setAction] = useState<
+    "create" | "edit" | "view" | "review" | "retire" | null
+  >(null);
+  const [row, setRow] = useState<Row | null>(null),
+    [form, setForm] = useState<Form>(blank);
+  const [review, setReview] = useState(""),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(""),
+    [refresh, setRefresh] = useState(0);
+  const outcome = kind === "checklist" || kind === "validation",
+    digest =
+      kind === "robot-model" || kind === "firmware" || kind === "validation";
+  function open(a: typeof action, r: Row | null = null) {
+    setAction(a);
+    setRow(r);
+    setError("");
+    setReview("");
+    setForm(
+      r
+        ? {
+            code: r.code,
+            name: r.name,
+            reference: r.reference,
+            detail: r.detail,
+            category: r.category ?? "",
+            quantity: r.quantity == null ? "" : String(r.quantity),
+            unit: r.unit ?? "",
+            outcome: r.outcome ?? "",
+            digest: r.digest ?? "",
+            occurredAt: r.occurredAt
+              ? new Date(
+                  new Date(r.occurredAt).getTime() -
+                    new Date(r.occurredAt).getTimezoneOffset() * 60000,
+                )
+                  .toISOString()
+                  .slice(0, 16)
+              : "",
+            parent: r.projectId ?? r.profileId,
+          }
+        : blank,
+    );
+  }
+  function close() {
+    setAction(null);
+    setRow(null);
+    setError("");
+  }
+  function saved() {
+    close();
+    setRefresh((v) => v + 1);
+  }
+  function patch(key: keyof Form, value: string) {
+    setForm((f) => ({ ...f, [key]: value }));
+  }
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const data = {
+        code: form.code,
+        name: form.name,
+        reference: form.reference,
+        detail: form.detail,
+        category: categories[kind] ? form.category : null,
+        quantity: kind === "bom" ? Number(form.quantity) : null,
+        unit: kind === "bom" ? form.unit : null,
+        outcome: outcome ? form.outcome : null,
+        digest: digest ? form.digest : null,
+        occurredAt: outcome ? new Date(form.occurredAt).toISOString() : null,
+      };
+      if (action === "create")
+        await api(root, "POST", {
+          profileId: kind === "project" ? form.parent : null,
+          projectId: kind !== "project" ? form.parent : null,
+          data,
+        });
+      else if (action === "edit" && row)
+        await api(root + "/" + row.id, "PUT", { version: row.version, data });
+      saved();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const columns: Column<Row>[] = [
+    { key: "code", label: "Code", sort: true, cell: (x) => x.code },
+    { key: "name", label: "Name", sort: true, cell: (x) => x.name },
+    ...(kind === "project"
+      ? []
+      : [
+          {
+            key: "projectCode",
+            label: "Project",
+            sort: true,
+            cell: (x: Row) => x.projectCode,
+          },
+        ]),
+    ...(categories[kind]
+      ? [
+          {
+            key: "category",
+            label: "Category",
+            sort: true,
+            cell: (x: Row) => x.category,
+          },
+        ]
+      : []),
+    ...(kind === "bom"
+      ? [
+          {
+            key: "quantity",
+            label: "Quantity",
+            sort: true,
+            cell: (x: Row) => x.quantity + " " + x.unit,
+          },
+        ]
+      : []),
+    ...(outcome
+      ? [
+          {
+            key: "outcome",
+            label: "Reported outcome",
+            sort: true,
+            cell: (x: Row) => x.outcome,
+          },
+          {
+            key: "occurredAt",
+            label: "Evidence date",
+            sort: true,
+            cell: (x: Row) => (x.occurredAt ? timestamp(x.occurredAt) : "—"),
+          },
+        ]
+      : []),
+    { key: "lifecycle", label: "Status", sort: true, cell: (x) => x.lifecycle },
+    ...auditColumns<Row>(),
+  ];
+  if (action === "create" || action === "edit")
+    return (
+      <>
+        <PageHeader
+          title={
+            (action === "create" ? "Create " : "Edit ") + title.toLowerCase()
+          }
+        />
+        <form className="panel p-5 max-w-4xl grid gap-4" onSubmit={submit}>
+          {error && <ErrorState error={error} />}
+          <fieldset className="grid md:grid-cols-2 gap-4" disabled={busy}>
+            {action === "create" && (
+              <Lookup
+                status={kind === "project" ? "approved" : undefined}
+                endpoint={
+                  kind === "project"
+                    ? "equipment-profiles"
+                    : "engineering/project"
+                }
+                label={
+                  kind === "project"
+                    ? "Approved equipment profile"
+                    : "Retrofit project"
+                }
+                value={form.parent}
+                change={(v) => patch("parent", v)}
+              />
+            )}
+            <Field label="Code">
+              <input
+                required
+                maxLength={64}
+                pattern="[A-Za-z0-9_.-]+"
+                value={form.code}
+                onChange={(e) => patch("code", e.target.value)}
+              />
+            </Field>
+            <Field label="Name">
+              <input
+                required
+                maxLength={200}
+                value={form.name}
+                onChange={(e) => patch("name", e.target.value)}
+              />
+            </Field>
+            {categories[kind] && (
+              <Field label="Category">
+                <select
+                  required
+                  value={form.category}
+                  onChange={(e) => patch("category", e.target.value)}
+                >
+                  <option value="">Select</option>
+                  {categories[kind].map((x) => (
+                    <option key={x}>{x}</option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            <Field label={labels[kind][0]}>
+              <input
+                required
+                maxLength={200}
+                value={form.reference}
+                onChange={(e) => patch("reference", e.target.value)}
+              />
+            </Field>
+            <Field label={labels[kind][1]}>
+              <textarea
+                required
+                maxLength={500}
+                rows={4}
+                value={form.detail}
+                onChange={(e) => patch("detail", e.target.value)}
+              />
+            </Field>
+            {kind === "bom" && (
+              <>
+                <Field label="Quantity">
+                  <input
+                    type="number"
+                    required
+                    min="0.0001"
+                    max="1000000000"
+                    step="0.0001"
+                    value={form.quantity}
+                    onChange={(e) => patch("quantity", e.target.value)}
+                  />
+                </Field>
+                <Field label="Unit">
+                  <input
+                    required
+                    maxLength={32}
+                    value={form.unit}
+                    onChange={(e) => patch("unit", e.target.value)}
+                  />
+                </Field>
+              </>
+            )}
+            {outcome && (
+              <>
+                <Field label="Reported outcome">
+                  <select
+                    required
+                    value={form.outcome}
+                    onChange={(e) => patch("outcome", e.target.value)}
+                  >
+                    <option value="">Select</option>
+                    {["pass", "fail", "blocked"].map((x) => (
+                      <option key={x}>{x}</option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Evidence date and time">
+                  <input
+                    required
+                    type="datetime-local"
+                    value={form.occurredAt}
+                    onChange={(e) => patch("occurredAt", e.target.value)}
+                  />
+                </Field>
+              </>
+            )}
+            {digest && (
+              <Field label="Artifact SHA-256">
+                <input
+                  required
+                  pattern="[0-9A-Fa-f]{64}"
+                  minLength={64}
+                  maxLength={64}
+                  value={form.digest}
+                  onChange={(e) => patch("digest", e.target.value)}
+                />
+              </Field>
+            )}
+          </fieldset>
+          {outcome && (
+            <p className="text-sm">
+              This records a reported result. It does not execute a test or
+              certify physical equipment.
+            </p>
+          )}
+          <FormActions
+            close={() => {
+              if (window.confirm("Discard unsaved changes?")) close();
+            }}
+            busy={busy}
+            label="Save"
+          />
+        </form>
+      </>
+    );
+  if (action === "view" && row)
+    return (
+      <>
+        <PageHeader title={row.name} />
+        <div className="panel p-5 max-w-4xl grid gap-4">
+          <IconButton label="Back to register" click={close}>
+            <ArrowLeft size={18} />
+          </IconButton>
+          <RecordDetails
+            record={row}
+            fields={[
+              ["Code", row.code],
+              ["Project", row.projectCode ?? "—"],
+              ["Equipment profile", row.profileId],
+              ["Approved profile revision", row.profileRevision],
+              [labels[kind][0], row.reference],
+              [labels[kind][1], row.detail],
+              ...(categories[kind]
+                ? [["Category", row.category ?? "—"] as [string, string]]
+                : []),
+              ...(kind === "bom"
+                ? [
+                    ["Quantity", String(row.quantity) + " " + row.unit] as [
+                      string,
+                      string,
+                    ],
+                  ]
+                : []),
+              ...(outcome
+                ? [
+                    ["Reported outcome", row.outcome ?? "—"] as [
+                      string,
+                      string,
+                    ],
+                    [
+                      "Evidence date",
+                      row.occurredAt ? timestamp(row.occurredAt) : "—",
+                    ] as [string, string],
+                  ]
+                : []),
+              ...(digest
+                ? [["Declared SHA-256", row.digest ?? "—"] as [string, string]]
+                : []),
+              ["Status", row.lifecycle],
+              ["Review reference", row.reviewReference ?? "—"],
+              ["Reviewed by", row.reviewedBy ?? "—"],
+              ["Reviewed at", row.reviewedAt ? timestamp(row.reviewedAt) : "—"],
+            ]}
+          />
+        </div>
+      </>
+    );
+  return (
+    <>
+      <PageHeader
+        title={title}
+        create={manage ? () => open("create") : undefined}
+      />
+      <DataTable
+        endpoint={root}
+        columns={columns}
+        sort="code"
+        statuses={["draft", "reviewed", "retired"]}
+        revision={refresh}
+        actions={(r) => (
+          <>
+            <IconButton label={"View " + r.name} click={() => open("view", r)}>
+              <Eye size={16} />
+            </IconButton>
+            {manage && r.lifecycle === "draft" && (
+              <>
+                <IconButton
+                  label={"Edit " + r.name}
+                  click={() => open("edit", r)}
+                >
+                  <Pencil size={16} />
+                </IconButton>
+                <IconButton
+                  label={"Review " + r.name}
+                  click={() => open("review", r)}
+                >
+                  <ShieldCheck size={16} />
+                </IconButton>
+              </>
+            )}
+            {manage && r.lifecycle !== "retired" && (
+              <IconButton
+                label={"Retire " + r.name}
+                click={() => open("retire", r)}
+              >
+                <Ban size={16} />
+              </IconButton>
+            )}
+          </>
+        )}
+      />
+      {row && (action === "review" || action === "retire") && (
+        <MutationForm
+          title={
+            action === "review"
+              ? "Review engineering record"
+              : "Retire engineering record"
+          }
+          label={action === "review" ? "Review" : "Retire"}
+          close={close}
+          save={async () => {
+            await api(root + "/" + row.id + "/" + action, "POST", {
+              version: row.version,
+              ...(action === "review" ? { reviewReference: review } : {}),
+            });
+            saved();
+          }}
+        >
+          <p>
+            {action === "review"
+              ? "Lock this documentation revision. Review does not verify artifact contents, test execution, or permission to operate machinery."
+              : "Retire this record while retaining its review history."}
+          </p>
+          {action === "review" && (
+            <Field label="Review reference">
+              <input
+                required
+                maxLength={120}
+                value={review}
+                onChange={(e) => setReview(e.target.value)}
+              />
+            </Field>
+          )}
+        </MutationForm>
+      )}
+    </>
+  );
+}

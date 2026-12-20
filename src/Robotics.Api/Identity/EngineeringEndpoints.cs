@@ -1,0 +1,29 @@
+using Robotics.Application.Assets;
+using Robotics.Application.Identity;
+using static Robotics.Api.Identity.SessionAuthenticationHandler;
+namespace Robotics.Api.Identity;
+public static class EngineeringEndpoints
+{
+    public static void MapEngineering(this WebApplication app)
+    {
+        var group=app.MapGroup("/api/v1/engineering/{kind}").RequireAuthorization(Permissions.RegistryRead);
+        group.AddEndpointFilter(async(ctx,next)=> {
+            var actor=VerifiedSession(ctx.HttpContext);return actor.IsService||actor.IsPartner?Results.Forbid():await next(ctx);
+        });
+        group.AddEndpointFilter(AdministrationEndpoints.HandleErrors);
+        group.MapGet("/",async(string kind,HttpContext ctx,IEngineeringRecords records,CancellationToken ct)=>{
+            var r=ProtectedRegistryEndpoints.RequestFrom(ctx.Request.Query);
+            return Results.Ok(await records.ListAsync(VerifiedSession(ctx).Scope,kind,new(r.ParseCommon(),ctx.Request.Query.ContainsKey("sortBy")?r.SortBy:null,r.Status),ct));
+        });
+        group.MapGet("/{id:guid}",async(string kind,Guid id,HttpContext ctx,IEngineeringRecords records,CancellationToken ct)=>{
+            var row=await records.FindAsync(VerifiedSession(ctx).Scope,kind,id,ct);return row is null?Results.NotFound():Results.Ok(row);
+        });
+        var admin=group.MapGroup("").RequireAuthorization(Permissions.IdentityManage);
+        admin.MapPost("/",async(string kind,CreateEngineeringRecord r,HttpContext ctx,IEngineeringRecords records,CancellationToken ct)=>{
+            var row=await records.CreateAsync(VerifiedSession(ctx),kind,r,ct);return Results.Created("/api/v1/engineering/"+kind+"/"+row.Id,row);
+        });
+        admin.MapPut("/{id:guid}",async(string kind,Guid id,EditEngineeringRecord r,HttpContext ctx,IEngineeringRecords records,CancellationToken ct)=>Results.Ok(await records.EditAsync(VerifiedSession(ctx),kind,id,r,ct)));
+        admin.MapPost("/{id:guid}/review",async(string kind,Guid id,ReviewEngineeringRecord r,HttpContext ctx,IEngineeringRecords records,CancellationToken ct)=>Results.Ok(await records.ReviewAsync(VerifiedSession(ctx),kind,id,r,ct)));
+        admin.MapPost("/{id:guid}/retire",async(string kind,Guid id,ChangeEquipmentProfile r,HttpContext ctx,IEngineeringRecords records,CancellationToken ct)=>Results.Ok(await records.RetireAsync(VerifiedSession(ctx),kind,id,r,ct)));
+    }
+}

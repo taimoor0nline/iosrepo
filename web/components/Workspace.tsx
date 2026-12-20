@@ -161,6 +161,7 @@ export function Lookup({
   change,
   optional = false,
   current,
+  status,
 }: {
   endpoint: string;
   label: string;
@@ -168,6 +169,7 @@ export function Lookup({
   change: (s: string) => void;
   optional?: boolean;
   current?: string | null;
+  status?: string;
 }) {
   const [search, setSearch] = useState(""),
     [rows, setRows] = useState<
@@ -185,7 +187,10 @@ export function Lookup({
     const timer = setTimeout(
       () =>
         api<Page<(typeof rows)[number]>>(
-          endpoint + "?pageSize=25&search=" + encodeURIComponent(search),
+          endpoint +
+            "?pageSize=25&search=" +
+            encodeURIComponent(search) +
+            (status ? "&status=" + encodeURIComponent(status) : ""),
           "GET",
           undefined,
           c.signal,
@@ -203,7 +208,7 @@ export function Lookup({
       clearTimeout(timer);
       c.abort();
     };
-  }, [endpoint, search]);
+  }, [endpoint, search, status]);
   return (
     <div className="grid gap-1">
       <Field label={"Find " + label.toLowerCase()}>

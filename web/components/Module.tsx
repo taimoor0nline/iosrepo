@@ -13,6 +13,7 @@ import Channels from "./Channels";
 import Observations from "./Observations";
 import Simvora from "./Simvora";
 import ControllerTraining from "./ControllerTraining";
+import Engineering, { engineeringModules } from "./Engineering";
 import EquipmentProfiles from "./EquipmentProfiles";
 import { Assets, Sessions, Email } from "./ReadModules";
 export default function Module({
@@ -61,6 +62,17 @@ export default function Module({
     !me.isPartner
   )
     return <EquipmentProfiles />;
+  if (
+    Object.hasOwn(engineeringModules, module) &&
+    me.permissions.includes("registry.read") &&
+    !me.isPartner
+  )
+    return (
+      <Engineering
+        key={module}
+        module={module as keyof typeof engineeringModules}
+      />
+    );
   if (module === "assets" && me.permissions.includes("registry.read"))
     return <Assets />;
   if (me.permissions.includes("identity.manage")) {

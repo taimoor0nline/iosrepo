@@ -65,6 +65,7 @@ public static class RoboticsWebApp
             builder.Services.AddScoped<IAssetListReader, AssetListReader>();
             builder.Services.AddScoped<IAssetManagement, PostgresAssetManagement>();
             builder.Services.AddScoped<IEquipmentProfiles, PostgresEquipmentProfiles>();
+            builder.Services.AddScoped<IEngineeringRecords, PostgresEngineeringRecords>();
             builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(registryConnection));
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddScoped<PostgresLocalIdentity>();
@@ -144,6 +145,7 @@ public static class RoboticsWebApp
             app.MapProtectedRegistry();
             app.MapAssetManagement();
             app.MapEquipmentProfiles();
+            app.MapEngineering();
             app.MapWorkspaceAdministration();
             app.MapEdge();
             app.MapChannels();

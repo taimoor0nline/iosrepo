@@ -3,7 +3,17 @@ const id =
 const catalog =
   "(teams|team-members|customers|sites|locations|partners|partner-accounts|partner-sites|core-bindings)";
 const namedCatalog = "(teams|customers|sites|locations|partners)";
+const engineering =
+  "(project|component|bom|checklist|robot-model|firmware|validation|handover)";
 const routes: [string, RegExp][] = [
+  ["GET", new RegExp("^engineering/" + engineering + "(/" + id + ")?$")],
+  [
+    "POST",
+    new RegExp(
+      "^engineering/" + engineering + "(/" + id + "/(review|retire))?$",
+    ),
+  ],
+  ["PUT", new RegExp("^engineering/" + engineering + "/" + id + "$")],
   ["GET", new RegExp("^equipment-profiles(/" + id + ")?$")],
   ["POST", new RegExp("^equipment-profiles(/" + id + "/(approve|retire))?$")],
   ["PUT", new RegExp("^equipment-profiles/" + id + "$")],
