@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AxonForge registry and identity API",
-    "version": "0.9.0",
+    "version": "0.10.0",
     "description": "Scoped identity, workspace administration, email, gateway management, observation channel approvals and durable read-only telemetry. Verified credentials determine scope."
   },
   "paths": {
@@ -1205,7 +1205,7 @@
     "/api/v1/identity/sessions": {
       "get": {
         "summary": "List active sessions",
-        "description": "Human users can manage their own sessions. Managing another user\u2019s sessions requires identity.manage in the same workspace.",
+        "description": "Human users can manage their own sessions. Managing another user’s sessions requires identity.manage in the same workspace.",
         "parameters": [
           {
             "$ref": "#/components/parameters/Page"
@@ -1252,7 +1252,7 @@
     "/api/v1/identity/sessions/{id}": {
       "delete": {
         "summary": "Revoke one session",
-        "description": "Human users can manage their own sessions. Managing another user\u2019s sessions requires identity.manage in the same workspace.",
+        "description": "Human users can manage their own sessions. Managing another user’s sessions requires identity.manage in the same workspace.",
         "parameters": [
           {
             "$ref": "#/components/parameters/RecordId"
@@ -1554,7 +1554,7 @@
     },
     "/api/v1/email/test": {
       "post": {
-        "summary": "Queue test to caller\u2019s verified address",
+        "summary": "Queue test to caller’s verified address",
         "description": "Requires identity.manage in the current workspace.",
         "responses": {
           "202": {
@@ -3031,7 +3031,7 @@
             }
           }
         },
-        "description": "Edge token only; 1\u201310 samples, 4096 bytes, 7-day replay window, 5-minute future tolerance. Sequence is unique per channel and credential generation; exact retry is idempotent. Unapproved channels or revision mismatches are rejected."
+        "description": "Edge token only; 1–10 samples, 4096 bytes, 7-day replay window, 5-minute future tolerance. Sequence is unique per channel and credential generation; exact retry is idempotent. Unapproved channels or revision mismatches are rejected."
       }
     },
     "/api/v1/observations": {
@@ -3195,6 +3195,126 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/integrations/simvora/capabilities": {
+      "get": {
+        "summary": "Read optional simulation catalog capability",
+        "description": "Internal human registry.read session only. Operator-configured scope; no partner or service access. No physical control or measured-data claim.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimvoraCapabilities"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "502": {
+            "description": "Invalid provider envelope"
+          },
+          "503": {
+            "description": "Provider or workspace unavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/integrations/simvora/catalog": {
+      "get": {
+        "summary": "Read external simulation references",
+        "description": "Internal human registry.read session only. Operator-configured scope; no partner or service access. No physical control or measured-data claim.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimvoraCatalogPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "502": {
+            "description": "Invalid provider envelope"
+          },
+          "503": {
+            "description": "Provider or workspace unavailable"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "enum": [
+                10,
+                25,
+                50
+              ],
+              "default": 25
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "schema": {
+              "const": "title"
+            }
+          },
+          {
+            "name": "sortDirection",
+            "in": "query",
+            "schema": {
+              "const": "asc"
+            }
+          }
+        ]
       }
     }
   },
@@ -5251,6 +5371,138 @@
         "required": [
           "version"
         ]
+      },
+      "SimvoraCapabilities": {
+        "type": "object",
+        "required": [
+          "state",
+          "catalogEnabled",
+          "sourceKind",
+          "launchEnabled",
+          "resultExchangeEnabled"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "available",
+              "disabled",
+              "unmapped",
+              "not-entitled"
+            ]
+          },
+          "catalogEnabled": {
+            "type": "boolean"
+          },
+          "sourceKind": {
+            "const": "external-simulation"
+          },
+          "launchEnabled": {
+            "const": false
+          },
+          "resultExchangeEnabled": {
+            "const": false
+          }
+        }
+      },
+      "SimvoraCatalogItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "sourceId",
+          "title",
+          "description",
+          "domainIds",
+          "tags",
+          "sourceKind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "kind": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "sourceId": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 8000
+          },
+          "domainIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "maxItems": 64
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "maxItems": 64
+          },
+          "sourceKind": {
+            "const": "external-simulation"
+          }
+        }
+      },
+      "SimvoraCatalogPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "totalCount",
+          "unfilteredCount"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SimvoraCatalogItem"
+            },
+            "maxItems": 50
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10000
+          },
+          "pageSize": {
+            "type": "integer",
+            "enum": [
+              10,
+              25,
+              50
+            ]
+          },
+          "totalCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 500000
+          },
+          "unfilteredCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 500000
+          }
+        }
       }
     },
     "securitySchemes": {

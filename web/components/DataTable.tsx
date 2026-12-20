@@ -155,7 +155,7 @@ export function DataTable<T extends { id: string }>({
   actions?: (row: T) => ReactNode;
   statuses?: string[];
   revision?: number;
-  mode?: "audit" | "sessions" | "observations";
+  mode?: "audit" | "sessions" | "observations" | "external";
   extra?: string;
   actorNames?: boolean;
 }) {
@@ -328,15 +328,17 @@ export function DataTable<T extends { id: string }>({
                   </Field>
                 </div>
               )}
-              <button
-                type="button"
-                className="btn"
-                aria-expanded={advanced}
-                onClick={() => setAdvanced(!advanced)}
-              >
-                <Filter size={15} /> Filters
-                {activeFilters > 0 ? " (" + activeFilters + ")" : ""}
-              </button>
+              {mode !== "external" && (
+                <button
+                  type="button"
+                  className="btn"
+                  aria-expanded={advanced}
+                  onClick={() => setAdvanced(!advanced)}
+                >
+                  <Filter size={15} /> Filters
+                  {activeFilters > 0 ? " (" + activeFilters + ")" : ""}
+                </button>
+              )}
               <button className="btn btn-primary" type="submit">
                 Apply
               </button>
@@ -378,7 +380,7 @@ export function DataTable<T extends { id: string }>({
             </div>
           </details>
         </form>
-        {mode !== "sessions" && advanced && (
+        {mode !== "sessions" && mode !== "external" && advanced && (
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 mt-3 pt-3 border-t border-line">
             <div className="grid grid-cols-2 gap-2">
               <Field
@@ -546,7 +548,9 @@ export function DataTable<T extends { id: string }>({
       <div className="flex flex-wrap gap-3 justify-between items-center p-3 text-sm">
         <span role="status">
           {data
-            ? data.totalCount + " of " + data.unfilteredCount + " records"
+            ? data.unfilteredCount === null
+              ? data.totalCount + " matching records"
+              : data.totalCount + " of " + data.unfilteredCount + " records"
             : "— records"}
         </span>
         <div className="flex items-center gap-2 flex-wrap">
@@ -564,9 +568,11 @@ export function DataTable<T extends { id: string }>({
                 }))
               }
             >
-              {[10, 25, 50, 100].map((n) => (
-                <option key={n}>{n}</option>
-              ))}
+              {(mode === "external" ? [10, 25, 50] : [10, 25, 50, 100]).map(
+                (n) => (
+                  <option key={n}>{n}</option>
+                ),
+              )}
             </select>
           </label>
           <button

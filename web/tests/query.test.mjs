@@ -109,3 +109,28 @@ test("asset management permits only reviewed registry mutation paths", () => {
   assert.equal(permitted("DELETE", "assets/" + id), false);
   assert.equal(permitted("POST", "assets/" + id + "/command"), false);
 });
+
+test("external catalog uses only supported search and bounded read-only routes", () => {
+  const p = new URLSearchParams(
+    queryString(
+      {
+        ...defaults("title"),
+        search: "motor & rotor",
+        page: 2,
+        status: "active",
+        createdFrom: "2026-01-01",
+        createdBy: "actor",
+      },
+      "external",
+    ),
+  );
+  assert.equal(p.get("page"), "2");
+  assert.equal(p.get("search"), "motor & rotor");
+  assert.equal(p.has("createdFrom"), false);
+  assert.equal(p.has("status"), false);
+  assert.equal(p.has("createdBy"), false);
+  assert.equal(permitted("GET", "integrations/simvora/capabilities"), true);
+  assert.equal(permitted("GET", "integrations/simvora/catalog"), true);
+  assert.equal(permitted("POST", "integrations/simvora/catalog"), false);
+  assert.equal(permitted("GET", "integrations/simvora/launch"), false);
+});

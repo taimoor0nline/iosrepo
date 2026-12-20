@@ -23,6 +23,7 @@ import {
   Router,
   Radio,
   Activity,
+  ScanLine,
 } from "lucide-react";
 import { api, type Me } from "../lib/api";
 import { ErrorState } from "./Ui";
@@ -84,6 +85,11 @@ export default function Shell({
                   href: "/observations",
                   text: "Telemetry history",
                   icon: Activity,
+                },
+                {
+                  href: "/simvora",
+                  text: "Simulation catalog",
+                  icon: ScanLine,
                 },
               ]
             : []),

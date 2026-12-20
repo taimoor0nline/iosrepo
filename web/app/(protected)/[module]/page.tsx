@@ -21,6 +21,7 @@ export default async function Page({
       "gateways",
       "channels",
       "observations",
+      "simvora",
       "workspace",
       "teams",
       "team-members",
