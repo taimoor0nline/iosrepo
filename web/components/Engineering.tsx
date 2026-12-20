@@ -32,6 +32,7 @@ type Row = Audited & {
   quantity: number | null;
   unit: string | null;
   outcome: string | null;
+  evidenceSource: string | null;
   digest: string | null;
   occurredAt: string | null;
   lifecycle: string;
@@ -104,6 +105,7 @@ const blank = {
   quantity: "",
   unit: "",
   outcome: "",
+  evidenceSource: "",
   digest: "",
   occurredAt: "",
   parent: "",
@@ -142,6 +144,7 @@ export default function Engineering({ module }: { module: Module }) {
             quantity: r.quantity == null ? "" : String(r.quantity),
             unit: r.unit ?? "",
             outcome: r.outcome ?? "",
+            evidenceSource: r.evidenceSource ?? "",
             digest: r.digest ?? "",
             occurredAt: r.occurredAt
               ? new Date(
@@ -183,6 +186,7 @@ export default function Engineering({ module }: { module: Module }) {
         quantity: kind === "bom" ? Number(form.quantity) : null,
         unit: kind === "bom" ? form.unit : null,
         outcome: outcome ? form.outcome : null,
+        evidenceSource: kind === "validation" ? form.evidenceSource : null,
         digest: digest ? form.digest : null,
         occurredAt: outcome ? new Date(form.occurredAt).toISOString() : null,
       };
@@ -231,6 +235,16 @@ export default function Engineering({ module }: { module: Module }) {
             label: "Quantity",
             sort: true,
             cell: (x: Row) => x.quantity + " " + x.unit,
+          },
+        ]
+      : []),
+    ...(kind === "validation"
+      ? [
+          {
+            key: "evidenceSource",
+            label: "Reported source",
+            sort: true,
+            cell: (x: Row) => x.evidenceSource ?? "Unclassified",
           },
         ]
       : []),
@@ -303,7 +317,10 @@ export default function Engineering({ module }: { module: Module }) {
                 <select
                   required
                   value={form.category}
-                  onChange={(e) => patch("category", e.target.value)}
+                  onChange={(e) => {
+                    patch("category", e.target.value);
+                    patch("evidenceSource", "");
+                  }}
                 >
                   <option value="">Select</option>
                   {categories[kind].map((x) => (
@@ -358,7 +375,10 @@ export default function Engineering({ module }: { module: Module }) {
                   <select
                     required
                     value={form.outcome}
-                    onChange={(e) => patch("outcome", e.target.value)}
+                    onChange={(e) => {
+                      patch("outcome", e.target.value);
+                      patch("evidenceSource", "");
+                    }}
                   >
                     <option value="">Select</option>
                     {["pass", "fail", "blocked"].map((x) => (
@@ -375,6 +395,30 @@ export default function Engineering({ module }: { module: Module }) {
                   />
                 </Field>
               </>
+            )}
+            {kind === "validation" && (
+              <Field label="Reported evidence source">
+                <select
+                  required
+                  value={form.evidenceSource}
+                  onChange={(e) => patch("evidenceSource", e.target.value)}
+                >
+                  <option value="">Select</option>
+                  {form.category === "sil" ? (
+                    <>
+                      <option value="fixture">Software fixture</option>
+                      <option value="external-simulation">
+                        External simulation
+                      </option>
+                    </>
+                  ) : (
+                    <option value="measured">Measured hardware evidence</option>
+                  )}
+                  {form.outcome === "blocked" && (
+                    <option value="not-executed">Not executed</option>
+                  )}
+                </select>
+              </Field>
             )}
             {digest && (
               <ArtifactDigest change={(value) => patch("digest", value)} />
@@ -436,6 +480,14 @@ export default function Engineering({ module }: { module: Module }) {
                       string,
                       string,
                     ],
+                  ]
+                : []),
+              ...(kind === "validation"
+                ? [
+                    [
+                      "Reported evidence source",
+                      row.evidenceSource ?? "Unclassified",
+                    ] as [string, string],
                   ]
                 : []),
               ...(outcome
