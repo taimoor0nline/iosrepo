@@ -137,6 +137,18 @@ public static class RoboticsWebApp
             {
                 AllowAutoRedirect = false, UseCookies = false, MaxResponseHeadersLength = 32
             }).RedactLoggedHeaders(["Authorization"]);
+            var commercial=builder.Configuration.GetSection("Commercial").Get<CommercialSettings>()??new CommercialSettings();
+            var commercialOrigin=commercial.Validate(builder.Environment.IsDevelopment());
+            builder.Services.AddSingleton(commercial);
+            builder.Services.AddHttpClient<ICommercialStatus,CorePlatformCommercialStatus>(client=>
+            {
+                client.BaseAddress=commercialOrigin;
+                client.Timeout=TimeSpan.FromSeconds(3);
+                client.MaxResponseContentBufferSize=32768;
+            }).ConfigurePrimaryHttpMessageHandler(()=>new SocketsHttpHandler
+            {
+                AllowAutoRedirect=false,UseCookies=false,MaxResponseHeadersLength=32
+            }).RedactLoggedHeaders(["X-API-Key"]);
             var core=builder.Configuration.GetSection("CorePlatform").Get<CorePlatformSettings>()??new CorePlatformSettings();
             var coreOrigin=core.Validate(builder.Environment.IsDevelopment());
             builder.Services.AddSingleton(core);

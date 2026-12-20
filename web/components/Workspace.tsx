@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Eye, Pencil, Trash2 } from "lucide-react";
+import { Eye, Pencil, Trash2, RefreshCw } from "lucide-react";
 import { api, type Audited, type Page } from "../lib/api";
-import { DataTable, auditColumns, type Column } from "./DataTable";
+import { DataTable, auditColumns, timestamp, type Column } from "./DataTable";
 import {
   PageHeader,
   Field,
@@ -128,6 +128,7 @@ export function WorkspaceContext() {
       ) : (
         !error && <p role="status">Loading workspace…</p>
       )}
+      {data && <CommercialPanel />}
       {edit && data && (
         <MutationForm
           title="Edit workspace name"
@@ -152,6 +153,100 @@ export function WorkspaceContext() {
         </MutationForm>
       )}
     </>
+  );
+}
+type CommercialStatus = {
+  state: string;
+  featureCode: string | null;
+  subscriptionStatus: string | null;
+  ceiling: number | null;
+  verifiedAt: string | null;
+  expiresAt: string | null;
+};
+function CommercialPanel() {
+  const [status, setStatus] = useState<CommercialStatus | null>(null);
+  const [error, setError] = useState("");
+  const [revision, setRevision] = useState(0);
+  const [expired, setExpired] = useState(false);
+  useEffect(() => {
+    const c = new AbortController();
+    api<CommercialStatus>(
+      "workspace/commercial-status",
+      "GET",
+      undefined,
+      c.signal,
+    )
+      .then((result) => {
+        if (!c.signal.aborted) setStatus(result);
+      })
+      .catch((e) => {
+        if (!c.signal.aborted) setError(e.message);
+      });
+    return () => c.abort();
+  }, [revision]);
+  useEffect(() => {
+    if (!status?.expiresAt) return;
+    const t = setTimeout(
+      () => setExpired(true),
+      Math.max(0, Date.parse(status.expiresAt) - Date.now()),
+    );
+    return () => clearTimeout(t);
+  }, [status]);
+  const labels: Record<string, string> = {
+    disabled: "Disabled (standalone)",
+    unmapped: "Workspace not mapped",
+    unavailable: "Verification unavailable",
+    inactive: "Tenant inactive",
+    "not-entitled": "Feature not entitled",
+    active: "Entitled",
+  };
+  return (
+    <section className="panel p-5 max-w-3xl mt-4">
+      <div className="flex justify-between items-center mb-4">
+        <h2 className="font-semibold">CorePlatform subscription</h2>
+        <IconButton
+          label="Refresh subscription status"
+          click={() => {
+            setStatus(null);
+            setError("");
+            setExpired(false);
+            setRevision((x) => x + 1);
+          }}
+        >
+          <RefreshCw size={16} />
+        </IconButton>
+      </div>
+      {error ? (
+        <ErrorState error={error} />
+      ) : status ? (
+        <Details
+          values={[
+            [
+              "Status",
+              expired
+                ? "Verification expired — refresh"
+                : (labels[status.state] ?? "Unknown"),
+            ],
+            ["Feature", status.featureCode ?? "—"],
+            [
+              "Subscription",
+              expired ? "—" : (status.subscriptionStatus ?? "—"),
+            ],
+            ["Feature ceiling", expired ? "—" : (status.ceiling ?? "—")],
+            [
+              "Last verified",
+              status.verifiedAt ? timestamp(status.verifiedAt) : "—",
+            ],
+            [
+              "Valid until",
+              status.expiresAt ? timestamp(status.expiresAt) : "—",
+            ],
+          ]}
+        />
+      ) : (
+        <p role="status">Checking subscription…</p>
+      )}
+    </section>
   );
 }
 export function Lookup({

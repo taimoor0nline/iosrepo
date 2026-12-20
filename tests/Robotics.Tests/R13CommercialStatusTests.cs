@@ -1,0 +1,64 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Robotics.Domain.Records;
+using Xunit;
+
+namespace Robotics.Tests;
+
+public sealed class R13CommercialStatusTests
+{
+    [Fact]
+    public async Task Tenant_bound_status_is_read_only_fresh_and_fails_closed_on_provider_error()
+    {
+        const string key="sk_commercial_fixture_not_real";
+        const string feature="axonforge.monitoring";
+        var tenant=Guid.NewGuid();
+        var scope=new RecordScope(Guid.NewGuid(),Guid.NewGuid());
+        var file=Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(file,key);
+            var builder=WebApplication.CreateBuilder(["--urls=http://127.0.0.1:0","--Logging:LogLevel:Default=Warning"]);
+            await using var upstream=builder.Build();
+            var enabled=true;var active=true;var wrongTenant=false;var expired=false;var available=true;
+            bool Authorized(HttpContext ctx)=>available&&ctx.Request.Headers["X-API-Key"]==key&&ctx.Request.Headers["X-Product-Code"]=="axonforge";
+            upstream.MapGet("/api/v1/product-integration/tenants/{id:guid}/lifecycle",(Guid id,HttpContext ctx)=>
+                !Authorized(ctx)||id!=tenant?Results.Unauthorized():Results.Ok(new
+                {
+                    tenantId=wrongTenant?Guid.NewGuid():tenant,productCode="axonforge",status="Active",subscriptionStatus="Active",
+                    active,issuedAt=DateTimeOffset.UtcNow,expiresAt=DateTimeOffset.UtcNow.AddMinutes(expired?-1:2),revision="fixture-1"
+                }));
+            upstream.MapGet("/api/v1/product-integration/entitlements/{id:guid}/{code}",(Guid id,string code,HttpContext ctx)=>
+                !Authorized(ctx)||id!=tenant||code!=feature?Results.Unauthorized():Results.Ok(new
+                {
+                    tenantId=tenant,productCode="axonforge",featureCode=feature,enabled,ceiling=20,expiresAt=DateTimeOffset.UtcNow.AddMinutes(2)
+                }));
+            await upstream.StartAsync();
+            await using var h=await IdentityHarness.CreateScopedAsync(scope,true,"--Commercial:Enabled=true",
+                "--Commercial:BaseUrl="+upstream.Urls.Single(),"--Commercial:AllowLoopbackFixture=true","--Commercial:FeatureCode="+feature,
+                "--Commercial:Mappings:0:TenantId="+tenant,"--Commercial:Mappings:0:OrganizationId="+scope.OrganizationId,
+                "--Commercial:Mappings:0:WorkspaceId="+scope.WorkspaceId,"--Commercial:Mappings:0:KeyFile="+file);
+            const string path="/api/v1/workspace/commercial-status";
+            async Task<JsonElement> Status(string expected)
+            {
+                var data=await h.Client.GetFromJsonAsync<JsonElement>(path);
+                Assert.Equal(expected,data.GetProperty("state").GetString());
+                Assert.DoesNotContain(key,data.GetRawText());
+                return data;
+            }
+            using var unauthenticated=new HttpClient{BaseAddress=h.Client.BaseAddress};
+            Assert.Equal(HttpStatusCode.Unauthorized,(await unauthenticated.GetAsync(path)).StatusCode);
+            Assert.Equal(20,(await Status("active")).GetProperty("ceiling").GetInt32());
+            enabled=false;await Status("not-entitled");
+            active=false;await Status("inactive");
+            active=enabled=true;wrongTenant=true;await Status("unavailable");
+            wrongTenant=false;expired=true;await Status("unavailable");
+            expired=false;available=false;await Status("unavailable");
+            available=true;File.Delete(file);await Status("unavailable");
+        }
+        finally {File.Delete(file);}
+    }
+}
