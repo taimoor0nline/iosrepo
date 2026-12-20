@@ -46,6 +46,21 @@ public sealed class PostgresUserAdministration(NpgsqlDataSource source, TimeProv
         ModifyAsync(actor, actor.ActorId, request.Version, IdentityRules.Name(request.DisplayName), null,
             true, false, true, ct);
 
+    public Task<SavedIdentity> UnlockAsync(SessionPrincipal actor, Guid id, Guid version, CancellationToken ct) =>
+        writes.ExecuteAsync(actor, id, async (connection, tx, now, next) =>
+        {
+            await using var update = new NpgsqlCommand("""
+                UPDATE identity_accounts a SET failed_attempts=0,locked_until=NULL,updated_by=@actor,updated_at=@now,version=@next
+                FROM actors p WHERE (p.organization_id,p.workspace_id,p.id)=(a.organization_id,a.workspace_id,a.id)
+                    AND a.organization_id=@org AND a.workspace_id=@work AND a.id=@id AND p.kind=0
+                    AND a.enabled AND a.deleted_at IS NULL AND a.version=@version
+                """, connection, tx);
+            IdentityWrite.Bind(update, actor, id, now, next);
+            update.Parameters.AddWithValue("version", version);
+            if (await update.ExecuteNonQueryAsync(ct) != 1) throw new Robotics.Domain.Records.RecordVersionConflictException();
+            return "user.unlocked";
+        }, ct);
+
     public Task DeleteAsync(SessionPrincipal actor, Guid id, Guid version, CancellationToken ct) =>
         ModifyAsync(actor, id, version, null, null, false, true, false, ct);
 

@@ -40,8 +40,10 @@ Asset list and detail reads under `/api/v1/assets/` require `registry.read`. The
 
 ## Password change and recovery
 
-A signed-in human can submit `currentPassword` and `newPassword` to `POST /password/change`. For assisted recovery, verify the person's identity first. Another administrator issues a single-use token with `POST /users/{id}/recovery` for an enabled human in the same workspace. Deliver it through a private, verified channel. There is no email delivery. The latest token replaces any previous one and expires after 15 minutes.
+A signed-in human can submit `currentPassword` and `newPassword` to `POST /password/change`. For assisted recovery, verify the person's identity first. Another administrator issues a single-use token with `POST /users/{id}/recovery` for an enabled human in the same workspace. Deliver it through a private, verified channel. Alternatively, an administrator can request email recovery to the target’s independently verified address using `POST /api/v1/email/recovery/{id}`. The raw token is not returned by this endpoint. See [email administration](../planning/r04-web-email.md). The latest token replaces any previous one and expires after 15 minutes.
 
 If no administrator can sign in, an authorized deployment operator can recover an enabled administrator from a private, unrecorded interactive console. Configure `AXONFORGE_RECOVERY_ORG`, `AXONFORGE_RECOVERY_WORKSPACE` and `AXONFORGE_RECOVERY_USERNAME` for that administrator. Run `dotnet run --project src/Robotics.Api -- --recover-admin` with the configured registry connection. The command refuses redirected output. Protect the one-time token displayed on screen and clear it after handoff.
 
 For either recovery path, submit `token` and `newPassword` in the JSON body of `POST /password/reset` without a session. Successful change or reset clears the lock and outstanding recovery token and revokes all sessions. Sign in again with the new password. Audit events record the operation and identifiers without credential values.
+
+R04 adds `POST /users/{id}/unlock` with the current record version, scoped actor search (`GET /actors`), and batched historical actor-name resolution (`GET /actor-names?id=...&id=...`). The latter two require a human with identity.manage or registry.read in the current workspace.

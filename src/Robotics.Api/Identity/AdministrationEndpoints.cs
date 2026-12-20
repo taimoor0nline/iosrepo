@@ -20,6 +20,8 @@ public static class AdministrationEndpoints
         });
         admin.MapPut("/users/{id:guid}", async (Guid id, EditUser request, HttpContext ctx, IUserAdministration users, CancellationToken ct) =>
             Results.Ok(await users.UpdateAsync(VerifiedSession(ctx), id, request, ct)));
+        admin.MapPost("/users/{id:guid}/unlock", async (Guid id, RotateServiceCredential request, HttpContext ctx,
+            IUserAdministration users, CancellationToken ct) => Results.Ok(await users.UnlockAsync(VerifiedSession(ctx), id, request.Version, ct)));
         admin.MapDelete("/users/{id:guid}", async (Guid id, Guid version, HttpContext ctx, IUserAdministration users, CancellationToken ct) =>
         {
             await users.DeleteAsync(VerifiedSession(ctx), id, version, ct);
@@ -52,6 +54,7 @@ public static class AdministrationEndpoints
     internal static async ValueTask<object?> HandleErrors(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         try { return await next(context); }
+        catch (Robotics.Application.Email.EmailUnavailableException) { return Results.Problem(statusCode: 503, title: "Email delivery is disabled"); }
         catch (KeyNotFoundException) { return Results.Problem(statusCode: 404, title: "Record not found"); }
         catch (UnauthorizedAccessException) { return Results.Forbid(); }
         catch (IdentityConflictException) { return Results.Problem(statusCode: 409, title: "Incompatible role or last administrator"); }

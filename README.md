@@ -8,13 +8,13 @@ The first commercial target is a read-only monitoring and retrofit-readiness pil
 
 ## Status
 
-The current implementation includes planar two-link kinematics served by a Rust HTTP process and an ASP.NET Core API, plus the R02 domain/application and PostgreSQL registry foundation. It does not connect to or operate physical robots. R03 adds standalone login, user and role administration, scoped service accounts, password recovery, session controls and protected asset reads. See [R03 verification and limits](docs/planning/r03-administration.md). R04 introduces the web UI. Hardware support remains planned.
+The current implementation includes planar two-link kinematics served by a Rust HTTP process and an ASP.NET Core API, plus the R02 domain/application and PostgreSQL registry foundation. It does not connect to or operate physical robots. R03 adds standalone login, user and role administration, scoped service accounts, password recovery, session controls and protected asset reads. See [R03 verification and limits](docs/planning/r03-administration.md). R04 adds the shared Next.js administration UI and standalone email outbox; see [deployment and verification](docs/planning/r04-web-email.md). Hardware support remains planned.
 
 ## Technology
 
 - Rust: local industrial edge gateway, protocol adapters and robotics runtime; use proven supported libraries or vendor gateways instead of rewriting protocols.
 - ASP.NET Core / .NET 10, EF Core and PostgreSQL: application services and persistence.
-- Next.js, React, TypeScript and Tailwind CSS 4: planned operator and administration UI.
+- Next.js, React, TypeScript and Tailwind CSS 4: shared administration UI; later operator modules reuse it.
 - REST/OpenAPI and WebSocket/SignalR: application integration and telemetry.
 - OT connectivity: selected read-only OPC UA, Modbus TCP/RTU and MQTT integrations first; OEM-authorized mobile/robot interfaces later. ROS 2, Simvora and CorePlatform are optional integrations.
 
@@ -34,6 +34,10 @@ curl -X POST http://localhost:5080/kinematics/forward -H "Authorization: Bearer 
 ~~~
 
 Lengths are metres, angles radians. Expected x=0.22, y=0. The Rust service binds to loopback port 5081. ROBOTICS_ENGINE_URL configures the API engine address. Both services are for local development only.
+
+## Web administration
+
+From `web/`, run `npm ci` and `npm run dev`. Set `AXONFORGE_API_URL` to the server-side API address (default loopback port 5080). Apply migrations and bootstrap identity before sign-in. Production requires HTTPS and a trusted ingress. See the [R04 deployment notes](docs/planning/r04-web-email.md) for email configuration and browser tests.
 
 ## PostgreSQL registry
 

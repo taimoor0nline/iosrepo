@@ -237,7 +237,7 @@ public sealed class PostgresRegistryTests
         context.ChangeTracker.Clear();
         await context.Database.MigrateAsync();
         await context.Database.MigrateAsync();
-        Assert.Equal(4, (await context.Database.GetAppliedMigrationsAsync()).Count());
+        Assert.Equal(5, (await context.Database.GetAppliedMigrationsAsync()).Count());
         Assert.Equal("Before upgrade", (await store.FindAsync<AssetRecord>(scope, asset.Id))!.Name);
 
         await using var connection = new NpgsqlConnection(database.ConnectionString);

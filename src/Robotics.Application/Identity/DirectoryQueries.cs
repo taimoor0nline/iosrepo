@@ -21,8 +21,12 @@ public sealed record UserDirectoryEntry(Guid Id, string Username, string Display
 public sealed record RoleDirectoryEntry(Guid Id, string Name, string[] Permissions, Guid CreatedBy,
     DateTimeOffset CreatedAt, Guid UpdatedBy, DateTimeOffset UpdatedAt, Guid Version) : IDirectoryEntry;
 
+public sealed record ActorDirectoryEntry(Guid Id, string DisplayName);
+
 public interface IDirectoryQueries
 {
+    Task<IReadOnlyList<ActorDirectoryEntry>> ActorNamesAsync(RecordScope scope, IReadOnlyCollection<Guid> ids, CancellationToken ct);
+    Task<PageResult<ActorDirectoryEntry>> ActorsAsync(RecordScope scope, ListQuery query, CancellationToken ct);
     Task<PageResult<UserDirectoryEntry>> AccountsAsync(RecordScope scope, ActorKind kind, DirectoryFilters filters, CancellationToken ct);
     Task<UserDirectoryEntry?> AccountAsync(RecordScope scope, ActorKind kind, Guid id, CancellationToken ct);
     Task<PageResult<RoleDirectoryEntry>> RolesAsync(RecordScope scope, DirectoryFilters filters, CancellationToken ct);

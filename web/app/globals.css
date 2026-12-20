@@ -1,0 +1,120 @@
+@import "tailwindcss";
+:root {
+  color-scheme: light;
+  --bg: #f3f5f8;
+  --border: #d8dee8;
+  --ink: #172638;
+  --muted: #526174;
+  --accent: #126d78;
+}
+@theme inline {
+  --color-surface: var(--bg);
+  --color-line: var(--border);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 14px;
+}
+button:not(:disabled),
+a {
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+:focus-visible {
+  outline: 2px solid #087c89;
+  outline-offset: 3px;
+}
+input:not([type="checkbox"]),
+select,
+textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: white;
+  padding: 0.5rem 0.65rem;
+  color: var(--ink);
+  height: 36px;
+}
+input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 6px;
+  padding: 0.5rem 0.8rem;
+  font-weight: 600;
+  min-height: 36px;
+  border: 1px solid var(--border);
+  background: white;
+}
+.btn-primary {
+  background: #126d78;
+  border-color: #126d78;
+  color: white;
+}
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 5px;
+  color: #38536b;
+}
+.icon-btn:hover {
+  background: #e0eef0;
+  color: #126d78;
+}
+.panel {
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+th,
+td {
+  padding: 0.65rem 0.75rem;
+  text-align: left;
+  border-bottom: 1px solid #e5e9ef;
+  white-space: nowrap;
+}
+th {
+  font-size: 12px;
+  background: #f7f8fb;
+  color: #43556a;
+  font-weight: 600;
+}
+td {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+dialog {
+  max-height: 90dvh;
+  max-width: calc(100vw - 24px);
+  width: 520px;
+  margin: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0;
+  background: white;
+  color: var(--ink);
+}
+dialog::backdrop {
+  background: #15233880;
+}

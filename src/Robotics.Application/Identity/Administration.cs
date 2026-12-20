@@ -51,6 +51,7 @@ public interface IUserAdministration
     Task<SavedIdentity> CreateAsync(SessionPrincipal actor, CreateUser request, CancellationToken ct);
     Task<SavedIdentity> UpdateAsync(SessionPrincipal actor, Guid id, EditUser request, CancellationToken ct);
     Task<SavedIdentity> ProfileAsync(SessionPrincipal actor, EditProfile request, CancellationToken ct);
+    Task<SavedIdentity> UnlockAsync(SessionPrincipal actor, Guid id, Guid version, CancellationToken ct);
     Task DeleteAsync(SessionPrincipal actor, Guid id, Guid version, CancellationToken ct);
 }
 

@@ -1,0 +1,30 @@
+import { notFound } from "next/navigation";
+import Module from "../../../components/Module";
+export default async function Page({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ module: string }>;
+  searchParams: Promise<{ userId?: string | string[] }>;
+}) {
+  const { module } = await params;
+  const { userId } = await searchParams;
+  if (
+    ![
+      "profile",
+      "sessions",
+      "assets",
+      "users",
+      "roles",
+      "services",
+      "email",
+    ].includes(module)
+  )
+    notFound();
+  return (
+    <Module
+      module={module}
+      userId={typeof userId === "string" ? userId : undefined}
+    />
+  );
+}

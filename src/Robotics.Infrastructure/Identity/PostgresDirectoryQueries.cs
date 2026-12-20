@@ -11,6 +11,25 @@ namespace Robotics.Infrastructure.Identity;
 
 public sealed class PostgresDirectoryQueries(RegistryDbContext db) : IDirectoryQueries
 {
+    public Task<PageResult<ActorDirectoryEntry>> ActorsAsync(RecordScope scope, ListQuery query, CancellationToken ct)
+    {
+        var all = Actors(scope);
+        var filtered = query.Search?.ToLowerInvariant() is { } search
+            ? all.Where(x => x.DisplayName.ToLower().Contains(search)) : all;
+        return PageAsync(all, filtered.OrderBy(x => x.DisplayName).ThenBy(x => x.Id), query, ct);
+    }
+
+    private IQueryable<ActorDirectoryEntry> Actors(RecordScope scope) => db.Database.SqlQueryRaw<ActorDirectoryEntry>("""
+        SELECT id AS "Id",display_name AS "DisplayName" FROM actors
+        WHERE organization_id=@actor_org AND workspace_id=@actor_work
+        """,new NpgsqlParameter("actor_org",scope.OrganizationId),new NpgsqlParameter("actor_work",scope.WorkspaceId));
+
+    public async Task<IReadOnlyList<ActorDirectoryEntry>> ActorNamesAsync(RecordScope scope, IReadOnlyCollection<Guid> ids, CancellationToken ct)
+    {
+        if (ids.Count is < 1 or > 200) throw new ArgumentException("Specify 1–200 actor IDs.");
+        return await Actors(scope).Where(x => ids.Contains(x.Id)).ToListAsync(ct);
+    }
+
     public Task<PageResult<UserDirectoryEntry>> AccountsAsync(RecordScope scope, ActorKind kind,
         DirectoryFilters filters, CancellationToken ct)
     {
