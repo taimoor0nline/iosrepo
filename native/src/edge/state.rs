@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use super::{client::{EdgeClient, Failure, valid_secret}, verify, DeviceIdentity, Heartbeat, SignedConfiguration,
-    observations::{ChannelLease, Queue, Sample, UPLOAD_BATCH, validate_channels}};
+    observations::{Channel, ChannelLease, Queue, Sample, UPLOAD_BATCH, validate_channels}};
 use p256::ecdsa::VerifyingKey;
 
 #[derive(Serialize,Deserialize)]
@@ -31,6 +31,14 @@ impl State {
     }
     pub fn revoked(&self)->bool { self.revoked }
     pub fn pending_count(&self)->usize { self.queue.pending.len() }
+    pub fn collection_channels(&self,pin:&VerifyingKey)->Result<Vec<Channel>,&'static str>{
+        let now=Utc::now();
+        if self.revoked{return Err("Gateway enrollment has been revoked")}
+        verify(self.configuration.as_ref().ok_or("Verified configuration unavailable")?,pin,&self.identity,now)?;
+        let lease=self.channel_lease.as_ref().filter(|l|l.expires_at>now).ok_or("Approved channel lease unavailable")?;
+        Ok(lease.channels.clone())
+    }
+    pub fn collection_due(&self,channel:&Channel)->bool { self.queue.due(channel,Utc::now()) }
     pub fn enqueue(&mut self, store:&Store, pin:&VerifyingKey, sample:Sample)->Result<(),&'static str>{
         let now=Utc::now();
         if self.revoked { return Err("Gateway enrollment has been revoked"); }

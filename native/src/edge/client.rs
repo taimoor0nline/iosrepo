@@ -80,7 +80,11 @@ impl EdgeClient {
         let response=self.client.get(self.endpoint("api/v1/edge/channels"))
             .header("Authorization",format!("Edge {token}")).send().map_err(|_|Failure::Offline)?;
         let channels: Vec<Channel> = Self::decode_bounded(Self::check(response)?, 262144)?;
-        if !validate_channels(&channels) { return Err(Failure::Rejected); }
+        if !validate_channels(&channels) || channels.iter().any(|c|
+            !matches!(c.protocol.as_str(),"modbus-tcp"|"opc-ua"|"mqtt") ||
+            c.source_ref.is_empty() || c.source_ref.len()>120 ||
+            !c.source_ref.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'.'|b'_'|b'-')) ||
+            c.unit.is_empty() || c.unit.len()>128) { return Err(Failure::Rejected); }
         Ok(channels)
     }
     pub fn upload(&self, token:&str, samples:&[Observation]) -> Result<(),Failure> {

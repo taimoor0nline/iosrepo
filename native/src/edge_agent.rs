@@ -2,9 +2,9 @@
 fn run()->Result<(),String>{
     use std::{env,fs,io::{self, BufRead, Read},path::PathBuf,thread,time::Duration};
     use p256::{ecdsa::VerifyingKey,pkcs8::DecodePublicKey};
-    use robotics_engine::edge::{client::EdgeClient,observations::Sample,state::{cycle,State,Store,Outcome}};
-    let command=env::args().nth(1).ok_or("Use enroll, queue, once or run")?;
-    if env::args().len()!=2{return Err("Use enroll, queue, once or run; credentials are never command arguments".into())}
+    use robotics_engine::edge::{client::EdgeClient,connectors::Connectors,observations::Sample,state::{cycle,State,Store,Outcome}};
+    let command=env::args().nth(1).ok_or("Use enroll, queue, collect, once or run")?;
+    if env::args().len()!=2{return Err("Use enroll, queue, collect, once or run; credentials are never command arguments".into())}
     let required=|name:&str|env::var(name).map_err(|_|format!("Set {name}"));
     let root=PathBuf::from(required("AXONFORGE_EDGE_STATE_DIR")?);
     let store=Store::open(&root)?;
@@ -37,12 +37,28 @@ fn run()->Result<(),String>{
         println!("queued");
         return Ok(());
     }
-    if command!="once" && command!="run"{return Err("Use enroll, queue, once or run".into())}
+    let connectors=if command=="collect" || command=="run" {
+        env::var_os("AXONFORGE_EDGE_CONNECTORS").map(|p|Connectors::load(&PathBuf::from(p))).transpose()?
+    } else { None };
+    if command=="collect" {
+        let count=connectors.as_ref().ok_or("Configure local connectors")?.collect(&store,&mut state,&pin)?;
+        println!("collected {count}");
+        return Ok(());
+    }
+    if command!="once" && command!="run"{return Err("Use enroll, queue, collect, once or run".into())}
     let client=EdgeClient::new(&state.origin,ca.as_deref())?;
     loop{
         let outcome=cycle(&store,&mut state,&client,&pin)?;
         println!("{}",outcome.label());
         if command=="once" || outcome==Outcome::Revoked{break}
+        if let Some(config)=&connectors {
+            if matches!(outcome,Outcome::Online|Outcome::Offline|Outcome::QueueBlocked) {
+                match config.collect(&store,&mut state,&pin) {
+                    Ok(count)=>println!("collected {count}"),
+                    Err(_)=>eprintln!("collection-unavailable"),
+                }
+            }
+        }
         // Server contract uses 30s. Connection failures are bounded and never spin.
         thread::sleep(Duration::from_secs(30));
     }

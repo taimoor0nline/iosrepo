@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import secrets
 import ssl
+import socketserver
+import struct
 import subprocess
 import tempfile
 import threading
@@ -168,6 +170,76 @@ def main():
             assert all(row["sourceKind"]=="fixture" for row in page["items"])
             assert run("once")=="online"
             assert api(api_origin,"observations?channelId="+channel["id"],scheme="Bearer",token=session)["totalCount"]==2
+            # Independent Modbus TCP fixture: the only accepted request is a single
+            # input-register read. No write function can pass this fixture.
+            mb_requests = []
+            class ModbusFixture(socketserver.StreamRequestHandler):
+                def handle(self):
+                    self.request.settimeout(3)
+                    header=self.rfile.read(7)
+                    if len(header)!=7: return
+                    transaction,protocol,length,unit=struct.unpack(">HHHB",header)
+                    body=self.rfile.read(length-1)
+                    mb_requests.append((protocol,unit,body))
+                    if protocol!=0 or unit!=1 or body!=struct.pack(">BHH",4,10,1):
+                        return
+                    self.wfile.write(struct.pack(">HHHBBBH",transaction,0,5,unit,4,2,1234))
+            with socketserver.TCPServer(("127.0.0.1",0),ModbusFixture) as modbus:
+                worker=threading.Thread(target=modbus.serve_forever,daemon=True)
+                worker.start()
+                try:
+                    mapping=api(api_origin,"channels","POST",{"assetId":asset,"gatewayId":reg["id"],"code":"PRESS",
+                        "name":"Fixture pressure","protocol":"modbus-tcp","sourceRef":"fixture.modbus.pressure",
+                        "unit":"kPa","sourceKind":"fixture","minIntervalSeconds":5},"Bearer",session,201)
+                    api(api_origin,"channels/"+mapping["id"]+"/approve","POST",{"version":mapping["version"],
+                        "approvalReference":"SIMULATOR-R07"},"Bearer",session)
+                    assert run("once")=="online"
+                    local_config=root/"local-connectors.json"
+                    local_config.write_text(json.dumps([{"sourceRef":"fixture.modbus.pressure","protocol":"modbus-tcp",
+                        "sourceKind":"fixture","endpoint":"127.0.0.1:"+str(modbus.server_address[1]),
+                        "unitId":1,"register":10,"scale":0.1,"unit":"kPa"}]))
+                    local_config.chmod(0o600)
+                    client_env["AXONFORGE_EDGE_CONNECTORS"]=str(local_config)
+                    server.shutdown();server.server_close();server=None
+                    config=json.loads(local_config.read_text())
+                    config[0]["unit"]="wrong-unit"
+                    local_config.write_text(json.dumps(config))
+                    refuse("collect",{})
+                    assert not mb_requests, "Mismatched unit must fail before device read"
+                    config[0]["unit"]="kPa"
+                    local_config.write_text(json.dumps(config))
+                    assert run("collect")=="collected 1"
+                    assert mb_requests==[(0,1,struct.pack(">BHH",4,10,1))]
+                    assert api(api_origin,"observations?channelId="+mapping["id"],scheme="Bearer",token=session)["totalCount"]==0
+                    server=start(port)
+                    assert run("once")=="online"
+                    history=api(api_origin,"observations?channelId="+mapping["id"],scheme="Bearer",token=session)
+                    assert history["totalCount"]==1
+                    assert abs(history["items"][0]["value"]-123.4)<0.000001
+                    assert history["items"][0]["sourceKind"]=="fixture"
+                    # A running gateway must continue sampling while WAN is down.
+                    time.sleep(5.1)
+                    server.shutdown();server.server_close();server=None
+                    daemon=subprocess.Popen([rust,"run"],env=client_env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                    try:
+                        for _ in range(100):
+                            state=json.loads((state_dir/"state.json").read_text())
+                            if len(state["queue"]["pending"])==1: break
+                            assert daemon.poll() is None, "Gateway exited during offline acquisition"
+                            time.sleep(0.1)
+                        else: raise AssertionError("Running gateway did not persist simulator sample while offline")
+                        assert len(mb_requests)==2
+                    finally:
+                        daemon.terminate()
+                        try: daemon.wait(5)
+                        except subprocess.TimeoutExpired: daemon.kill();daemon.wait()
+                    server=start(port)
+                    assert run("once")=="online"
+                    assert api(api_origin,"observations?channelId="+mapping["id"],scheme="Bearer",token=session)["totalCount"]==2
+                    del client_env["AXONFORGE_EDGE_CONNECTORS"]
+                finally:
+                    modbus.shutdown()
+                    worker.join(timeout=5)
             api(api_origin,"edge-management/"+reg["id"]+"/revoke","POST",{"version":reg["version"]},"Bearer",session)
             assert run("once")=="revoked"
             assert run("once")=="revoked"

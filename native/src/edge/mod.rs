@@ -8,6 +8,8 @@ use uuid::Uuid;
 pub mod client;
 pub mod observations;
 #[cfg(unix)]
+pub mod connectors;
+#[cfg(unix)]
 pub mod state;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]

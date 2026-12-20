@@ -15,6 +15,12 @@ pub struct Channel {
     pub approved_revision: Uuid,
     pub source_kind: String,
     pub min_interval_seconds: u32,
+    #[serde(default)]
+    pub protocol: String,
+    #[serde(default)]
+    pub source_ref: String,
+    #[serde(default)]
+    pub unit: String,
 }
 
 pub fn validate_channels(channels: &[Channel]) -> bool {
@@ -70,6 +76,12 @@ pub struct Queue {
 }
 
 impl Queue {
+    pub fn due(&self, channel:&Channel, now:DateTime<Utc>) -> bool {
+        self.pending.len() < MAX_PENDING && !self.cursors.iter().any(|c|
+            c.channel_id == channel.id && c.revision == channel.approved_revision &&
+            now < c.observed_at + Duration::seconds(channel.min_interval_seconds as i64))
+    }
+
     pub fn accept(&mut self, sample: Sample, lease: &ChannelLease, now: DateTime<Utc>) -> Result<(), &'static str> {
         if lease.expires_at <= now || !validate_channels(&lease.channels) {
             return Err("Approved channel lease unavailable");

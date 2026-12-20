@@ -8,7 +8,7 @@ fn bounded_queue_preserves_all_pending_records_and_sequence_at_capacity() {
     let id=Uuid::from_u128(1);
     let revision=Uuid::from_u128(2);
     let lease=ChannelLease { expires_at:now+Duration::hours(1), channels:vec![Channel {
-        id, approved_revision:revision, source_kind:"fixture".into(),min_interval_seconds:5
+        id, approved_revision:revision, source_kind:"fixture".into(),min_interval_seconds:5,protocol:"mqtt".into(),source_ref:"fixture.temperature".into(),unit:"Cel".into()
     }] };
     let sample=|i:usize|Sample { channel_id:id,approved_revision:revision,observed_at:now-Duration::hours(1)+Duration::seconds(i as i64*5),value:i as f64,quality:"good".into() };
     let mut queue=Queue::default();
