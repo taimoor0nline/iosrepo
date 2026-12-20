@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 use eframe::egui;
+use axonforge_desktop_agent::devices::{discover,Inventory};
 use robotics_engine::edge::desktop::{default_state_dir, DesktopRuntime, DesktopSnapshot};
 use std::{path::PathBuf, sync::{mpsc, Arc, atomic::{AtomicBool, Ordering}}, thread, time::{Duration, Instant}};
 use uuid::Uuid;
@@ -43,6 +44,7 @@ fn worker(root:PathBuf, receive:mpsc::Receiver<Work>, send:mpsc::Sender<Reply>, 
 struct DesktopApp {
     send:mpsc::Sender<Work>,receive:mpsc::Receiver<Reply>,snapshot:Option<DesktopSnapshot>,
     origin:String,key:String,ca:String,code:String,value:String,selected:Option<Uuid>,sequence:String,reference:String,
+    inventory:Option<Inventory>, discovery:Option<mpsc::Receiver<Inventory>>,
     busy:bool,auto_sync:bool,message:String,error:bool,next_sync:Instant,smoke:Option<Arc<AtomicBool>>,smoke_frames:u8,
 }
 impl DesktopApp {
@@ -53,7 +55,7 @@ impl DesktopApp {
         thread::spawn(move||worker(root,rx,tx,context));
         ctx.set_visuals(egui::Visuals::light());
         Self{send,receive,snapshot:None,origin:String::new(),key:String::new(),ca:String::new(),code:String::new(),value:String::new(),selected:None,
-            sequence:String::new(),reference:String::new(),busy:true,auto_sync:false,message:"Loading local state…".into(),error:false,
+            sequence:String::new(),reference:String::new(),inventory:None,discovery:None,busy:true,auto_sync:false,message:"Loading local state…".into(),error:false,
             next_sync:Instant::now(),smoke,smoke_frames:0}
     }
     fn submit(&mut self,work:Work) {
@@ -75,6 +77,13 @@ impl DesktopApp {
 impl eframe::App for DesktopApp {
     fn update(&mut self,ctx:&egui::Context,_frame:&mut eframe::Frame) {
         self.poll();
+        if let Some(rx)=&self.discovery {
+            match rx.try_recv(){
+                Ok(inventory)=>{self.inventory=Some(inventory);self.discovery=None;},
+                Err(mpsc::TryRecvError::Disconnected)=>{self.inventory=None;self.discovery=None;self.message="Local discovery unavailable".into();self.error=true;},
+                Err(mpsc::TryRecvError::Empty)=>ctx.request_repaint_after(Duration::from_millis(200)),
+            }
+        }
         if self.auto_sync&&!self.busy&&self.snapshot.as_ref().is_some_and(|s|s.identity.is_some()&&!s.revoked)&&Instant::now()>=self.next_sync {
             self.submit(Work::Sync);
         }
@@ -90,6 +99,33 @@ impl eframe::App for DesktopApp {
                 if self.busy {ui.spinner();}
                 ui.add_space(8.0);
 
+                ui.horizontal(|ui|{
+                    ui.heading("Local devices");
+                    if ui.add_enabled(self.discovery.is_none(),egui::Button::new("Refresh")).clicked(){
+                        let (tx,rx)=mpsc::channel();
+                        self.discovery=Some(rx);
+                        self.inventory=None;
+                        let ctx=ctx.clone();
+                        thread::spawn(move||{let _=tx.send(discover());ctx.request_repaint();});
+                    }
+                    if self.discovery.is_some(){ui.spinner();}
+                });
+                if let Some(inventory)=&self.inventory {
+                    if !inventory.hid_available {ui.label("HID discovery unavailable");}
+                    if !inventory.serial_available {ui.label("Serial discovery unavailable");}
+                    if inventory.devices.is_empty() {ui.label("No supported device interfaces reported");}
+                    if inventory.truncated {ui.label("Inventory limit reached");}
+                    if !inventory.devices.is_empty(){
+                        egui::Grid::new("local-devices").striped(true).num_columns(4).show(ui,|ui|{
+                            ui.strong("Device");ui.strong("Type");ui.strong("Transport");ui.strong("VID:PID");ui.end_row();
+                            for device in &inventory.devices{
+                                ui.label(&device.name);ui.label(device.kind);ui.label(device.transport);ui.label(device.product_code.as_deref().unwrap_or("—"));ui.end_row();
+                            }
+                        });
+                    }
+                    ui.label("Discovery only — no device connection or control.");
+                }
+                ui.separator();
                 let enrolled=self.snapshot.as_ref().is_some_and(|s|s.identity.is_some()&&!s.revoked);
                 if self.snapshot.is_none() {
                     if !self.busy {ui.label("Close the app, resolve the local state issue and restart.");}

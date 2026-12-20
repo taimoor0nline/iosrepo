@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-target=thumbv6m-none-eabi
+target="${2:-thumbv6m-none-eabi}"
+case "$target" in
+  thumbv6m-none-eabi) family=rp2040 ;;
+  thumbv7em-none-eabihf) family=stm32-cortex-m4f-class ;;
+  riscv32imc-unknown-none-elf) family=esp32-c3-class ;;
+  *) echo "Unsupported fixture CPU target" >&2; exit 2 ;;
+esac
 manifest=native/embedded-fixture/Cargo.toml
 out="${1:?Specify a new output directory}"
 [[ ! -e "$out" ]] || { echo "Output already exists" >&2; exit 2; }
@@ -19,7 +25,7 @@ second="$tmp/second.rlib"
 cmp "$first" "$second"
 mkdir -p "$out"
 cp -- "$first" "$out/$artifact"
-python3 - "$out" "$artifact" "$target" <<'PY'
+python3 - "$out" "$artifact" "$target" "$family" <<'PY'
 import hashlib, json, pathlib, subprocess, sys
 out = pathlib.Path(sys.argv[1])
 artifact = out / sys.argv[2]
@@ -27,7 +33,7 @@ digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
 manifest = {
     "schemaVersion": 1,
     "artifactKind": "non-flashable-rust-library",
-    "candidateBoardFamily": "rp2040",
+    "candidateBoardFamily": sys.argv[4],
     "target": sys.argv[3],
     "sourceCommit": subprocess.check_output(["git","rev-parse","HEAD"], text=True).strip(),
     "toolchain": subprocess.check_output(["rustc","--version"], text=True).strip(),

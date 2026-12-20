@@ -3,12 +3,30 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  ros2-fixture:
+    runs-on: ubuntu-latest
+    container: ros:jazzy-ros-base
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - shell: bash
+        run: |
+          source /opt/ros/jazzy/setup.bash
+          python3 -m unittest discover -s tools/integration -v
+          python3 tools/integration/ros2_roundtrip.py
+
   rust:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo test --manifest-path native/Cargo.toml
+      - run: cargo metadata --manifest-path native/Cargo.toml --format-version 1 > rust-dependencies.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-dependency-evidence
+          path: rust-dependencies.json
+          if-no-files-found: error
   dotnet:
     runs-on: ubuntu-latest
     services:
@@ -35,6 +53,19 @@ jobs:
       - run: dotnet test tests/Robotics.Tests --logger "console;verbosity=normal"
       - working-directory: sdk/python
         run: python3 -m unittest discover -s tests
+      - name: NuGet dependency inventory and audit
+        shell: bash
+        run: |
+          mkdir -p dependency-evidence
+          dotnet list src/Robotics.Api package --include-transitive --format json > dependency-evidence/nuget.json
+          set +e
+          dotnet list src/Robotics.Api package --include-transitive --vulnerable --format json > dependency-evidence/nuget-vulnerabilities.json 2> dependency-evidence/nuget-vulnerabilities.stderr
+          echo $? > dependency-evidence/nuget-audit.exit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nuget-dependency-evidence
+          path: dependency-evidence/
+          if-no-files-found: error
       - run: ConnectionStrings__Registry="$AXONFORGE_TEST_POSTGRES" python3 tests/smtp/roundtrip.py
   web:
     runs-on: ubuntu-latest
@@ -70,6 +101,20 @@ jobs:
         run: npm ci
       - working-directory: web
         run: npm run lint && npm run typecheck && npm test && npm run build
+      - name: npm dependency inventory and audit
+        working-directory: web
+        shell: bash
+        run: |
+          mkdir -p dependency-evidence
+          npm ls --all --json > dependency-evidence/npm.json
+          set +e
+          npm audit --json > dependency-evidence/npm-vulnerabilities.json 2> dependency-evidence/npm-vulnerabilities.stderr
+          echo $? > dependency-evidence/npm-audit.exit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-dependency-evidence
+          path: web/dependency-evidence/
+          if-no-files-found: error
       - working-directory: web
         run: npx playwright install --with-deps chromium
       - working-directory: web
@@ -107,6 +152,7 @@ jobs:
           dotnet-version: '10.0.x'
       - run: cargo build --manifest-path native/Cargo.toml --bin edge-agent
       - run: dotnet build src/Robotics.Api
+      - run: sudo apt-get update && sudo apt-get install -y libudev-dev
       - run: cargo build --manifest-path native/desktop-agent/Cargo.toml --bin axonforge-desktop-cli
         env:
           CARGO_TARGET_DIR: native/target
@@ -125,11 +171,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: thumbv6m-none-eabi
-      - run: bash tests/embedded/cross-build.sh /tmp/axonforge-embedded-build
+          targets: thumbv6m-none-eabi,thumbv7em-none-eabihf,riscv32imc-unknown-none-elf
+      - run: |
+          bash tests/embedded/cross-build.sh /tmp/axonforge-embedded-build/rp2040
+          bash tests/embedded/cross-build.sh /tmp/axonforge-embedded-build/stm32 thumbv7em-none-eabihf
+          bash tests/embedded/cross-build.sh /tmp/axonforge-embedded-build/esp32-c3 riscv32imc-unknown-none-elf
       - uses: actions/upload-artifact@v4
         with:
-          name: embedded-thumbv6m-fixture
+          name: embedded-cpu-target-fixtures
           path: /tmp/axonforge-embedded-build/
           if-no-files-found: error
 
@@ -144,11 +193,24 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libgl1-mesa-dri libxkbcommon-dev libxkbcommon-x11-0 libx11-dev libxi-dev libxcursor-dev libxrandr-dev xvfb
+        run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libgl1-mesa-dri libxkbcommon-dev libxkbcommon-x11-0 libx11-dev libxi-dev libxcursor-dev libxrandr-dev libudev-dev xvfb
       - run: cargo test --manifest-path native/Cargo.toml --lib
       - if: runner.os == 'Linux'
         run: python3 -m unittest discover -s tools/desktop -v
+      - run: cargo test --manifest-path native/desktop-agent/Cargo.toml --lib
       - run: cargo build --release --manifest-path native/desktop-agent/Cargo.toml --features gui --bins
+      - if: runner.os == 'Linux'
+        run: cargo metadata --manifest-path native/desktop-agent/Cargo.toml --features gui --format-version 1 > desktop-dependencies.json
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-dependency-evidence
+          path: desktop-dependencies.json
+          if-no-files-found: error
+      - if: runner.os == 'Linux'
+        run: native/desktop-agent/target/release/axonforge-desktop-cli discover
+      - if: runner.os == 'Windows'
+        run: native/desktop-agent/target/release/axonforge-desktop-cli.exe discover
       - if: runner.os == 'Linux'
         run: xvfb-run -a timeout 30s native/desktop-agent/target/release/axonforge-desktop-agent --ui-smoke
       - if: runner.os == 'Linux'

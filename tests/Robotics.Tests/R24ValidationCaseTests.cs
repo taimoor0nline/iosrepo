@@ -27,6 +27,11 @@ public sealed class R24ValidationCaseTests
         using var reviewer=new HttpClient{BaseAddress=f.H.Client.BaseAddress};
         reviewer.DefaultRequestHeaders.Authorization=new AuthenticationHeaderValue("Bearer",login.GetProperty("token").GetString());
         var plan=await Read(await reviewer.PostAsJsonAsync(casePath+"/review",review));
+        var reportPath="/api/v1/engineering/project/"+projectId+"/pilot-evidence";
+        var pendingCoverage=(await Read(await f.H.Client.GetAsync(reportPath))).GetProperty("caseCoverage").EnumerateArray().Single();
+        Assert.Equal("sil",pendingCoverage.GetProperty("category").GetString());
+        Assert.Equal(1,pendingCoverage.GetProperty("reviewedWithoutResult").GetInt64());
+        Assert.Equal(0,pendingCoverage.GetProperty("reviewedPassOnly").GetInt64());
         var bytes=Enumerable.Repeat((byte)43,65536).ToArray();
         var input=new{code="VC-E",name="Fixture result",category="sil",reference="REPORT",detail="Reported test",outcome="pass",evidenceSource="fixture",digest=StoredEvidenceRules.Digest(bytes),occurredAt=DateTimeOffset.UtcNow};
         var result=await Read(await f.H.Client.PostAsJsonAsync("/api/v1/engineering/validation",new{projectId,data=input}));
@@ -46,6 +51,10 @@ public sealed class R24ValidationCaseTests
         var finalReview=new{version=attached.GetProperty("version").GetGuid(),reviewReference="REVIEW"};
         Assert.Equal(HttpStatusCode.Conflict,(await f.H.Client.PostAsJsonAsync(path+"/review",finalReview)).StatusCode);
         await Read(await reviewer.PostAsJsonAsync(path+"/review",finalReview));
+        var coverage=(await Read(await f.H.Client.GetAsync(reportPath))).GetProperty("caseCoverage").EnumerateArray().Single();
+        Assert.Equal(0,coverage.GetProperty("reviewedWithoutResult").GetInt64());
+        Assert.Equal(1,coverage.GetProperty("reviewedPassOnly").GetInt64());
+        Assert.Equal(0,coverage.GetProperty("reviewedOther").GetInt64());
         var evidence=await Read(await f.H.Client.GetAsync(path+"/artifact/download"));
         Assert.Equal(bytes,Convert.FromBase64String(evidence.GetProperty("base64").GetString()!));
         var pkg=await Read(await f.H.Client.GetAsync("/api/v1/engineering/project/"+projectId+"/handover-package"));

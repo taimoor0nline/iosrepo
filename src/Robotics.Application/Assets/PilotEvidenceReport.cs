@@ -3,9 +3,10 @@ namespace Robotics.Application.Assets;
 // A scoped documentation snapshot, explicitly not an equipment readiness verdict.
 public sealed record PilotGate(string Category,long ReviewedPass,long ReviewedOther,long Draft,long Retired);
 public sealed record PilotValidationGroup(string Category,string? EvidenceSource,string Lifecycle,string Outcome,long Count);
+public sealed record PilotCaseCoverage(string Category,long Draft,long Retired,long ReviewedWithoutResult,long ReviewedPassOnly,long ReviewedOther);
 public sealed record PilotEvidenceReport(int SchemaVersion,string ReportKind,DateTimeOffset GeneratedAt,Guid ProjectId,string ProjectCode,
     string ProjectLifecycle,string Industry,Guid ProfileId,Guid ProfileRevision,string ProfileLifecycle,Guid AssetId,PilotGate[] Gates,
-    PilotValidationGroup[] ValidationGroups)
+    PilotValidationGroup[] ValidationGroups,PilotCaseCoverage[] CaseCoverage)
 {
     public string PhysicalAcceptance => "not-established-by-report";
 }

@@ -7915,7 +7915,8 @@
           "gates",
           "validationGroups",
           "physicalAcceptance",
-          "industry"
+          "industry",
+          "caseCoverage"
         ],
         "properties": {
           "schemaVersion": {
@@ -7977,6 +7978,12 @@
               "manufacturing",
               "oil-gas"
             ]
+          },
+          "caseCoverage": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PilotCaseCoverage"
+            }
           }
         }
       },
@@ -8858,6 +8865,47 @@
           "mappingConflict": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "PilotCaseCoverage": {
+        "type": "object",
+        "required": [
+          "category",
+          "draft",
+          "retired",
+          "reviewedWithoutResult",
+          "reviewedPassOnly",
+          "reviewedOther"
+        ],
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "draft": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "retired": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "reviewedWithoutResult": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "reviewedPassOnly": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "reviewedOther": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       }
