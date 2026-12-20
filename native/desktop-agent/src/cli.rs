@@ -12,7 +12,11 @@ fn stdin(max:usize)->Result<String,String>{
 }
 fn run()->Result<(),String>{
     let args:Vec<String>=std::env::args().collect();
-    if args.len()!=2{return Err("Use status, enroll, sync or queue-fixture; no credentials in arguments".into())}
+    if args.len()!=2{return Err("Use discover, status, enroll, sync or queue-fixture; no credentials in arguments".into())}
+    if args[1]=="discover" {
+        println!("{}",serde_json::to_string(&axonforge_desktop_agent::devices::discover()).map_err(|_|"Cannot serialize inventory")?);
+        return Ok(());
+    }
     let root=std::env::var_os("AXONFORGE_DESKTOP_STATE_DIR").map(PathBuf::from).map(Ok).unwrap_or_else(default_state_dir)?;
     let runtime=DesktopRuntime::open(&root)?;
     let required=|key:&str|std::env::var(key).map_err(|_|format!("Set {key}"));
