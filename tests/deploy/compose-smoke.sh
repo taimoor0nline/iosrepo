@@ -67,4 +67,28 @@ test "$restored" = recovery-fixture
 test "$("${compose[@]}" exec -T db psql -U axonforge -d axonforge_restore_ci -Atc 'SELECT count(*) FROM "__EFMigrationsHistory"')" -gt 0
 if bash deploy/restore-disposable.sh "$dump" axonforge_restore_ci; then echo "Existing restore target was overwritten" >&2; exit 1; fi
 if bash deploy/restore-disposable.sh "$dump" axonforge; then echo "Production database target accepted" >&2; exit 1; fi
-echo "Compose smoke, boundary, health, backup and disposable restore checks passed."
+# Exercise the opt-in overlay without touching live providers.
+export AXONFORGE_INTEGRATION_CONFIG_DIR="$temp_dir/integrations"
+mkdir -p "$AXONFORGE_INTEGRATION_CONFIG_DIR"
+chmod 0755 "$AXONFORGE_INTEGRATION_CONFIG_DIR"
+openssl rand -base64 32 > "$AXONFORGE_INTEGRATION_CONFIG_DIR/email.key"
+printf '%s\n' '{"Email":{"Enabled":true,"Host":"smtp.example.invalid","Port":587,"Sender":"fixture@example.invalid","EncryptionKeyFile":"/run/axonforge/integrations/email.key"}}' > "$AXONFORGE_INTEGRATION_CONFIG_DIR/config.json"
+chmod 0444 "$AXONFORGE_INTEGRATION_CONFIG_DIR/"*
+integrated=(docker compose -f deploy/compose.yaml -f deploy/compose.integrated.yaml)
+"${integrated[@]}" config --quiet
+"${integrated[@]}" up -d --force-recreate api web
+for i in $(seq 1 90); do
+  if curl --max-time 3 -fsS http://127.0.0.1:5080/health/ready >/dev/null 2>&1; then break; fi
+  sleep 1
+done
+curl -fsS http://127.0.0.1:5080/health/ready | grep -q '"ready"'
+"${integrated[@]}" run --rm --no-deps \
+  -e AXONFORGE_BOOTSTRAP_ORG=11111111-1111-4111-8111-111111111111 \
+  -e AXONFORGE_BOOTSTRAP_WORKSPACE=22222222-2222-4222-8222-222222222222 \
+  -e AXONFORGE_BOOTSTRAP_USERNAME=overlay-fixture \
+  -e AXONFORGE_BOOTSTRAP_DISPLAY_NAME=OverlayFixture \
+  -e 'AXONFORGE_BOOTSTRAP_PASSWORD=Fixture only password for overlay 42' api --bootstrap-identity
+token=$(curl -fsS -H 'Content-Type: application/json' -d '{"username":"overlay-fixture","password":"Fixture only password for overlay 42"}' http://127.0.0.1:5080/api/v1/identity/login | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
+curl -fsS -H "Authorization: Bearer $token" http://127.0.0.1:5080/api/v1/email/settings | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d=={"enabled":True,"sender":"fixture@example.invalid"}'
+unset token
+echo "Compose standalone and integrated overlay, boundary, health, backup and disposable restore checks passed."

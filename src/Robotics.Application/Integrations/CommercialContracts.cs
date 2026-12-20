@@ -6,6 +6,10 @@ public sealed class CommercialSettings
 {
     public bool Enabled {get;init;}
     public bool EnforceSimulationCapture {get;init;}
+    public bool DirectoryEnabled {get;init;}
+    public bool UsageDeliveryEnabled {get;init;}
+    public string? UsageMetricCode {get;init;}
+    public DateTimeOffset? UsageStartUtc {get;init;}
     public string? BaseUrl {get;init;}
     public bool AllowLoopbackFixture {get;init;}
     public string? FeatureCode {get;init;}
@@ -13,7 +17,7 @@ public sealed class CommercialSettings
     public const string ProductCode="axonforge";
     public Uri? Validate(bool development)
     {
-        if(EnforceSimulationCapture&&!Enabled)throw new InvalidOperationException("Capture entitlement enforcement requires the commercial integration.");
+        if((EnforceSimulationCapture||DirectoryEnabled||UsageDeliveryEnabled)&&!Enabled)throw new InvalidOperationException("Commercial features require the commercial integration.");
         if(!Enabled)return null;
         if(!Uri.TryCreate(BaseUrl,UriKind.Absolute,out var uri)||
             !(uri.Scheme==Uri.UriSchemeHttps||development&&AllowLoopbackFixture&&uri.IsLoopback&&uri.Scheme==Uri.UriSchemeHttp)||
@@ -22,6 +26,10 @@ public sealed class CommercialSettings
         if(FeatureCode is null||FeatureCode.Length>120||!FeatureCode.StartsWith("axonforge.",StringComparison.Ordinal)||
             FeatureCode.Length<11||FeatureCode.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c is not ('.' or '-' or '_')))
             throw new InvalidOperationException("Configure an explicit AxonForge package feature.");
+        if(UsageDeliveryEnabled&&(UsageStartUtc is not {} cutoff||cutoff.Offset!=TimeSpan.Zero||
+            UsageMetricCode is not {Length:>=11 and <=100} metric||!metric.StartsWith("axonforge.",StringComparison.Ordinal)||
+            metric.Any(c=>!char.IsAsciiLetterLower(c)&&!char.IsAsciiDigit(c)&&c is not ('.' or '-' or '_'))))
+            throw new InvalidOperationException("Configure an explicit AxonForge usage metric and UTC start date.");
         if(Mappings.Length==0||Mappings.Any(m=>m.TenantId==Guid.Empty||m.OrganizationId==Guid.Empty||m.WorkspaceId==Guid.Empty||
             string.IsNullOrWhiteSpace(m.KeyFile)||!Path.IsPathFullyQualified(m.KeyFile))||
             Mappings.Select(m=>m.TenantId).Distinct().Count()!=Mappings.Length||

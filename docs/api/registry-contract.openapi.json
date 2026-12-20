@@ -4847,6 +4847,100 @@
           }
         }
       }
+    },
+    "/api/v1/workspace/commercial-directory": {
+      "get": {
+        "summary": "Verify commercial tenant directory",
+        "description": "Returns only scoped directory counts and revision; no credentials, account creation or external identity authorization.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommercialDirectoryStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        }
+      }
+    },
+    "/api/v1/workspace/usage-delivery": {
+      "get": {
+        "summary": "Read usage delivery state",
+        "description": "One measured capture per immutable receipt, opt-in, nonfinancial, scoped administrator report.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageDeliveryStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        }
+      },
+      "post": {
+        "summary": "Submit up to five measured capture receipts",
+        "description": "Stable event IDs, tenant and metric bound; uncertain deliveries stay pending. No body or arbitrary quantity.",
+        "security": [
+          {
+            "localSession": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageDeliveryStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -8701,6 +8795,69 @@
           },
           "meaning": {
             "const": "server-generated-captures-not-billing"
+          }
+        }
+      },
+      "CommercialDirectoryStatus": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string"
+          },
+          "revision": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "issuedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "activeSubjects": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "inactiveSubjects": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      },
+      "UsageDeliveryStatus": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string"
+          },
+          "metricCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pending": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "accepted": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expired": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "mappingConflict": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       }

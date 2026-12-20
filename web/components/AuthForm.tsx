@@ -7,14 +7,22 @@ import { Field, ErrorState } from "./Ui";
 export default function AuthForm({
   reset = false,
   forgot = false,
+  sso = false,
+  ssoFailed = false,
 }: {
   reset?: boolean;
   forgot?: boolean;
+  sso?: boolean;
+  ssoFailed?: boolean;
 }) {
   const [username, setUsername] = useState(""),
     [password, setPassword] = useState(""),
     [token, setToken] = useState(""),
-    [error, setError] = useState(""),
+    [error, setError] = useState(
+      ssoFailed
+        ? "Federated sign-in was not accepted. Try again or use your local account."
+        : "",
+    ),
     [requested, setRequested] = useState(false),
     [busy, setBusy] = useState(false);
   const router = useRouter();
@@ -104,6 +112,19 @@ export default function AuthForm({
                   ? "Reset password"
                   : "Sign in"}
           </button>
+          {sso && !forgot && !reset && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                // The OAuth authorization endpoint requires a full document navigation.
+                // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+                window.location.assign("/api/sso/start");
+              }}
+            >
+              Sign in with organization SSO
+            </button>
+          )}
           <Link
             className="text-accent underline"
             href={reset || forgot ? "/login" : "/forgot"}

@@ -1,0 +1,30 @@
+# Optional overlay; standalone remains deploy/compose.yaml alone.
+# The read-only directory is provisioned by the deployment operator, never committed.
+services:
+  migrate:
+    environment:
+      AXONFORGE_INTEGRATION_CONFIG_FILE: /run/axonforge/integrations/config.json
+    volumes:
+      - type: bind
+        source: ${AXONFORGE_INTEGRATION_CONFIG_DIR:?Set private integration configuration directory}
+        target: /run/axonforge/integrations
+        read_only: true
+        bind:
+          create_host_path: false
+  api:
+    environment:
+      AXONFORGE_INTEGRATION_CONFIG_FILE: /run/axonforge/integrations/config.json
+    volumes:
+      - type: bind
+        source: ${AXONFORGE_INTEGRATION_CONFIG_DIR:?Set private integration configuration directory}
+        target: /run/axonforge/integrations
+        read_only: true
+        bind:
+          create_host_path: false
+  web:
+    environment:
+      AXONFORGE_SSO_ENABLED: ${AXONFORGE_SSO_ENABLED:-false}
+      AXONFORGE_SSO_AUTHORIZE_URL: ${AXONFORGE_SSO_AUTHORIZE_URL:-}
+      AXONFORGE_SSO_TOKEN_URL: ${AXONFORGE_SSO_TOKEN_URL:-}
+      AXONFORGE_SSO_CLIENT_ID: ${AXONFORGE_SSO_CLIENT_ID:-}
+      AXONFORGE_SSO_SCOPE: ${AXONFORGE_SSO_SCOPE:-}

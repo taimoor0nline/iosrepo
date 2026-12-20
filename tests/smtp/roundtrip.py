@@ -86,9 +86,13 @@ def main():
             with socket.socket() as sock:
                 sock.bind(("127.0.0.1", 0))
                 base = "http://127.0.0.1:" + str(sock.getsockname()[1])
+            encryption_file = temp + "/email.key"
+            with open(encryption_file, "w", encoding="ascii") as secret:
+                secret.write(base64.b64encode(secrets.token_bytes(32)).decode() + "\n")
+            os.chmod(encryption_file, 0o600)
             env = {**os.environ, "SSL_CERT_FILE": cert,
                 "Email__Enabled": "true", "Email__Host": "127.0.0.1", "Email__Port": str(smtp.server_address[1]),
-                "Email__Sender": "sender@example.invalid", "Email__EncryptionKey": base64.b64encode(secrets.token_bytes(32)).decode(),
+                "Email__Sender": "sender@example.invalid", "Email__EncryptionKeyFile": encryption_file,
                 "AXONFORGE_BOOTSTRAP_ORG": str(uuid.uuid4()), "AXONFORGE_BOOTSTRAP_WORKSPACE": str(uuid.uuid4()),
                 "AXONFORGE_BOOTSTRAP_USERNAME": "smtp-admin", "AXONFORGE_BOOTSTRAP_DISPLAY_NAME": "SMTP Fixture",
                 "AXONFORGE_BOOTSTRAP_PASSWORD": admin_password, "Logging__LogLevel__Default": "Warning"}

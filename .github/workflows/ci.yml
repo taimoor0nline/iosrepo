@@ -73,6 +73,8 @@ jobs:
       - working-directory: web
         run: npx playwright install --with-deps chromium
       - working-directory: web
+        run: node scripts/sso-browser-fixture.mjs
+      - working-directory: web
         run: npm run test:browser
       - uses: actions/upload-artifact@v4
         if: failure()
@@ -144,6 +146,8 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev libgl1-mesa-dri libxkbcommon-dev libxkbcommon-x11-0 libx11-dev libxi-dev libxcursor-dev libxrandr-dev xvfb
       - run: cargo test --manifest-path native/Cargo.toml --lib
+      - if: runner.os == 'Linux'
+        run: python3 -m unittest discover -s tools/desktop -v
       - run: cargo build --release --manifest-path native/desktop-agent/Cargo.toml --features gui --bins
       - if: runner.os == 'Linux'
         run: xvfb-run -a timeout 30s native/desktop-agent/target/release/axonforge-desktop-agent --ui-smoke
@@ -154,6 +158,14 @@ jobs:
           cp docs/architecture/desktop-agent.md desktop-release/README.md
           cp native/desktop-agent/Cargo.lock desktop-release/Cargo.lock
           (cd desktop-release && sha256sum axonforge-desktop-agent axonforge-desktop-cli > SHA256SUMS && sha256sum -c SHA256SUMS)
+          python3 tools/desktop/release.py package --input desktop-release --target linux-x86_64 --output desktop-release/axonforge-desktop-linux.zip
+          fixture=$(mktemp -d)
+          trap 'rm -rf "$fixture"' EXIT
+          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$fixture/key.pem"
+          openssl pkey -in "$fixture/key.pem" -pubout -out "$fixture/pub.pem"
+          python3 tools/desktop/release.py sign --package desktop-release/axonforge-desktop-linux.zip --target linux-x86_64 --version fixture --sequence 1 --expires "$(date -u -d '+1 hour' +%FT%TZ)" --private-key "$fixture/key.pem" --manifest "$fixture/manifest.json"
+          python3 tools/desktop/release.py install --package desktop-release/axonforge-desktop-linux.zip --manifest "$fixture/manifest.json" --public-key "$fixture/pub.pem" --minimum-sequence 1 --root "$fixture/installed"
+          xvfb-run -a timeout 30s "$fixture/installed/release-1/axonforge-desktop-agent" --ui-smoke
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -163,6 +175,7 @@ jobs:
           Copy-Item native/desktop-agent/Cargo.lock desktop-release/Cargo.lock
           Get-ChildItem desktop-release/*.exe | ForEach-Object { "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Set-Content desktop-release/SHA256SUMS
           Get-Content desktop-release/SHA256SUMS
+          python tools/desktop/release.py package --input desktop-release --target windows-x86_64 --output desktop-release/axonforge-desktop-windows.zip
       - uses: actions/upload-artifact@v4
         with:
           name: axonforge-desktop-${{ runner.os }}
