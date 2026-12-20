@@ -16,6 +16,19 @@ public sealed class PostgresRegistryTests
     private static readonly DateTimeOffset Now = new(2026, 12, 20, 8, 0, 0, TimeSpan.Zero);
 
     [Fact]
+    public async Task Identity_schema_is_created_by_migrations()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        await using var context = database.Open();
+        await context.Database.MigrateAsync();
+        await using var connection = new NpgsqlConnection(database.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(
+            "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('identity_accounts','identity_sessions','identity_roles','identity_events')", connection);
+        Assert.Equal(4L, (long)(await command.ExecuteScalarAsync())!);
+    }
+
+    [Fact]
     public async Task Empty_database_migrates_and_roundtrips_all_registry_models_and_lists()
     {
         await using var database = await TestDatabase.CreateAsync();
@@ -235,3 +248,4 @@ public sealed class PostgresRegistryTests
         }
     }
 }
+
