@@ -1,6 +1,7 @@
 "use client";
 import { useState, useRef, useEffect, useCallback } from "react";
-import { Eye, Download, Play, Pause } from "lucide-react";
+import { Eye, Download, Play, Pause, ChartNoAxesCombined } from "lucide-react";
+import TelemetryTrend from "./TelemetryTrend";
 import { playbackIndex, playbackTime } from "../lib/recording-playback";
 import { api } from "../lib/api";
 import { DataTable, timestamp, type Column } from "./DataTable";
@@ -343,10 +344,12 @@ function RecordingDialog({
 }
 export default function Observations() {
   const [row, setRow] = useState<Observation | null>(null);
+  const [trend, setTrend] = useState<Observation | null>(null);
   const [recording, setRecording] = useState<{
     row: Observation;
     mode: "download" | "replay" | "export";
   } | null>(null);
+  if (trend) return <TelemetryTrend row={trend} close={() => setTrend(null)} />;
   return (
     <>
       <PageHeader title="Telemetry history" />
@@ -376,6 +379,12 @@ export default function Observations() {
               click={() => setRecording({ row: x, mode: "export" })}
             >
               <Download size={16} />
+            </IconButton>
+            <IconButton
+              label={"View trends " + x.channelCode + " " + x.sequence}
+              click={() => setTrend(x)}
+            >
+              <ChartNoAxesCombined size={16} />
             </IconButton>
             <IconButton
               label={"Replay recording " + x.channelCode + " " + x.sequence}
