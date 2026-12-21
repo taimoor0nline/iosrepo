@@ -4,11 +4,28 @@ set -euo pipefail
 [[ "${CI:-}" == true ]] || { echo "Run only on an isolated CI runner" >&2; exit 2; }
 cd "$(dirname "$0")/../.."
 umask 077
+browser=${AXONFORGE_COMPOSE_BROWSER:-0}
+[[ "$browser" == 0 || "$browser" == 1 ]] || { echo "AXONFORGE_COMPOSE_BROWSER must be 0 or 1" >&2; exit 2; }
+export AXONFORGE_WEB_ORIGIN="https://axonforge.invalid"
+if [[ "$browser" == 1 ]]; then
+  # Opt in to the browser fixture's local TLS terminator, never an insecure cookie.
+  export AXONFORGE_WEB_ORIGIN="https://127.0.0.1:3443"
+  command -v node >/dev/null
+  [[ -d web/node_modules/@playwright/test ]] || {
+    echo "Install the locked web dependencies and Chromium before the browser smoke test" >&2
+    exit 2
+  }
+  if [[ -n "${AXONFORGE_BROWSER_EVIDENCE_DIR:-}" ]]; then
+    [[ -d "$AXONFORGE_BROWSER_EVIDENCE_DIR" && -w "$AXONFORGE_BROWSER_EVIDENCE_DIR" ]] || {
+      echo "Specify an existing, writable browser evidence directory" >&2
+      exit 2
+    }
+  fi
+fi
 temp_dir=$(mktemp -d)
 export COMPOSE_PROJECT_NAME="axonforge_smoke_$(date +%s)_$$"
 export AXONFORGE_DB_PASSWORD_FILE="$temp_dir/db-password"
 export AXONFORGE_REGISTRY_CONNECTION_HOST_FILE="$temp_dir/registry-connection"
-export AXONFORGE_WEB_ORIGIN="https://axonforge.invalid"
 export AXONFORGE_TRUSTED_PROXY_IP=""
 unset AXONFORGE_RUNTIME_CONNECTION_HOST_FILE
 password=$(openssl rand -hex 24)
@@ -113,6 +130,10 @@ python3 deploy/check_release.py --mode integrated > "$temp_dir/integrated.json"
 token=$(curl -fsS -H 'Content-Type: application/json' -d '{"username":"overlay-fixture","password":"Fixture only password for overlay 42"}' http://127.0.0.1:5080/api/v1/identity/login | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
 curl -fsS -H "Authorization: Bearer $token" http://127.0.0.1:5080/api/v1/email/settings | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d=={"enabled":True,"sender":"fixture@example.invalid"}'
 curl -fsS -H "Authorization: Bearer $token" http://127.0.0.1:5080/api/v1/integrations/simvora/capabilities | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["state"]=="unmapped" and not d["catalogEnabled"]'
+# A known planar calculation verifies the production API can reach the isolated Rust service.
+curl -fsS -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+  -d '{"link1":0.12,"link2":0.10,"shoulder":0,"elbow":0}' http://127.0.0.1:5080/kinematics/forward |
+  python3 -c 'import json,math,sys; p=json.load(sys.stdin); sys.exit(0 if math.isclose(p["x"],0.22) and abs(p["y"]) < 1e-9 else "Unexpected engine coordinates")'
 # A separate organization/workspace proves isolation under real HTTP load.
 "${integrated[@]}" run --rm --no-deps \
   -e AXONFORGE_ORGANIZATION_NAME="QA Fixture Organization" \
@@ -123,6 +144,12 @@ curl -fsS -H "Authorization: Bearer $token" http://127.0.0.1:5080/api/v1/integra
   -e AXONFORGE_BOOTSTRAP_DISPLAY_NAME=QAOtherFixture \
   -e 'AXONFORGE_BOOTSTRAP_PASSWORD=Fixture only password for QA other 43' api --provision-workspace
 other_token=$(curl -fsS -H 'Content-Type: application/json' -d '{"username":"qa-other","password":"Fixture only password for QA other 43"}' http://127.0.0.1:5080/api/v1/identity/login | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
-printf '{"a":"%s","b":"%s"}\n' "$token" "$other_token" | python3 tests/deploy/qa_load.py
+load_result=0
+printf '{"a":"%s","b":"%s"}\n' "$token" "$other_token" | python3 tests/deploy/qa_load.py || load_result=$?
 unset token other_token
+if [[ "$browser" == 1 ]]; then
+  node web/scripts/compose-browser.mjs
+fi
+# Collect independent browser evidence even if the latency budget is exceeded.
+(( load_result == 0 )) || exit "$load_result"
 echo "Compose standalone and integrated overlay, boundary, health, backup and disposable restore checks passed."

@@ -51,10 +51,31 @@ public sealed class PostgresFleetOverview(RegistryDbContext db,TimeProvider cloc
           WHERE a.organization_id=@org AND a.workspace_id=@work
           """,new NpgsqlParameter("org",scope.OrganizationId),new NpgsqlParameter("work",scope.WorkspaceId),
             new NpgsqlParameter("now",now),new NpgsqlParameter("fresh",now.AddMinutes(-5)),new NpgsqlParameter("gateway_fresh",now.AddSeconds(-90)));
-        var filtered=f.Fleet(rows);
-        await using var tx=await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead,ct);
-        var total=await rows.LongCountAsync(ct);var count=await filtered.LongCountAsync(ct);
-        var list=await filtered.Skip(f.Query.Offset).Take(f.Query.PageSize).ToListAsync(ct);await tx.CommitAsync(ct);
-        return new(list,f.Query.Page,f.Query.PageSize,count,total);
+        var filtered = f.Fleet(rows);
+        var assets = AssetLists.Prepare(db.Assets, scope, f.Query,
+            f.SortBy == "name" ? AssetSortField.Name : AssetSortField.Code);
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        // The scoped site FK and each single-row aggregate preserve one row per asset.
+        var total = await assets.Scoped.LongCountAsync(ct);
+        long count;
+        IQueryable<FleetEntry> page;
+        if (f.Status is null && f.Query.Search is null && f.SortBy is null or "code" or "name")
+        {
+            // These sorts and audit filters depend only on assets. Limit the expensive
+            // telemetry projection to the selected IDs, retaining the final stable order.
+            count = ReferenceEquals(assets.Scoped, assets.Filtered)
+                ? total : await assets.Filtered.LongCountAsync(ct);
+            var ids = assets.Items.Select(a => a.Id);
+            page = filtered.Where(row => ids.Contains(row.Id));
+        }
+        else
+        {
+            // Search includes the site name, and status and derived sorts need fleet data.
+            count = await filtered.LongCountAsync(ct);
+            page = filtered.Skip(f.Query.Offset).Take(f.Query.PageSize);
+        }
+        var list = await page.ToListAsync(ct);
+        await tx.CommitAsync(ct);
+        return new(list, f.Query.Page, f.Query.PageSize, count, total);
     }
 }

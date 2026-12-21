@@ -29,7 +29,16 @@ unset AXONFORGE_BOOTSTRAP_PASSWORD
 # real per-IP login budget is preserved without throttling fixture setup for
 # unrelated scenarios. Keep the disposable database and signing key throughout.
 api_pid=
-node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3200 > /tmp/axonforge-e2e-web.log 2>&1 &
+if [[ -n "${AXONFORGE_TEST_STANDALONE_DIR:-}" ]]; then
+  # Exercise the exact server and static tree copied to the production web image.
+  [[ -f "$AXONFORGE_TEST_STANDALONE_DIR/server.js" && -d "$AXONFORGE_TEST_STANDALONE_DIR/.next/static" ]] || {
+    echo "Expected server.js and .next/static in the standalone directory" >&2
+    exit 2
+  }
+  NODE_ENV=production HOSTNAME=127.0.0.1 PORT=3200 node "$AXONFORGE_TEST_STANDALONE_DIR/server.js" > /tmp/axonforge-e2e-web.log 2>&1 &
+else
+  node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3200 > /tmp/axonforge-e2e-web.log 2>&1 &
+fi
 web_pid=$!
 stop_api() {
   if [[ -n "$api_pid" ]]; then

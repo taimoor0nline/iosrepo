@@ -1,10 +1,15 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
+using Robotics.Application.Edge;
+using Robotics.Application.Identity;
+using Robotics.Application.Lists;
 using Robotics.Domain.Records;
+using Robotics.Infrastructure.Edge;
 using Robotics.Infrastructure.Identity;
 using Robotics.Infrastructure.Persistence;
 using Xunit;
@@ -14,6 +19,39 @@ namespace Robotics.Tests;
 
 public sealed class INT21ScopedReportingTests
 {
+    [Fact]
+    public async Task Fleet_pages_count_assets_without_repeating_the_telemetry_query()
+    {
+        await using var f = await Fixture.CreateAsync();
+        var main = await f.Site("NORTH");
+        var remote = await f.Site("SOUTH");
+        for (var i = 0; i < 13; i++)
+            await f.Asset(i == 12 ? remote : main, $"M-{i:D2}");
+
+        var commands = new List<string>();
+        await using var db = new RegistryDbContext(new DbContextOptionsBuilder<RegistryDbContext>()
+            .UseNpgsql(f.H.ConnectionString)
+            .LogTo(commands.Add, new[] { RelationalEventId.CommandExecuted }).Options);
+        var fleet = new PostgresFleetOverview(db, TimeProvider.System);
+        Task<PageResult<FleetEntry>> Page(ListQuery query, string sort = null) =>
+            fleet.ListAsync(f.H.Scope, new DirectoryFilters(query, sort, null), CancellationToken.None);
+
+        var second = await Page(new ListQuery(2, 10, descending: true), "code");
+        Assert.Equal(13, second.TotalCount);
+        Assert.Equal(13, second.UnfilteredCount);
+        Assert.Equal(new[] { "M-02", "M-01", "M-00" }, second.Items.Select(x => x.Code));
+        Assert.Single(commands, sql => sql.Contains("observation_channels"));
+
+        var hidden = await Page(new ListQuery(audit: new AuditFilter(createdBy: Guid.NewGuid())));
+        Assert.Empty(hidden.Items);
+        Assert.Equal(0, hidden.TotalCount);
+        Assert.Equal(13, hidden.UnfilteredCount);
+        var siteSearch = await Page(new ListQuery(search: "south"), "retrofitProjects");
+        Assert.Equal("M-12", Assert.Single(siteSearch.Items).Code);
+        Assert.Equal(1, siteSearch.TotalCount);
+        Assert.Equal(13, siteSearch.UnfilteredCount);
+    }
+
     [Fact]
     public async Task Readiness_requires_the_application_migrations_and_recovers_after_upgrade()
     {

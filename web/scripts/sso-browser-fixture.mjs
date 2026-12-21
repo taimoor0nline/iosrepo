@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
+import { resolve } from "node:path";
 import { chromium } from "@playwright/test";
 const origin = "http://127.0.0.1:3211";
 const access = "fixture-provider-access-token";
@@ -81,21 +82,27 @@ const server = http.createServer(async (req, res) => {
 });
 await new Promise((resolve) => server.listen(0, resolve));
 const provider = "http://localhost:" + server.address().port;
+const standalone = process.env.AXONFORGE_TEST_STANDALONE_DIR;
 const app = spawn(
   process.execPath,
-  [
-    "node_modules/next/dist/bin/next",
-    "start",
-    "--hostname",
-    "127.0.0.1",
-    "--port",
-    "3211",
-  ],
+  standalone
+    ? [resolve(standalone, "server.js")]
+    : [
+        "node_modules/next/dist/bin/next",
+        "start",
+        "--hostname",
+        "127.0.0.1",
+        "--port",
+        "3211",
+      ],
   {
     cwd: process.cwd(),
     stdio: "inherit",
     env: {
       ...process.env,
+      ...(standalone
+        ? { NODE_ENV: "production", HOSTNAME: "127.0.0.1", PORT: "3211" }
+        : {}),
       AXONFORGE_WEB_ORIGIN: origin,
       AXONFORGE_API_URL: provider,
       AXONFORGE_INSECURE_LOCAL_COOKIE: "true",
