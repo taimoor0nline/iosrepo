@@ -17,6 +17,7 @@ export function MutationForm({
   save,
   label = "Save",
   warning = false,
+  locale = "en",
 }: {
   title: string;
   children: ReactNode;
@@ -24,12 +25,17 @@ export function MutationForm({
   save: () => Promise<void>;
   label?: string;
   warning?: boolean;
+  locale?: "en" | "ar";
 }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [dirty, setDirty] = useState(false);
   function cancel() {
-    if (!dirty || window.confirm("Discard unsaved changes?")) close();
+    const prompt =
+      locale === "ar"
+        ? "هل تريد تجاهل التغييرات غير المحفوظة؟"
+        : "Discard unsaved changes?";
+    if (!dirty || window.confirm(prompt)) close();
   }
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -45,7 +51,7 @@ export function MutationForm({
     }
   }
   return (
-    <Modal title={title} close={cancel} busy={busy}>
+    <Modal title={title} close={cancel} busy={busy} locale={locale}>
       <form
         onSubmit={submit}
         onChange={() => setDirty(true)}
@@ -60,7 +66,7 @@ export function MutationForm({
             This action may revoke existing credentials.
           </p>
         )}
-        <FormActions close={cancel} busy={busy} label={label} />
+        <FormActions close={cancel} busy={busy} label={label} locale={locale} />
       </form>
     </Modal>
   );

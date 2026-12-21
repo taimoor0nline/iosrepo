@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { Download } from "lucide-react";
 import { api } from "../lib/api";
+import PilotWorkflow from "./PilotWorkflow";
 import { ErrorState } from "./Ui";
 import { timestamp } from "./DataTable";
 
@@ -42,7 +43,13 @@ type Report = {
   caseCoverage: CaseCoverage[];
 };
 
-export default function PilotEvidence({ id }: { id: string }) {
+export default function PilotEvidence({
+  id,
+  manage = false,
+}: {
+  id: string;
+  manage?: boolean;
+}) {
   const [exporting, setExporting] = useState(false),
     [exportError, setExportError] = useState("");
   const [report, setReport] = useState<Report | null>(null),
@@ -56,12 +63,19 @@ export default function PilotEvidence({ id }: { id: string }) {
       undefined,
       abort.signal,
     )
-      .then(setReport)
+      .then((result) => {
+        if (!abort.signal.aborted) setReport(result);
+      })
       .catch((e) => {
         if (!abort.signal.aborted) setError(e.message);
       });
     return () => abort.abort();
   }, [id, refresh]);
+  function refreshReport() {
+    setReport(null);
+    setError("");
+    setRefresh((value) => value + 1);
+  }
   async function downloadHandover() {
     setExporting(true);
     setExportError("");
@@ -103,7 +117,8 @@ export default function PilotEvidence({ id }: { id: string }) {
     URL.revokeObjectURL(url);
   }
   return (
-    <section className="border-t border-line pt-4 grid gap-3">
+    <section className="border-t border-line pt-4 grid gap-3 min-w-0">
+      <PilotWorkflow id={id} manage={manage} refreshReport={refreshReport} />
       <div className="flex flex-wrap justify-between items-center gap-2">
         <h2 className="font-semibold">Pilot documentation evidence</h2>
         <div className="flex flex-wrap gap-2 items-center">
@@ -129,10 +144,7 @@ export default function PilotEvidence({ id }: { id: string }) {
           <button
             type="button"
             className="btn w-fit"
-            onClick={() => {
-              setError("");
-              setRefresh((v) => v + 1);
-            }}
+            onClick={refreshReport}
           >
             Retry
           </button>

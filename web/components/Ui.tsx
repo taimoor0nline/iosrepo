@@ -69,11 +69,13 @@ export function Modal({
   children,
   close,
   busy = false,
+  locale = "en",
 }: {
   title: string;
   children: ReactNode;
   close: () => void;
   busy?: boolean;
+  locale?: "en" | "ar";
 }) {
   const ref = useRef<HTMLDialogElement>(null),
     titleId = useId();
@@ -102,7 +104,7 @@ export function Modal({
         <button
           type="button"
           className="icon-btn"
-          aria-label="Close dialog"
+          aria-label={locale === "ar" ? "إغلاق النافذة" : "Close dialog"}
           disabled={busy}
           onClick={close}
         >
@@ -117,18 +119,20 @@ export function FormActions({
   close,
   busy,
   label = "Save",
+  locale = "en",
 }: {
   close: () => void;
   busy: boolean;
   label?: string;
+  locale?: "en" | "ar";
 }) {
   return (
     <div className="flex justify-end gap-2 pt-4">
       <button type="button" className="btn" onClick={close} disabled={busy}>
-        Cancel
+        {locale === "ar" ? "إلغاء" : "Cancel"}
       </button>
       <button type="submit" className="btn btn-primary" disabled={busy}>
-        {busy ? "Working…" : label}
+        {busy ? (locale === "ar" ? "جارٍ الحفظ…" : "Working…") : label}
       </button>
     </div>
   );

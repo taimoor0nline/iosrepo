@@ -238,6 +238,22 @@ test("telemetry capacity diagnostics are read-only", () => {
   assert.equal(permitted("POST", "telemetry-retention/capacity"), false);
 });
 
+test("pilot workflow permits only project-scoped reads and transitions", () => {
+  const id = "12345678-1234-1234-1234-123456789abc";
+  const path = "engineering/project/" + id + "/pilot-workflow";
+  for (const method of ["GET", "POST"]) {
+    assert.equal(permitted(method, path), true);
+    assert.equal(permitted(method, path.replace(id, "invalid")), false);
+    assert.equal(
+      permitted(method, path.replace("project", "validation")),
+      false,
+    );
+    assert.equal(permitted(method, path + "/command"), false);
+  }
+  for (const method of ["PUT", "PATCH", "DELETE"])
+    assert.equal(permitted(method, path), false);
+});
+
 test("pilot report and virtual-only rehearsal routes are narrowly scoped", () => {
   const id = "12345678-1234-1234-1234-123456789abc";
   assert.equal(

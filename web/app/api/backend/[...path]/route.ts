@@ -114,6 +114,9 @@ async function handler(
         upstream.headers.get("content-type") || "application/json",
     },
   });
+  const retryAfter = upstream.headers.get("retry-after");
+  if (upstream.status === 429 && retryAfter && /^[0-9]{1,6}$/.test(retryAfter))
+    response.headers.set("Retry-After", retryAfter);
   if (
     upstream.status === 401 ||
     (upstream.ok &&

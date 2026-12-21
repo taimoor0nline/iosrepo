@@ -89,7 +89,11 @@ The following phase follows the simulator-ready R01–R24 milestone. Each five-b
 | 4 | INT-16–INT-20 | PLC/SCADA, camera/perception, selected OEM adapters, qualified bench and HIL |
 | 5 | INT-21–INT-25 | Performance, security/license review, customer pilot, commissioning acceptance and commercial release |
 
-Integration fixtures are not certification of a production service or physical equipment.
+The final software iteration covers [scoped reporting](planning/int21-scoped-reporting.md),
+[request limits and dependency evidence](planning/int22-release-audit-gate.md),
+[pilot and commissioning documentation](planning/int23-int24-pilot-workflow.md)
+and [deployment and recovery](planning/int25-release-recovery.md).
+Production and equipment acceptance still require independent validation.
 
 [INT-06–INT-10 connectivity delivery and remaining physical acceptance](planning/int06-int10-connectivity.md) describes the software contracts, native inventory and read-only integration limits.
 
