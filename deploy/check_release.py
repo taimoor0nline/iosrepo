@@ -11,10 +11,20 @@ import sys
 DEPLOY = Path(__file__).resolve().parent
 SERVICES = ("db", "migrate", "engine", "api", "web")
 INTEGRATIONS = "/run/axonforge/integrations"
+NETWORKS = {"db": {"registry"}, "engine": {"engine"}, "web": {"application"},
+            "api": {"registry", "engine", "application"}}
+NETWORK_INSPECT = """{"internal":{{json .Internal}},
+"role":{{json (index .Labels "com.docker.compose.network")}},
+"project":{{json (index .Labels "com.docker.compose.project")}}}"""
 # Request only these runtime fields. Never fetch container environments, command
 # lines, logs, full Compose configuration, secrets or host mount source paths.
 INSPECT = """{"status":{{json .State.Status}},"exitCode":{{.State.ExitCode}},
 "image":{{json .Image}},"user":{{json .Config.User}},
+"health":{{if .State.Health}}{{json .State.Health.Status}}{{else}}null{{end}},
+"service":{{json (index .Config.Labels "com.docker.compose.service")}},
+"project":{{json (index .Config.Labels "com.docker.compose.project")}},
+"security":{{json .HostConfig.SecurityOpt}},"capAdd":{{json .HostConfig.CapAdd}},
+"networks":{ {{range $k, $v := .NetworkSettings.Networks}}{{json $k}}:{{json $v.NetworkID}},{{end}}"_":null},
 "ports":{{json .HostConfig.PortBindings}},"network":{{json .HostConfig.NetworkMode}},
 "privileged":{{.HostConfig.Privileged}},"capDrop":{{json .HostConfig.CapDrop}},
 "readOnly":{{.HostConfig.ReadonlyRootfs}},
@@ -30,30 +40,68 @@ def docker(*args):
     return result.stdout.strip()
 
 
+def identify_networks(row, cache):
+    roles = {}
+    for name, network_id in row["networks"].items():
+        if name == "_":
+            continue
+        if not re.fullmatch("[0-9a-f]{64}", network_id):
+            raise ValueError("Network ID unavailable")
+        if network_id not in cache:
+            cache[network_id] = json.loads(docker("network", "inspect", "--format", NETWORK_INSPECT, network_id))
+        network = cache[network_id]
+        role = network["role"]
+        if (network["project"] != row["project"] or role not in NETWORKS["api"] or role in roles
+                or network["internal"] is not (role in ("engine", "registry"))):
+            raise ValueError("Network isolation differs from approved topology")
+        roles[role] = network_id
+    return roles
+
+
 def inspect_services(mode):
     compose = ["compose", "-f", str(DEPLOY / "compose.yaml")]
     if mode == "integrated":
         compose += ["-f", str(DEPLOY / "compose.integrated.yaml")]
     docker(*compose, "config", "--quiet")
-    rows = {}
+    rows, networks = {}, {}
     for service in SERVICES:
         container = docker(*compose, "ps", "--all", "--quiet", service)
         if not re.fullmatch(r"[0-9a-f]{12,64}", container):
             raise ValueError("Expected a single local container for " + service)
         rows[service] = json.loads(docker("inspect", "--type", "container", "--format", INSPECT, container))
+        # Exited migration jobs may have no connected runtime networks.
+        if service in NETWORKS:
+            rows[service]["networks"] = identify_networks(rows[service], networks)
     return rows
 
 
 def check_services(rows, mode):
     images = {}
+    project = rows["api"]["project"]
+    if not project or rows["db"]["health"] != "healthy":
+        raise ValueError("Compose project or database health unavailable")
     for name in SERVICES:
         row = rows[name]
-        if (row["status"] != ("exited" if name == "migrate" else "running")
+        if (row["project"] != project or row["service"] != name or row["capAdd"]
+                or row["status"] != ("exited" if name == "migrate" else "running")
                 or (name == "migrate" and row["exitCode"] != 0)
                 or row["privileged"] is not False or row["network"] == "host"
                 or not re.fullmatch("sha256:[0-9a-f]{64}", row["image"])):
             raise ValueError("Unexpected runtime or migration status for " + name)
+        if name in NETWORKS and (set(row["networks"]) != NETWORKS[name] or any(
+                rows["api"]["networks"].get(role) != network_id for role, network_id in row["networks"].items())):
+            raise ValueError("Unexpected network membership for " + name)
+        integration_paths = {key: rw for key, rw in row["mounts"].items()
+                             if key == INTEGRATIONS or key.startswith(INTEGRATIONS + "/")}
+        if mode == "integrated" and name == "api":
+            if set(integration_paths) != {INTEGRATIONS} or integration_paths[INTEGRATIONS] is not False:
+                raise ValueError("Expected read-only API integration mount")
+        elif integration_paths:
+            raise ValueError("Unexpected integration mount on " + name)
         if name != "db":
+            if not set(row["security"] or []).intersection(
+                    {"no-new-privileges", "no-new-privileges:true", "no-new-privileges=true"}):
+                raise ValueError("Missing privilege restriction for " + name)
             user = row["user"].split(":")[0]
             if not user or user == "root" or (user.isdigit() and int(user) == 0) or "ALL" not in (row["capDrop"] or []):
                 raise ValueError("Service identity or capability mismatch for " + name)
@@ -66,10 +114,6 @@ def check_services(rows, mode):
         images[name] = row["image"]
     if images["api"] != images["migrate"]:
         raise ValueError("API and migration images differ")
-    mounts = rows["api"]["mounts"]
-    if ((mode == "integrated" and mounts.get(INTEGRATIONS) is not False)
-            or (mode == "standalone" and INTEGRATIONS in mounts)):
-        raise ValueError("Integration mount does not match requested mode")
     return images
 
 
@@ -96,8 +140,10 @@ def check_http():
     if get_local(5080, "/api/v1/identity/me")[0] != 401:
         raise ValueError("Local identity endpoint failed anonymous denial")
     code, headers, _ = get_local(3000, "/login")
-    if (code != 200 or "'nonce-" not in headers.get("content-security-policy", "")
-            or not headers.get("strict-transport-security")):
+    csp = headers.get("content-security-policy", "")
+    hsts = headers.get("strict-transport-security", "")
+    if (code != 200 or not re.search(r"(?:^|;)\s*script-src\s+[^;]*'nonce-[a-zA-Z0-9+/=]+'", csp)
+            or not re.fullmatch(r"max-age=31536000(?:;\s*includeSubDomains)?", hsts, re.IGNORECASE)):
         raise ValueError("Web login or headers failed")
 
 

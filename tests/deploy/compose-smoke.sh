@@ -10,6 +10,7 @@ export AXONFORGE_DB_PASSWORD_FILE="$temp_dir/db-password"
 export AXONFORGE_REGISTRY_CONNECTION_HOST_FILE="$temp_dir/registry-connection"
 export AXONFORGE_WEB_ORIGIN="https://axonforge.invalid"
 export AXONFORGE_TRUSTED_PROXY_IP=""
+unset AXONFORGE_RUNTIME_CONNECTION_HOST_FILE
 password=$(openssl rand -hex 24)
 printf '%s\n' "$password" > "$AXONFORGE_DB_PASSWORD_FILE"
 printf 'Host=db;Database=axonforge;Username=axonforge;Password=%s\n' "$password" > "$AXONFORGE_REGISTRY_CONNECTION_HOST_FILE"
@@ -75,6 +76,17 @@ test "$restored" = recovery-fixture
 test "$("${compose[@]}" exec -T db psql -U axonforge -d axonforge_restore_ci -Atc 'SELECT count(*) FROM "__EFMigrationsHistory"')" -gt 0
 if bash deploy/restore-disposable.sh "$dump" axonforge_restore_ci; then echo "Existing restore target was overwritten" >&2; exit 1; fi
 if bash deploy/restore-disposable.sh "$dump" axonforge; then echo "Production database target accepted" >&2; exit 1; fi
+# Provision a disposable unprivileged login. The integrated overlay, bootstrap
+# and load checks below exercise the restricted connection and new grants.
+export AXONFORGE_RUNTIME_CONNECTION_HOST_FILE="$temp_dir/runtime-connection"
+runtime_password=$(openssl rand -hex 24)
+printf 'Host=db;Database=axonforge;Username=axonforge_runtime;Password=%s\n' "$runtime_password" > "$AXONFORGE_RUNTIME_CONNECTION_HOST_FILE"
+chmod 0444 "$AXONFORGE_RUNTIME_CONNECTION_HOST_FILE"
+psql=("${compose[@]}" exec -T db psql -X -v ON_ERROR_STOP=1 -U axonforge -d axonforge)
+printf "CREATE ROLE axonforge_runtime LOGIN PASSWORD '%s';\n" "$runtime_password" | "${psql[@]}"
+unset runtime_password
+"${psql[@]}" < deploy/runtime-grants.sql
+"${psql[@]}" < tests/deploy/runtime-permissions.sql
 # Exercise the opt-in overlay without touching live providers.
 export AXONFORGE_INTEGRATION_CONFIG_DIR="$temp_dir/integrations"
 mkdir -p "$AXONFORGE_INTEGRATION_CONFIG_DIR"

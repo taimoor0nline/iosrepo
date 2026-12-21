@@ -16,8 +16,13 @@ def fixture():
             "status": "exited" if service == "migrate" else "running",
             "exitCode": 0, "image": "sha256:" + str(i if service != "migrate" else release.SERVICES.index("api")) * 64,
             "ports": {}, "user": "app", "capDrop": ["ALL"], "readOnly": service == "engine",
-            "mounts": {}, "network": "private", "privileged": False
+            "mounts": {}, "network": "private", "privileged": False, "health": "healthy",
+            "service": service, "project": "fixture", "security": ["no-new-privileges:true"],
+            "capAdd": None, "networks": {}
         }
+    for service, roles in {"db":["registry"], "web":["application"], "engine":["engine"],
+                           "api":["registry","application","engine"]}.items():
+        rows[service]["networks"]={role:role for role in roles}
     for service, port, host_port in (("api", "8080", "5080"), ("web", "3000", "3000")):
         rows[service]["ports"] = {port + "/tcp": [{"HostIp": "127.0.0.1", "HostPort": host_port}]}
     return rows
@@ -40,6 +45,11 @@ class DeployTests(unittest.TestCase):
 
     def test_runtime_drift_rejected(self):
         for service, change in (("migrate", {"exitCode": 2}), ("engine", {"readOnly": False}),
+                                ("migrate", {"mounts": {release.INTEGRATIONS: False}}),
+                                ("db", {"health": "unhealthy"}), ("web", {"security": []}),
+                                ("web", {"capAdd": ["NET_ADMIN"]}), ("api", {"project": "another"}),
+                                ("web", {"networks":{"application":"application","registry":"registry"}}),
+                                ("engine", {"networks":{"engine":"different"}}),
                                 ("api", {"ports": {}}), ("web", {"privileged": True}), ("api", {"user": "0:0"}),
                                 ("engine", {"network": "host"}), ("web", {"capDrop": []}),
                                 ("db", {"ports": {"5432/tcp": [{"HostIp": "0.0.0.0"}]}}),
@@ -48,6 +58,20 @@ class DeployTests(unittest.TestCase):
             services[service].update(change)
             with self.subTest(service=service, change=change), self.assertRaises(ValueError):
                 release.check_services(services, "standalone")
+
+    def test_network_membership_uses_local_compose_project_and_internal_flags(self):
+        network_id="a"*64
+        for role, internal, project in [("registry",True,"fixture"),("engine",True,"fixture"),
+                                        ("application",False,"fixture")]:
+            for name, private, owner in [(role,internal,project),(role,not internal,project),
+                                         (role,internal,"other"),("unexpected",internal,project)]:
+                row={"networks":{"real-net":network_id,"_":None},"project":"fixture"}
+                info={"role":name,"internal":private,"project":owner}
+                with patch.object(release, "docker", return_value=release.json.dumps(info)):
+                    if info=={"role":role,"internal":internal,"project":project}:
+                        self.assertEqual({role:network_id},release.identify_networks(row,{}))
+                    else:
+                        with self.assertRaises(ValueError):release.identify_networks(row,{})
 
     def test_replay_checks_image_and_mode(self):
         rows = fixture()
@@ -81,7 +105,9 @@ class DeployTests(unittest.TestCase):
         with patch.object(release, "get_local") as get:
             get.side_effect = health + [(401, {}, b""), (200, login, b"")]
             release.check_http()
-            for code, web in [(200, login), (401, {}), (401, {"strict-transport-security": "max-age=31536000"})]:
+            for code, web in [(200, login), (401, {}), (401, {"strict-transport-security": "max-age=31536000"}),
+                              (401,login | {"strict-transport-security":"max-age=0"}),
+                              (401,login | {"content-security-policy":"style-src 'nonce-abc'"})]:
                 get.side_effect = health + [(code, {}, b""), (200, web, b"")]
                 with self.assertRaises(ValueError):
                     release.check_http()
