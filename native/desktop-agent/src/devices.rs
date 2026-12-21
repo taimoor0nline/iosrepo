@@ -12,6 +12,7 @@ pub struct Device {
     pub transport: &'static str,
     pub kind: &'static str,
     pub product_code: Option<String>,
+    pub interface_key: String,
 }
 
 #[derive(Serialize)]
@@ -27,6 +28,12 @@ fn label(name: Option<&str>, fallback: &str) -> String {
     let value: String = name.unwrap_or_default().chars()
         .filter(|c| !c.is_control()).take(120).collect();
     if value.trim().is_empty() { fallback.to_owned() } else { value }
+}
+
+fn interface_key(prefix: &str, components: &[u16]) -> String {
+    let mut value = prefix.to_owned();
+    for component in components { value.push_str(&format!("-{component:04x}")); }
+    value
 }
 
 fn controller_kind(page: u16, usage: u16) -> Option<&'static str> {
@@ -59,6 +66,7 @@ pub fn discover() -> Inventory {
                 transport: hid_transport(device.bus_type()),
                 kind,
                 product_code: Some(format!("{:04x}:{:04x}", device.vendor_id(), device.product_id())),
+                interface_key: interface_key("hid", &[device.vendor_id(), device.product_id(), device.usage_page(), device.usage()]),
             });
         }
     }
@@ -72,7 +80,8 @@ pub fn discover() -> Inventory {
                 SerialPortType::PciPort => ("PCI", None),
                 SerialPortType::Unknown => ("Unknown", None),
             };
-            result.devices.push(Device { name: label(Some(&port.port_name), "Serial port"), transport, kind: "serial port", product_code });
+            result.devices.push(Device { name: label(Some(&port.port_name), "Serial port"), transport, kind: "serial port", product_code,
+                interface_key: format!("serial:{}", label(Some(&port.port_name), "unknown")) });
         }
     }
     result.devices.sort_by(|a,b| (a.kind, a.transport, &a.name).cmp(&(b.kind, b.transport, &b.name)));
@@ -93,6 +102,10 @@ mod tests {
         assert_eq!(hid_transport(BusType::Bluetooth), "Bluetooth");
         assert_eq!(hid_transport(BusType::Usb), "USB");
         assert_eq!(hid_transport(BusType::Unknown), "Unknown");
+    }
+    #[test]
+    fn stable_class_key_does_not_expose_hid_paths() {
+        assert_eq!(interface_key("hid", &[0x1234, 0xabcd, 1, 5]), "hid-1234-abcd-0001-0005");
     }
     #[test]
     fn display_labels_are_bounded_and_remove_control_characters() {
