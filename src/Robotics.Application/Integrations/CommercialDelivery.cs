@@ -13,4 +13,5 @@ public interface ICommercialUsageDelivery
 {
     Task<UsageDeliveryStatus> ReadAsync(RecordScope scope,CancellationToken ct);
     Task<UsageDeliveryStatus> SubmitAsync(SessionPrincipal actor,CancellationToken ct);
+    Task SubmitScheduledAsync(RecordScope scope,CancellationToken ct);
 }

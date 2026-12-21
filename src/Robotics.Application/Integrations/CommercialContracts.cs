@@ -8,6 +8,7 @@ public sealed class CommercialSettings
     public bool EnforceSimulationCapture {get;init;}
     public bool DirectoryEnabled {get;init;}
     public bool UsageDeliveryEnabled {get;init;}
+    public bool ScheduledUsageDeliveryEnabled {get;init;}
     public string? UsageMetricCode {get;init;}
     public DateTimeOffset? UsageStartUtc {get;init;}
     public string? BaseUrl {get;init;}
@@ -17,6 +18,7 @@ public sealed class CommercialSettings
     public const string ProductCode="axonforge";
     public Uri? Validate(bool development)
     {
+        if(ScheduledUsageDeliveryEnabled&&!UsageDeliveryEnabled)throw new InvalidOperationException("Scheduled usage delivery requires explicit usage delivery configuration.");
         if((EnforceSimulationCapture||DirectoryEnabled||UsageDeliveryEnabled)&&!Enabled)throw new InvalidOperationException("Commercial features require the commercial integration.");
         if(!Enabled)return null;
         if(!Uri.TryCreate(BaseUrl,UriKind.Absolute,out var uri)||

@@ -5,6 +5,8 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Robotics.Domain.Records;
+using Robotics.Application.Integrations;
+using Robotics.Infrastructure.Integrations;
 using Xunit;
 using static Robotics.Tests.R07ChannelTests;
 
@@ -87,6 +89,51 @@ public sealed class INT01CommercialDeliveryTests
             Assert.Equal(1,accepted.GetProperty("accepted").GetInt64());
             Assert.Equal(new[]{eventId,eventId},received);
             await Read(await h.Client.PostAsync(delivery,null));Assert.Equal(2,calls);
+            // Automatic delivery shares the exact receipt reservation/claim path,
+            // remains opt-in, and records service events without a human actor.
+            var scheduledId=Guid.NewGuid();
+            await using(var cmd=h.Source.CreateCommand("""
+                INSERT INTO simulation_capture_usage(id,organization_id,workspace_id,actor_id,asset_id,channel_id,source_kind,samples,generated_at)
+                VALUES(@id,@org,@work,@actor,@asset,@channel,'measured',5,now()-interval '1 minute')
+                """))
+            {
+                cmd.Parameters.AddWithValue("id",scheduledId);cmd.Parameters.AddWithValue("org",scope.OrganizationId);
+                cmd.Parameters.AddWithValue("work",scope.WorkspaceId);cmd.Parameters.AddWithValue("actor",h.AdminId);
+                cmd.Parameters.AddWithValue("asset",asset);cmd.Parameters.AddWithValue("channel",measured);
+                await cmd.ExecuteNonQueryAsync();
+            }
+            using var client=new HttpClient{BaseAddress=new Uri(upstream.Urls.Single())};
+            CommercialSettings SchedulerSettings(bool enabled)=>new(){
+                Enabled=true,UsageDeliveryEnabled=true,ScheduledUsageDeliveryEnabled=enabled,
+                BaseUrl=upstream.Urls.Single(),AllowLoopbackFixture=true,FeatureCode="axonforge.simulation-capture",
+                UsageMetricCode=metric,UsageStartUtc=DateTimeOffset.UtcNow.AddDays(-10),
+                Mappings=[new(){TenantId=tenant,OrganizationId=scope.OrganizationId,WorkspaceId=scope.WorkspaceId,KeyFile=key}]
+            };
+            PostgresCommercialUsageDelivery Scheduled(bool enabled)
+            {
+                var options=SchedulerSettings(enabled);options.Validate(true);
+                return new(h.Source,options,new CorePlatformProductClient(client,options,TimeProvider.System),TimeProvider.System);
+            }
+            await Scheduled(false).SubmitScheduledAsync(scope,default);
+            await Scheduled(true).SubmitScheduledAsync(new RecordScope(Guid.NewGuid(),Guid.NewGuid()),default);
+            Assert.Equal(2,calls);
+            var scheduler=Scheduled(true);
+            await Task.WhenAll(scheduler.SubmitScheduledAsync(scope,default),scheduler.SubmitScheduledAsync(scope,default));
+            Assert.Equal(3,calls);
+            Assert.Equal(scheduledId,received.Last());
+            await Scheduled(true).SubmitScheduledAsync(scope,default);
+            Assert.Equal(3,calls);
+            var final=await Read(await h.Client.GetAsync(delivery));
+            Assert.Equal(2,final.GetProperty("accepted").GetInt64());
+            Assert.Equal(0,final.GetProperty("pending").GetInt64());
+            await using(var cmd=h.Source.CreateCommand("""
+                SELECT count(*) FROM identity_events WHERE target_id=@id AND actor_id IS NULL
+                  AND action IN('commercial.usage-auto-attempted','commercial.usage-auto-accepted')
+                """))
+            {
+                cmd.Parameters.AddWithValue("id",scheduledId);
+                Assert.Equal(2L,(long)(await cmd.ExecuteScalarAsync())!);
+            }
             await using(var cmd=h.Source.CreateCommand("UPDATE capture_usage_delivery SET metric_code='axonforge.other'"))
                 await Assert.ThrowsAsync<Npgsql.PostgresException>(()=>cmd.ExecuteNonQueryAsync());
         }
