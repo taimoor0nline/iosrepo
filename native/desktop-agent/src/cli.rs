@@ -12,9 +12,14 @@ fn stdin(max:usize)->Result<String,String>{
 }
 fn run()->Result<(),String>{
     let args:Vec<String>=std::env::args().collect();
-    if args.len()!=2{return Err("Use discover, status, enroll, sync, queue-fixture or collect-rtu; no credentials in arguments".into())}
+    if args.len()!=2{return Err("Use discover, read-controller, status, enroll, sync, queue-fixture or collect-rtu; no credentials in arguments".into())}
     if args[1]=="discover" {
         println!("{}",serde_json::to_string(&axonforge_desktop_agent::devices::discover()).map_err(|_|"Cannot serialize inventory")?);
+        return Ok(());
+    }
+    if args[1]=="read-controller" {
+        let selector:axonforge_desktop_agent::controller::ControllerSelector=serde_json::from_str(&stdin(1024)?).map_err(|_|"Invalid controller selector")?;
+        println!("{}",serde_json::to_string(&selector.observe()?).map_err(|_|"Cannot serialize controller report")?);
         return Ok(());
     }
     let root=std::env::var_os("AXONFORGE_DESKTOP_STATE_DIR").map(PathBuf::from).map(Ok).unwrap_or_else(default_state_dir)?;
