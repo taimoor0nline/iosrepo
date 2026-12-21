@@ -18,7 +18,8 @@ public sealed class SimvoraCatalog(HttpClient client, SimvoraSettings settings) 
         var mapping = settings.For(scope);
         if (mapping is null) return new("unmapped", false);
         var token = await ReadTokenAsync(mapping.TokenFile, ct);
-        return await CatalogAllowedAsync(mapping, token, ct) ? new("available", true) : new("not-entitled", false);
+        var capability = await CapabilitiesForAsync(mapping, token, ct);
+        return capability.Catalog == true ? new("available", true, settings.LaunchEnabled && capability.Launch == true) : new("not-entitled", false);
     }
 
     public async Task<SimvoraCatalogPage> ReadAsync(RecordScope scope, SimvoraQuery query, CancellationToken ct)
@@ -27,7 +28,7 @@ public sealed class SimvoraCatalog(HttpClient client, SimvoraSettings settings) 
         // A direct client request cannot skip the provider's capability decision.
         // Keep the same mounted token for both calls, even during rotation.
         var token = await ReadTokenAsync(mapping.TokenFile, ct);
-        if (!await CatalogAllowedAsync(mapping, token, ct)) throw new SimvoraUnavailableException();
+        if ((await CapabilitiesForAsync(mapping, token, ct)).Catalog != true) throw new SimvoraUnavailableException();
         var path = Root + "catalog?page=" + query.Page + "&size=" + query.PageSize;
         if (!string.IsNullOrEmpty(query.Search)) path += "&search=" + Uri.EscapeDataString(query.Search);
         var result = await GetAsync<Catalog>(token, path, ct);
@@ -44,11 +45,40 @@ public sealed class SimvoraCatalog(HttpClient client, SimvoraSettings settings) 
             result.Total.Value, string.IsNullOrEmpty(query.Search) ? result.Total.Value : null);
     }
 
-    private async Task<bool> CatalogAllowedAsync(SimvoraMapping mapping, string token, CancellationToken ct)
+    public async Task<SimvoraLaunch> LaunchAsync(RecordScope scope, Guid actorId, Guid simulatorReferenceId, CancellationToken ct)
+    {
+        if (actorId == Guid.Empty || simulatorReferenceId == Guid.Empty) throw new ArgumentException();
+        var mapping = settings.For(scope) ?? throw new SimvoraUnavailableException();
+        if (!settings.LaunchEnabled || mapping.ExternalOrganizationId is null) throw new SimvoraUnavailableException();
+        var token = await ReadTokenAsync(mapping.TokenFile, ct);
+        var capability = await CapabilitiesForAsync(mapping, token, ct);
+        if (capability.Catalog != true || capability.Launch != true) throw new SimvoraUnavailableException();
+        // The mapped local actor must already be linked in Studio. Never accept another identity from the caller.
+        var payload = JsonSerializer.Serialize(new
+        {
+            simulatorReferenceId = simulatorReferenceId.ToString("D"),
+            externalOrganizationId = mapping.ExternalOrganizationId,
+            externalUserId = actorId.ToString("D")
+        }, Json);
+        var result = await SendAsync<LaunchResponse>(token, Root + "launches", HttpMethod.Post, payload, ct);
+        var origin = client.BaseAddress!;
+        var now = DateTimeOffset.UtcNow;
+        if (!Uri.TryCreate(result.LaunchUrl, UriKind.Absolute, out var uri) ||
+            uri.GetLeftPart(UriPartial.Authority) != origin.GetLeftPart(UriPartial.Authority) ||
+            uri.UserInfo.Length != 0 || uri.Fragment.Length != 0 || uri.AbsolutePath != "/integration/launch" ||
+            !System.Text.RegularExpressions.Regex.IsMatch(uri.Query, @"^\?ticket=[A-Za-z0-9_-]{43}$") ||
+            result.Authentication != "simvora-local-login-required" ||
+            result.ExpiresAt is null || result.ExpiresAt <= now || result.ExpiresAt > now.AddMinutes(5).AddSeconds(15))
+            throw new SimvoraProtocolException();
+        return new(uri.AbsoluteUri, result.ExpiresAt.Value);
+    }
+
+    private async Task<Capability> CapabilitiesForAsync(SimvoraMapping mapping, string token, CancellationToken ct)
     {
         var envelope = await GetAsync<Capability>(token, Root + "capabilities", ct);
         Verify(envelope.SchemaVersion, envelope.WorkspaceId, mapping);
-        return envelope.Catalog ?? throw new SimvoraProtocolException();
+        if (envelope.Catalog is null) throw new SimvoraProtocolException();
+        return envelope;
     }
 
     private static bool Valid(string? value, int max, bool allowEmpty = false) =>
@@ -84,11 +114,15 @@ public sealed class SimvoraCatalog(HttpClient client, SimvoraSettings settings) 
         catch (UnauthorizedAccessException) { throw new SimvoraUnavailableException(); }
     }
 
-    private async Task<T> GetAsync<T>(string token, string path, CancellationToken ct)
+    private Task<T> GetAsync<T>(string token, string path, CancellationToken ct) =>
+        SendAsync<T>(token, path, HttpMethod.Get, null, ct);
+
+    private async Task<T> SendAsync<T>(string token, string path, HttpMethod method, string? payload, CancellationToken ct)
     {
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, path);
+            using var request = new HttpRequestMessage(method, path);
+            if (payload is not null) request.Content = new StringContent(payload, Encoding.UTF8, "application/json");
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseContentRead, ct);
             if (response.StatusCode != HttpStatusCode.OK) throw new SimvoraUnavailableException();
@@ -100,7 +134,8 @@ public sealed class SimvoraCatalog(HttpClient client, SimvoraSettings settings) 
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new SimvoraUnavailableException(); }
     }
 
-    private sealed record Capability(int? SchemaVersion, string? WorkspaceId, bool? Catalog);
+    private sealed record Capability(int? SchemaVersion, string? WorkspaceId, bool? Catalog, bool? Launch);
+    private sealed record LaunchResponse(string? LaunchUrl, DateTimeOffset? ExpiresAt, string? Authentication);
     private sealed record Catalog(int? SchemaVersion, string? WorkspaceId, int? Page, int? PageSize,
         long? Total, Item?[]? Items);
     private sealed record Item(string? ReferenceId, string? Kind, string? SourceId, string? Title,

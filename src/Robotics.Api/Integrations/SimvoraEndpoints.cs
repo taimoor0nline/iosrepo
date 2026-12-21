@@ -21,6 +21,12 @@ public static class SimvoraEndpoints
         });
         group.MapGet("/capabilities", async (HttpContext ctx, ISimvoraCatalog catalog, CancellationToken ct) =>
             Results.Ok(await catalog.CapabilitiesAsync(VerifiedSession(ctx).Scope, ct)));
+        group.MapPost("/launches", async (HttpContext ctx, SimvoraLaunchRequest request, ISimvoraCatalog catalog, CancellationToken ct) =>
+        {
+            ctx.Response.Headers.CacheControl = "no-store";
+            var principal = VerifiedSession(ctx);
+            return Results.Ok(await catalog.LaunchAsync(principal.Scope, principal.ActorId, request.SimulatorReferenceId, ct));
+        }).RequireAuthorization(Permissions.KinematicsUse);
         group.MapGet("/catalog", async (HttpContext ctx, ISimvoraCatalog catalog, CancellationToken ct) =>
             Results.Ok(await catalog.ReadAsync(VerifiedSession(ctx).Scope, Parse(ctx.Request.Query), ct)));
     }

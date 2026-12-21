@@ -133,6 +133,9 @@ test("external catalog uses only supported search and bounded read-only routes",
   assert.equal(permitted("GET", "integrations/simvora/catalog"), true);
   assert.equal(permitted("POST", "integrations/simvora/catalog"), false);
   assert.equal(permitted("GET", "integrations/simvora/launch"), false);
+  assert.equal(permitted("POST", "integrations/simvora/launches"), true);
+  assert.equal(permitted("GET", "integrations/simvora/launches"), false);
+  assert.equal(permitted("POST", "integrations/simvora/results"), false);
 });
 
 test("telemetry recording is read-only through the BFF", () => {

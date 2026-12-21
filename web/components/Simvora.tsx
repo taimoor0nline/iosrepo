@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Eye } from "lucide-react";
+import { Eye, ExternalLink } from "lucide-react";
+import { useIdentity } from "./Shell";
 import { api } from "../lib/api";
 import { DataTable, type Column } from "./DataTable";
 import { Details, ErrorState, IconButton, Modal, PageHeader } from "./Ui";
@@ -8,6 +9,7 @@ import { Details, ErrorState, IconButton, Modal, PageHeader } from "./Ui";
 type Capabilities = {
   state: "available" | "disabled" | "unmapped" | "not-entitled";
   catalogEnabled: boolean;
+  launchEnabled: boolean;
 };
 type CatalogItem = {
   id: string;
@@ -35,6 +37,13 @@ const messages = {
     "The external provider has not enabled catalog access for this workspace.",
 };
 export default function Simvora() {
+  const canLaunch = useIdentity().permissions.includes("kinematics.use");
+  const [launching, setLaunching] = useState(false);
+  const [launchError, setLaunchError] = useState("");
+  const [launch, setLaunch] = useState<{
+    launchUrl: string;
+    expiresAt: string;
+  } | null>(null);
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
@@ -61,6 +70,24 @@ export default function Simvora() {
       });
     return () => abort.abort();
   }, [revision]);
+  async function prepareLaunch(item: CatalogItem) {
+    setLaunching(true);
+    setLaunch(null);
+    setLaunchError("");
+    try {
+      setLaunch(
+        await api<{ launchUrl: string; expiresAt: string }>(
+          "integrations/simvora/launches",
+          "POST",
+          { simulatorReferenceId: item.id },
+        ),
+      );
+    } catch (e) {
+      setLaunchError(e instanceof Error ? e.message : "Launch unavailable");
+    } finally {
+      setLaunching(false);
+    }
+  }
   return (
     <>
       <PageHeader title="Simulation catalog" />
@@ -81,7 +108,14 @@ export default function Simvora() {
             mode="external"
             actorNames={false}
             actions={(x) => (
-              <IconButton label={"View " + x.title} click={() => setRow(x)}>
+              <IconButton
+                label={"View " + x.title}
+                click={() => {
+                  setLaunch(null);
+                  setLaunchError("");
+                  setRow(x);
+                }}
+              >
                 <Eye size={16} />
               </IconButton>
             )}
@@ -95,7 +129,15 @@ export default function Simvora() {
         </div>
       )}
       {row && (
-        <Modal title={row.title} close={() => setRow(null)}>
+        <Modal
+          title={row.title}
+          close={() => {
+            if (!launching) {
+              setRow(null);
+              setLaunch(null);
+            }
+          }}
+        >
           <Details
             values={[
               ["Reference", row.id],
@@ -107,6 +149,31 @@ export default function Simvora() {
               ["Tags", row.tags.join(", ")],
             ]}
           />
+          {canLaunch && capabilities?.launchEnabled && (
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <IconButton
+                label="Prepare Studio launch"
+                click={() => {
+                  if (!launching) void prepareLaunch(row);
+                }}
+              >
+                <ExternalLink size={16} />
+              </IconButton>
+              {launching && <span role="status">Preparing launch…</span>}
+              {launchError && <p role="alert">{launchError}</p>}
+              {launch && (
+                <a
+                  className="underline"
+                  href={launch.launchUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  referrerPolicy="no-referrer"
+                >
+                  Open Simvora Studio (local login required)
+                </a>
+              )}
+            </div>
+          )}
         </Modal>
       )}
     </>

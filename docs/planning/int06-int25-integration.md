@@ -10,13 +10,13 @@ This candidate extends the existing **read-only** software. No generic PLC/ECU, 
 | INT-09 | Read-only Modbus TCP; site-local pinned OPC UA client and existing MQTT-normalized OPC UA/RTU bridge | Real PLC/server/gateway, security and manufacturer-approved mappings |
 | INT-10 | Existing TLS MQTT exact-topic ingestion and durable observations | Broker credentials, ACLs, sensor and receipt quality at site |
 | INT-11 | Scoped mounted Simvora settings, per-request capability check and fixture token rotation | Live catalog, token lifecycle and provider entitlements |
-| INT-12 | Reuse exact revision/unit/provenance capture and offline external result exchange | Actual provider-owned simulation mapping/results/launch contract |
-| INT-13 | ESP32-C3-class RISC-V CPU library cross-build | Exact Espressif board, real firmware/toolchain and flash/recovery |
-| INT-14 | RP2040 and STM32-class CPU library cross-build | Selected Arduino/STM32/RP2040 board and hardware-specific drivers/firmware |
+| INT-12 | Scoped one-time Simvora Studio launch and existing offline external result exchange | Live linked users/entitlements; provider currently has no live results API |
+| INT-13 | ESP32-C3-DevKitM-1 reference ADC firmware, framed serial decoder; retained CPU fixture | Actual board cross-build evidence and supervised flash/recovery/electrical validation |
+| INT-14 | Raspberry Pi Pico and Nucleo-F401RE reference ADC firmware and serial decoder; retained CPU fixtures | Actual board cross-build evidence, physical board compatibility/flash/recovery |
 | INT-15 | Optional ROS 2 Float64 read-only local observer and MQTT relay | Approved DDS/SROS2 setup, actual topic/type/timestamp mapping and site broker ACL |
 | INT-16 | Existing read-only PLC/SCADA path and current-revision evidence coverage | OEM-approved addresses, permissions and site verification |
-| INT-17 | Existing external perception result import and scoped evidence | Actual camera, image consent/retention and provider adapter |
-| INT-18 | Existing equipment profiles and approved mappings + case coverage | OEM model/protocol selection, documentation and owner approval |
+| INT-17 | Linux V4L2 local single-frame exposure provider using existing scoped result manifest | Actual camera, site consent/driver compatibility; external defect/vision provider selection |
+| INT-18 | OEM Modbus TCP identity verification, exact channel approval binding, existing equipment profiles and approved mappings | Selected OEM model/manual/register map and owner approval; physical validation |
 | INT-19 | Existing bench case/evidence registry and coverage | Qualified stationary physical bench and review |
 | INT-20 | Existing HIL case and measured evidence registry and coverage | Qualified HIL rig, independent verification and actual evidence |
 | INT-21 | Bounded concurrent cross-workspace report fixture | Production-like load, latency budgets/storage sizing and resiliency |
@@ -33,9 +33,9 @@ Dependencies: hidapi 2.6.3 (upstream multi-license HIDAPI notices and Rust wrapp
 
 ## Simulation and embedded
 
-Add the existing Simvora section to the operator-mounted integrated config.json, with private token file references. See R10 configuration. No launch or live provider result API is assumed.
+Add the existing Simvora section to the operator-mounted integrated config.json, with private token file references. See R10 configuration. A capability-gated one-time launch is available for explicitly linked users; live provider results remain unsupported.
 
-The three cross-build targets produce independently hashed, reproducible non-flashable Rust libraries, not firmware. CI stores a separate manifest and exact SHA-256 per target; physical acceptance remains not established. Arduino is not a CPU architecture and no generic Arduino firmware is produced.
+The three original cross-build targets produce non-flashable Rust diagnostic libraries. The additional PlatformIO reference firmware targets three named development boards and emits bounded raw ADC frames; its board builds and all physical acceptance remain separate gates.
 
 The optional ROS 2 adapter is `python3 tools/integration/ros2_observe.py --topic /approved/scalar --unit m/s`, within an authorized ROS environment. It only subscribes to an exact std_msgs/msg/Float64 topic and writes normalized JSON lines locally. It never writes to ROS topics, equipment or MQTT. Float64 lacks a source timestamp and quality, so receipt time is recorded with uncertain quality. An approved site-owned relay must translate source provenance, enforce scope and publish the existing MQTT schema with exact topic, TLS, ACLs and non-retained delivery. Do not classify a simulated ROS source as measured. The disposable ROS fixture uses an isolated local software publisher, not hardware.
 
@@ -46,3 +46,5 @@ The existing project pilot report groups current-revision test cases by environm
 CI captures package inventories and NuGet/npm audit output including exit codes; findings, network failure and missing Rust advisory review are not passed security checks. Review the specific candidate workflow artifacts before sign-off. Concurrent read verification on a disposable workspace is not a throughput or SLA certification.
 
 The exact candidate workflow result is the software verification record. Continue to use the R15 acceptance plan and R24 test cases for real integration; do not close physical or commercial gates based on fixtures or merged source.
+
+See [INT-12–18 software integration](int12-int18-software.md) for candidate configuration and remaining external gates.

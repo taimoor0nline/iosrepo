@@ -76,6 +76,7 @@ const routes: [string, RegExp][] = [
   ["PUT", new RegExp("^equipment-profiles/" + id + "$")],
   ["GET", /^observations(\/(recording|export|trend))?$/],
   ["GET", /^integrations\/simvora\/(capabilities|catalog)$/],
+  ["POST", /^integrations\/simvora\/launches$/],
   ["GET", new RegExp("^channels(/" + id + ")?$")],
   ["POST", new RegExp("^channels(/" + id + "/(approve|retire|reuse))?$")],
   ["GET", new RegExp("^edge-management(/(settings|" + id + "))?$")],
