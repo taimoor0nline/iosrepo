@@ -1,4 +1,5 @@
 using Npgsql;
+using NpgsqlTypes;
 using Robotics.Application.Identity;
 using Robotics.Application.Integrations;
 using Robotics.Domain.Records;
@@ -40,8 +41,17 @@ public sealed class PostgresCommercialUsageDelivery(NpgsqlDataSource source,Comm
     public async Task<UsageDeliveryStatus> SubmitAsync(SessionPrincipal actor,CancellationToken ct)
     {
         var scope=actor.Scope;
-        if(!settings.Enabled||!settings.UsageDeliveryEnabled||settings.For(scope) is not {} mapping)
-            return await ReadAsync(scope,ct);
+        await DeliverAsync(scope,actor.ActorId,ct);
+        return await ReadAsync(scope,ct);
+    }
+    public Task SubmitScheduledAsync(RecordScope scope,CancellationToken ct)
+    {
+        // Deployment opt-in and exact configured scope; no fabricated human actor.
+        return settings.ScheduledUsageDeliveryEnabled?DeliverAsync(scope,null,ct):Task.CompletedTask;
+    }
+    private async Task DeliverAsync(RecordScope scope,Guid? actorId,CancellationToken ct)
+    {
+        if(!settings.Enabled||!settings.UsageDeliveryEnabled||settings.For(scope) is not {} mapping)return;
         // Freeze destination/metric before first network attempt. Retries cannot
         // be redirected after a mapping edit. Provider accepts exact duplicates.
         await using(var reserve=Bind("""
@@ -60,18 +70,19 @@ public sealed class PostgresCommercialUsageDelivery(NpgsqlDataSource source,Comm
                 AND u.generated_at>=@start AND u.generated_at>=@now-interval '7 days'+interval '1 minute'
                 AND d.tenant_id=@tenant AND d.metric_code=@metric AND d.accepted_at IS NULL
                 AND (d.last_attempt_at IS NULL OR d.last_attempt_at<=@now-interval '30 seconds')
-              ORDER BY d.last_attempt_at NULLS FIRST,u.generated_at,u.id LIMIT 5 FOR UPDATE OF d SKIP LOCKED
+              ORDER BY u.generated_at,u.id LIMIT 5 FOR UPDATE OF d SKIP LOCKED
             ), claimed AS (
               UPDATE capture_usage_delivery d SET attempts=attempts+1,last_attempt_at=@now
               FROM candidates c WHERE d.event_id=c.event_id RETURNING d.event_id
             ), audit AS (
               INSERT INTO identity_events(id,organization_id,workspace_id,actor_id,target_id,action,occurred_at,correlation_id)
-              SELECT gen_random_uuid(),@org,@work,@actor,event_id,'commercial.usage-attempted',@now,gen_random_uuid() FROM claimed
+              SELECT gen_random_uuid(),@org,@work,@actor,event_id,@action,@now,gen_random_uuid() FROM claimed
             )
             SELECT u.id,u.generated_at FROM claimed c JOIN simulation_capture_usage u ON u.id=c.event_id
             """,scope,mapping))
         {
-            select.Parameters.AddWithValue("actor",actor.ActorId);
+            select.Parameters.AddWithValue("actor",NpgsqlDbType.Uuid,(object?)actorId??DBNull.Value);
+            select.Parameters.AddWithValue("action",actorId.HasValue?"commercial.usage-attempted":"commercial.usage-auto-attempted");
             await using var rows=await select.ExecuteReaderAsync(ct);
             while(await rows.ReadAsync(ct))work.Add((rows.GetGuid(0),rows.GetFieldValue<DateTimeOffset>(1)));
         }
@@ -83,13 +94,14 @@ public sealed class PostgresCommercialUsageDelivery(NpgsqlDataSource source,Comm
                  UPDATE capture_usage_delivery SET accepted_at=@now WHERE event_id=@id AND tenant_id=@tenant AND metric_code=@metric AND accepted_at IS NULL RETURNING event_id
                )
                INSERT INTO identity_events(id,organization_id,workspace_id,actor_id,target_id,action,occurred_at,correlation_id)
-               SELECT gen_random_uuid(),@org,@work,@actor,event_id,'commercial.usage-accepted',@now,gen_random_uuid() FROM accepted
+               SELECT gen_random_uuid(),@org,@work,@actor,event_id,@action,@now,gen_random_uuid() FROM accepted
                """);
-            Scope(accepted,scope);accepted.Parameters.AddWithValue("actor",actor.ActorId);
+            Scope(accepted,scope);accepted.CommandTimeout=5;
+            accepted.Parameters.AddWithValue("actor",NpgsqlDbType.Uuid,(object?)actorId??DBNull.Value);
+            accepted.Parameters.AddWithValue("action",actorId.HasValue?"commercial.usage-accepted":"commercial.usage-auto-accepted");
             accepted.Parameters.AddWithValue("now",clock.GetUtcNow());accepted.Parameters.AddWithValue("id",id);
             accepted.Parameters.AddWithValue("tenant",mapping.TenantId);accepted.Parameters.AddWithValue("metric",settings.UsageMetricCode!);
             await accepted.ExecuteNonQueryAsync(ct);
         }
-        return await ReadAsync(scope,ct);
     }
 }

@@ -20,6 +20,7 @@ public sealed class R13CommercialStatusTests
         Assert.Equal(CaptureEntitlement.Allowed,await policy.CheckAsync(scope,default));
         Assert.Equal(0,status.Calls);
         Assert.Throws<InvalidOperationException>(()=>new CommercialSettings{EnforceSimulationCapture=true}.Validate(false));
+        Assert.Throws<InvalidOperationException>(()=>new CommercialSettings{ScheduledUsageDeliveryEnabled=true}.Validate(false));
     }
     private sealed class StubStatus:ICommercialStatus
     {
