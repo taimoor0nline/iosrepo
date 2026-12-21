@@ -128,11 +128,14 @@ def validate(name, settings, root, seen):
     external, optional = PROVIDERS[name]
     allowed = {"BaseUrl", "Mappings", "Enabled", "AllowLoopbackFixture"} | FLAGS[name]
     if name == "Commercial":
-        allowed |= {"FeatureCode"} | USAGE
+        allowed |= {"ProductCode", "FeatureCode"} | USAGE
     require(isinstance(settings, dict) and settings.keys() <= allowed, "Unknown provider setting")
     for flag in FLAGS[name] | {"Enabled", "AllowLoopbackFixture"}:
         require(type(settings.get(flag, False)) is bool, "Use explicit boolean settings")
     require(not settings.get("AllowLoopbackFixture"), "Production setup excludes fixture mode")
+    if name == "Commercial":
+        require(settings.get("ProductCode", "AXONFORGE") in ("AXONFORGE", "axonforge"),
+                "Expected the exact registered AxonForge product code")
     mappings = settings.get("Mappings", [])
     if not settings.get("Enabled"):
         require(not mappings and not any(settings.get(flag) for flag in FLAGS[name]),
@@ -176,6 +179,10 @@ def merge(config, additions):
         require(isinstance(changes, dict) and changes, "Empty provider request")
         settings = config.setdefault(name, {})
         require(isinstance(settings, dict), "Invalid provider configuration")
+        # An omitted product code already pins an active mapping to the default.
+        if name == "Commercial" and settings.get("Enabled") and "ProductCode" in changes:
+            require(changes["ProductCode"] == settings.get("ProductCode", "AXONFORGE"),
+                    "Existing product mapping cannot be rebound")
         for key, value in changes.items():
             if key == "Mappings":
                 continue

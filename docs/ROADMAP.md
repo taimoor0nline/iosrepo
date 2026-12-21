@@ -116,3 +116,5 @@ live provider setup and customer acceptance remain open.
 | INT-23–24 | Pilot review now detects OEM approval changes | Recheck documentation after an OEM revision changes |
 
 [INT-01 through INT-25 simulator validation, 21 December 2026](planning/int01-int25-simulator-validation.md) records the local checks and remaining acceptance work.
+
+[Provider, OEM, vision and Docker follow-up](planning/provider-and-deployment-validation.md)

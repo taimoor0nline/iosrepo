@@ -94,6 +94,30 @@ class ProviderSetupTests(unittest.TestCase):
         self.invoke("apply", False)
         self.assertEqual(self.config.read_bytes(), original)
 
+    def test_product_pin_is_exact_and_cannot_be_rebound(self):
+        for code in ("", None, True, "AxonForge", "AXONFORGE ", "DIFFERENT", ["AXONFORGE"]):
+            with self.subTest(code=code):
+                self.commercial["ProductCode"] = code
+                self.invoke("apply", False)
+                self.assertFalse(self.config.exists())
+        self.commercial["ProductCode"] = "AXONFORGE"
+        self.invoke("apply")
+        previous = self.config.read_bytes()
+        self.data = {"Commercial": {"ProductCode": "axonforge"}}
+        self.invoke("apply", False)
+        self.assertEqual(previous, self.config.read_bytes())
+
+    def test_explicit_legacy_code_and_implicit_production_pin(self):
+        self.commercial["ProductCode"] = "axonforge"
+        self.invoke("preview")
+        self.commercial.pop("ProductCode")
+        self.invoke("apply")
+        self.data = {"Commercial": {"ProductCode": "axonforge"}}
+        self.invoke("apply", False)
+        self.data["Commercial"]["ProductCode"] = "AXONFORGE"
+        self.invoke("apply")
+        self.invoke("check")
+
     def test_existing_scopes_can_opt_in_to_reconciliation_and_results(self):
         token = self.commercial["Mappings"][0].pop("UsageReadTokenFile")
         self.studio["ResultsEnabled"] = False

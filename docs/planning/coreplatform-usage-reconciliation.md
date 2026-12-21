@@ -5,6 +5,17 @@ capture. CorePlatform owns invoices, plan pricing, financial settlement and
 the usage ledger. This read-only comparison checks the evidence that reaches
 that ledger. No action in the comparison charges a customer or issues a credit.
 
+## Product code migration
+
+Set CorePlatform `SaaSDeployment__ProductCode=AXONFORGE`. The commercial
+client defaults to the same uppercase value. The product header and the
+product codes on lifecycle, entitlement and usage responses must match
+exactly. For an older host still pinned to lowercase, explicitly set
+`Commercial__ProductCode=axonforge` before upgrading the client. Remove
+this override when switching that host to uppercase. There is no automatic
+retry under a different product code. Feature and metric codes keep their
+existing `axonforge.` prefix.
+
 ## Configuration
 
 1. Configure the [commercial integration](int01-int05-integration.md) with

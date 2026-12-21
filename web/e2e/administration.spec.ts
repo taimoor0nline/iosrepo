@@ -138,7 +138,15 @@ test("connected administration workflows, grid filters, authorization and respon
   await page
     .getByLabel("Display name", { exact: true })
     .fill("Fixture User Updated");
+  const update = page.waitForResponse(
+    (response) =>
+      response.request().method() === "PUT" &&
+      /^\/api\/backend\/identity\/users\/[^/]+$/.test(
+        new URL(response.url()).pathname,
+      ),
+  );
   await page.getByRole("button", { name: "Save", exact: true }).click();
+  expect((await update).status()).toBe(200);
   await expect(
     page.getByRole("cell", { name: "Fixture User Updated", exact: true }),
   ).toBeVisible();

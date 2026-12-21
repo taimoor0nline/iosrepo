@@ -11,6 +11,8 @@ public sealed class CorePlatformIdentity(HttpClient client,NpgsqlDataSource sour
 {
     private const string IntrospectionScope="service_identity.introspect";
     private const string ReadScope="axonforge.registry.read";
+    // Introspection returns CorePlatform's API envelope, unlike its product endpoints.
+    private sealed record IntrospectionResponse(bool Success,Verification? Data,JsonElement? Error);
     private sealed record Verification(bool Authenticated,string? TenantPublicId,string? KeyPublicId,string[]? Scopes,DateTimeOffset? ExpiresAtUtc);
 
     public async Task<SessionPrincipal?> AuthenticateAsync(string key,CancellationToken ct)
@@ -24,7 +26,9 @@ public sealed class CorePlatformIdentity(HttpClient client,NpgsqlDataSource sour
             request.Headers.Add("X-API-Key",key);
             using var response=await client.SendAsync(request,HttpCompletionOption.ResponseContentRead,ct);
             if(response.StatusCode!=System.Net.HttpStatusCode.OK) return null;
-            verified=await response.Content.ReadFromJsonAsync<Verification>(CorePlatformJson.Options,ct);
+            var result=await response.Content.ReadFromJsonAsync<IntrospectionResponse>(CorePlatformJson.Options,ct);
+            if(result is not {Success:true,Error:null}) return null;
+            verified=result.Data;
         }
         catch(HttpRequestException){return null;}
         catch(JsonException){return null;}
