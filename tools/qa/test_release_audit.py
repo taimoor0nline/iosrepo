@@ -30,7 +30,7 @@ class AuditTests(unittest.TestCase):
         self.nuget = {"version": 1, "parameters": "--vulnerable --include-transitive",
                       "sources": ["https://api.nuget.org/v3/index.json"], "projects": [{"path": project}]}
         self.inventory = {"version": 1, "parameters": "--include-transitive", "projects":[{"path": project,
-                          "frameworks":[{"topLevelPackages":[{"id":"Example", "resolvedVersion": "1.0.0"}]}]}]}
+                          "frameworks":[{"framework":"net10.0", "topLevelPackages":[{"id":"Example", "resolvedVersion": "1.0.0"}]}]}]}
 
     def write(self, rust_exit="0", npm_candidate=None):
         def stamp(scope, candidate=None):
@@ -70,7 +70,7 @@ class AuditTests(unittest.TestCase):
 
     def test_inconsistent_npm_counts_and_vulnerable_nuget_block(self):
         self.npm["metadata"]["vulnerabilities"]["total"] = 2
-        self.nuget["projects"][0]["frameworks"] = [{"transitivePackages":[{"vulnerabilities":[{}]}]}]
+        self.nuget["projects"][0]["frameworks"] = [{"framework":"net10.0", "transitivePackages":[{"vulnerabilities":[{}]}]}]
         self.write()
         report = inspect(*self.paths, self.candidate)
         self.assertEqual(report["dependencyScanGate"], "blocked")
@@ -162,13 +162,37 @@ class AuditTests(unittest.TestCase):
                                  "missing-invalid-or-incomplete")
 
     def test_malformed_or_inconclusive_nuget_frameworks_cannot_pass(self):
-        for frameworks in ({}, "", [{"problems": ["failed"]}], [{"transitivePackages": {}}],
-                           [{"topLevelPackages": ""}]):
+        for frameworks in ({}, "", [{"framework": "net10.0", "problems": ["failed"]}],
+                           [{"framework": "net10.0", "transitivePackages": {}}],
+                           [{"framework": "net10.0", "topLevelPackages": ""}]):
             with self.subTest(frameworks=frameworks):
                 self.nuget["projects"][0]["frameworks"] = frameworks
                 self.write()
                 self.assertEqual(inspect(*self.paths, self.candidate)["checks"]["nuget"]["state"],
                                  "missing-invalid-or-incomplete")
+
+    def test_filtered_nuget_reports_cannot_substitute_for_complete_inventory_or_scan(self):
+        for report, extra in ((self.inventory, "--outdated"), (self.inventory, "--deprecated"),
+                              (self.inventory, "--vulnerable"), (self.nuget, "--framework net8.0")):
+            original = report["parameters"]
+            report["parameters"] = extra + " " + original
+            self.write()
+            with self.subTest(extra=extra):
+                self.assertEqual(inspect(*self.paths, self.candidate)["dependencyScanGate"], "blocked")
+            report["parameters"] = original
+
+    def test_nuget_framework_names_must_be_unique_and_match_the_inventory(self):
+        inventory = self.inventory["projects"][0]["frameworks"]
+        scan = self.nuget["projects"][0]
+        for frameworks in ([{}], [{"framework": "net8.0"}], [{"framework": "net10.0"}] * 2):
+            scan["frameworks"] = frameworks
+            self.write()
+            with self.subTest(frameworks=frameworks):
+                self.assertEqual(inspect(*self.paths, self.candidate)["dependencyScanGate"], "blocked")
+        del scan["frameworks"]  # A clean dotnet vulnerability report omits this section.
+        inventory.append(inventory[0])
+        self.write()
+        self.assertEqual(inspect(*self.paths, self.candidate)["dependencyScanGate"], "blocked")
 
     def test_rust_scan_with_errors_and_non_array_warnings_block(self):
         self.rust["error"] = "Unavailable"

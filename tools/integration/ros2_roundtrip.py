@@ -37,7 +37,7 @@ try:
                 report = json.loads(observer.stdout.readline())
                 assert report["value"] == 12.5 and report["unit"] == "m/s"
                 assert report["quality"] == "uncertain" and report["observedAt"].endswith("Z")
-                print("ROS 2 local scalar round trip passed")
+                assert report["sourceKind"] == "fixture"
                 break
         else:
             raise RuntimeError("Timed out waiting for ROS 2 observation")
@@ -50,3 +50,5 @@ finally:
         observer.wait()
     node.destroy_node()
     rclpy.shutdown()
+assert observer.returncode == 0, f"ROS 2 observer failed during shutdown ({observer.returncode})"
+print("ROS 2 local scalar round trip and observer shutdown passed")

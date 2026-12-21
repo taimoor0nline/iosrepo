@@ -10,22 +10,12 @@ export async function GET(req: NextRequest) {
   if (!config)
     return new NextResponse("Federation unavailable", { status: 404 });
   const finish = (ok: boolean) => {
-    // Finish on a same-site document before navigating to the protected shell:
-    // Strict session cookies may be omitted during a cross-site redirect chain.
-    const response = ok
-      ? new NextResponse(
-          '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AxonForge sign-in</title><main><h1>Signed in</h1><a href="/profile">Continue to AxonForge</a></main></html>',
-          {
-            status: 200,
-            headers: {
-              "Content-Type": "text/html; charset=utf-8",
-              "Content-Security-Policy":
-                "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
-              "X-Content-Type-Options": "nosniff",
-            },
-          },
-        )
-      : NextResponse.redirect(config.origin + "/login?sso=failed", 303);
+    // Discard OAuth parameters before rendering a document. Refreshing the
+    // landing page must never replay a one-time authorization code.
+    const response = NextResponse.redirect(
+      config.origin + (ok ? "/login?sso=continue" : "/login?sso=failed"),
+      303,
+    );
     response.headers.set("Cache-Control", "no-store");
     response.headers.set("Referrer-Policy", "no-referrer");
     response.cookies.set("axonforge_sso", "", {

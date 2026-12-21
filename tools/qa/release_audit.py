@@ -130,6 +130,18 @@ def npm_scan(archive):
     return result(code, findings)
 
 
+def nuget_frameworks(frames):
+    if not isinstance(frames, list):
+        raise ValueError("Invalid NuGet frameworks")
+    names = set()
+    for frame in frames:
+        name = frame.get("framework")
+        if not nonempty(name) or name in names or frame.get("error") or frame.get("problems"):
+            raise ValueError("Incomplete or duplicate NuGet framework evidence")
+        names.add(name)
+    return names
+
+
 def nuget_scan(archive):
     scan = document(archive, "nuget-vulnerabilities.json")
     inventory = document(archive, "nuget.json")
@@ -138,11 +150,13 @@ def nuget_scan(archive):
             or any(count(report["version"]) != 1 or report.get("problems") or report.get("error")
                    for report in (scan, inventory))):
         raise ValueError("NuGet scan unavailable or uncertain")
-    if (not {"--vulnerable", "--include-transitive"} <= set(scan["parameters"].split())
-            or "--include-transitive" not in inventory["parameters"].split()
+    # Match the workflow's complete reports. Filtered inventories such as
+    # --outdated also carry --include-transitive but omit current packages.
+    if (sorted(scan["parameters"].split()) != ["--include-transitive", "--vulnerable"]
+            or inventory["parameters"].split() != ["--include-transitive"]
             or not isinstance(scan["sources"], list) or not scan["sources"]
             or not all(map(nonempty, scan["sources"]))):
-        raise ValueError("NuGet scan did not include transitive packages and sources")
+        raise ValueError("Expected unfiltered NuGet inventory, transitive vulnerability scan and sources")
     projects = scan["projects"]
     inventoried = inventory["projects"]
     if (any(not isinstance(group, list) or len(group) != 1 or group[0].get("problems")
@@ -151,11 +165,10 @@ def nuget_scan(archive):
             or not projects[0]["path"].replace("\\", "/").endswith("/src/Robotics.Api/Robotics.Api.csproj")):
         raise ValueError("NuGet project evidence mismatch")
     frameworks = inventoried[0]["frameworks"]
-    if not isinstance(frameworks, list) or not any(frame.get("topLevelPackages") for frame in frameworks):
+    targets = nuget_frameworks(frameworks)
+    if not any(frame.get("topLevelPackages") for frame in frameworks):
         raise ValueError("NuGet inventory has no package entries")
     for frame in frameworks:
-        if frame.get("error") or frame.get("problems"):
-            raise ValueError("Incomplete NuGet framework inventory")
         for key in ("topLevelPackages", "transitivePackages"):
             packages = frame.get(key, [])
             if not isinstance(packages, list) or any(not nonempty(p.get("id")) or not nonempty(p.get("resolvedVersion"))
@@ -165,11 +178,9 @@ def nuget_scan(archive):
     # dotnet omits frameworks for a clean vulnerability scan. Present sections
     # must match the scanner's array format, even when empty.
     scanned = projects[0].get("frameworks", [])
-    if not isinstance(scanned, list):
-        raise ValueError("Invalid NuGet framework scan")
+    if not nuget_frameworks(scanned) <= targets:
+        raise ValueError("NuGet scan references a framework outside the inventory")
     for frame in scanned:
-        if frame.get("error") or frame.get("problems"):
-            raise ValueError("Incomplete NuGet framework scan")
         for key in ("topLevelPackages", "transitivePackages"):
             packages = frame.get(key, [])
             if not isinstance(packages, list):
