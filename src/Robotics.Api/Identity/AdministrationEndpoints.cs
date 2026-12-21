@@ -57,6 +57,8 @@ public static class AdministrationEndpoints
         catch (Robotics.Application.Email.EmailUnavailableException) { return Results.Problem(statusCode: 503, title: "Email delivery is disabled"); }
         catch (KeyNotFoundException) { return Results.Problem(statusCode: 404, title: "Record not found"); }
         catch (UnauthorizedAccessException) { return Results.Forbid(); }
+        catch (SeatLimitException) { return Results.Problem(statusCode: 409, title: "Workspace seat limit reached"); }
+        catch (SeatUnavailableException) { return Results.Problem(statusCode: 503, title: "Unable to verify workspace seat limit"); }
         catch (IdentityConflictException) { return Results.Problem(statusCode: 409, title: "Incompatible role or last administrator"); }
         catch (PostgresException ex) when (ex.SqlState is PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ForeignKeyViolation)
         {

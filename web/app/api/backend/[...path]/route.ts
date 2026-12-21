@@ -31,9 +31,11 @@ async function handler(
   const login = path === "identity/login",
     reset = path === "identity/password/reset",
     recovery = path === "identity/password/recovery-request";
+  const anonymous =
+    login || reset || recovery || path === "identity/invitations/accept";
+  const issuesSession = login || path === "identity/workspaces/switch";
   const token = req.cookies.get(cookie)?.value;
-  if (!login && !reset && !recovery && !token)
-    return json("Sign in required", 401);
+  if (!anonymous && !token) return json("Sign in required", 401);
   const secure =
     !(
       process.env.AXONFORGE_INSECURE_LOCAL_COOKIE === "true" &&
@@ -46,8 +48,7 @@ async function handler(
     path: "/",
   };
   const headers: Record<string, string> = { Accept: "application/json" };
-  if (!login && !reset && !recovery && token)
-    headers.Authorization = "Bearer " + token;
+  if (!anonymous && token) headers.Authorization = "Bearer " + token;
   let body: string | undefined;
   if (req.method === "POST" || req.method === "PUT") {
     const limit = requestLimit(req.method, path);
@@ -98,10 +99,13 @@ async function handler(
   let raw: string;
   try {
     // Leave room for a full 10,000-entry export. Session responses are much smaller.
-    raw = await gatewayBody(upstream, login ? 16 * 1024 : 32 * 1024 * 1024);
-    if (login && upstream.ok) {
+    raw = await gatewayBody(
+      upstream,
+      issuesSession ? 16 * 1024 : 32 * 1024 * 1024,
+    );
+    if (issuesSession && upstream.ok) {
       const { token, expires } = sessionFromBody(raw);
-      const response = json("Signed in", 200);
+      const response = json(login ? "Signed in" : "Workspace switched", 200);
       response.cookies.set(cookie, token, { ...options, expires });
       return response;
     }
@@ -128,7 +132,7 @@ async function handler(
   if (upstream.status === 429 && retryAfter && /^[0-9]{1,6}$/.test(retryAfter))
     response.headers.set("Retry-After", retryAfter);
   if (
-    upstream.status === 401 ||
+    (!anonymous && upstream.status === 401) ||
     (upstream.ok &&
       [
         "identity/logout",

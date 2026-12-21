@@ -1,6 +1,8 @@
 # Standalone identity and administration
 
-R03 provides local accounts with one role per account in the initial workspace. The authenticated session supplies the organization, workspace and actor for every protected request. The [OpenAPI contract](registry-contract.openapi.json) lists the request and response fields. R05 adds explicitly provisioned, independent workspace accounts and local team memberships. The [R05 setup](../planning/r05-workspaces.md) documents the optional CorePlatform service-identity binding and partner site restrictions. An optional [API-only federated access-token exchange](../planning/r05-federated-session-exchange.md) is available for approved external subject mappings. Browser SSO and a live provider remain pending.
+See [organization access](../planning/organization-access.md) for platform administration, account linking, site access and invitations.
+
+A local human account has one primary role and up to 31 additional roles in its workspace. Service accounts have one role. The authenticated session supplies the organization, workspace and actor for every protected request. The [OpenAPI contract](registry-contract.openapi.json) lists the request and response fields. R05 adds explicitly provisioned, independent workspace accounts and local team memberships. The [R05 setup](../planning/r05-workspaces.md) documents the optional CorePlatform service-identity binding and partner site restrictions. An optional [API-only federated access-token exchange](../planning/r05-federated-session-exchange.md) is available for approved external subject mappings. Browser SSO and a live provider remain pending.
 
 ## Setup
 
@@ -29,12 +31,24 @@ Five consecutive login failures lock the account for 15 minutes across API proce
 
 ## Users, roles and services
 
-Human administrators need `identity.manage`. Read `GET /permissions` for supported grants and `GET /role-templates` for nine starting configurations. Templates are suggestions for creating roles. Even the administrator templates apply only to the current workspace. No permission enables equipment control.
+Treat `identity.manage` as full workspace administration because its holders can assign any workspace grant. Read `GET /permissions` for supported grants and `GET /role-templates` for nine starting configurations. Templates are suggestions for creating roles. Even the administrator templates apply only to the current workspace. No permission enables equipment control.
 
 - Use `GET /users`, `GET /roles`, `GET /services` or append `/{id}` to retrieve details. Lists support paging, sorting, search, creator and updater filters and independent creation and modification date ranges. Use ISO 8601 timestamps with offsets, inclusive starts and exclusive ends. Account lists accept status `enabled` or `disabled`. The default page size is 25 with choices 10, 25, 50 and 100.
-- Create roles and users with `POST /roles` and `POST /users`. Use `PUT /roles/{id}` or `PUT /users/{id}` with the current UUID version. Set `enabled` explicitly when editing a user. Disabling or reassigning the user revokes their sessions. Adding grants to a role revokes existing credentials and clears outstanding recovery tokens for its members. Rotate affected service credentials before reuse.
+- Create roles and users with `POST /roles` and `POST /users`. Use `PUT /roles/{id}` or `PUT /users/{id}` with the current UUID version. Set `enabled` explicitly when editing a user. Disabling or reassigning the user revokes their sessions. Changing the permission set of a role revokes existing credentials and clears outstanding recovery tokens for its members. Rotate affected service credentials before reuse.
 - Supply the version in `?version={version}` for deletes. `DELETE /users/{id}` retires a user, clears credentials and retains actor history and the reserved username. `DELETE /roles/{id}` requires an unreferenced role. Stale changes, duplicate identifiers, incompatible assignments and removal of the final enabled human administrator return 409. Reload the record before resolving a conflict.
 - Create a passwordless account with `POST /services` using a role restricted to `registry.read` and/or `kinematics.use`. Save its 30-day token directly to a secret store. `POST /services/{id}/rotate` requires the current version in the body and immediately revokes prior credentials. Only issuance and rotation return a raw service token. `DELETE /services/{id}?version={version}` disables the account and revokes its credentials. Human profile, password and session management are unavailable to services.
+
+### Multiple roles and delegated access
+
+Supply the primary `roleId` and a distinct list of other workspace role IDs in `additionalRoleIds` when creating or updating a human account. A user update replaces the entire assignment. Omitting the list assigns only the primary role. Read `additionalRoleIds` and `additionalRoleNames` in matching order from the user directory. A profile edit leaves roles unchanged.
+
+The API combines grants across the account's roles for the current workspace. Service accounts and accounts restricted to selected assets retain their stricter limits. The migration gives existing identity administrators the following grants explicitly.
+
+| Grant | Access |
+|---|---|
+| `engineering.manage` | Change equipment profiles, OEM mappings, robot models, engineering records and validation evidence. Requires `registry.read` too. |
+| `advisory.manage` | Manage rules, acknowledge events and request self-notifications. Requires `registry.read` too. The channel picker returns approved choices without gateway configuration. |
+| `invitations.manage` | Issue workspace invitations within the caller’s delegated permissions and the available seat limit. |
 
 Asset list and detail reads under `/api/v1/assets/` require `registry.read`. The calculation at `POST /kinematics/forward` requires `kinematics.use`. The Rust process remains local to the host.
 

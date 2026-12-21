@@ -6,7 +6,8 @@ using static Robotics.Infrastructure.Identity.PostgresLocalIdentity;
 namespace Robotics.Infrastructure.Identity;
 
 // One workspace lock protects privileged account and role edits, including the final administrator check.
-internal sealed class IdentityWrite(NpgsqlDataSource source, TimeProvider clock)
+internal sealed class IdentityWrite(NpgsqlDataSource source, TimeProvider clock,
+    string permission = Permissions.IdentityManage)
 {
     public async Task<SavedIdentity> ExecuteAsync(SessionPrincipal actor, Guid id,
         Func<NpgsqlConnection, NpgsqlTransaction, DateTimeOffset, Guid, Task<string>> write,
@@ -15,7 +16,7 @@ internal sealed class IdentityWrite(NpgsqlDataSource source, TimeProvider clock)
         await using var connection = await source.OpenConnectionAsync(ct);
         await using var transaction = await connection.BeginTransactionAsync(ct);
         if (!ownProfile)
-            await LockAdministratorAsync(connection, transaction, actor, clock.GetUtcNow(), ct);
+            await LockPermissionAsync(connection, transaction, actor, permission, clock.GetUtcNow(), ct);
         else if (actor.IsService || actor.ActorId != id)
             throw new UnauthorizedAccessException();
 
@@ -26,9 +27,8 @@ internal sealed class IdentityWrite(NpgsqlDataSource source, TimeProvider clock)
         {
             await using var guard = new NpgsqlCommand("""
                 SELECT 1 FROM identity_accounts a JOIN actors p USING(organization_id,workspace_id,id)
-                JOIN identity_roles r ON (r.organization_id,r.workspace_id,r.id)=(a.organization_id,a.workspace_id,a.role_id)
                 WHERE a.organization_id=@org AND a.workspace_id=@work AND a.enabled AND a.deleted_at IS NULL
-                    AND p.kind=0 AND @manage=ANY(r.permissions)
+                    AND p.kind=0 AND @manage=ANY(identity_permissions(a.organization_id,a.workspace_id,a.id))
                     AND NOT EXISTS(SELECT 1 FROM partner_accounts pa WHERE (pa.organization_id,pa.workspace_id,pa.account_id)=(a.organization_id,a.workspace_id,a.id)) LIMIT 1
                 """, connection, transaction);
             Scope(guard, actor.Scope);

@@ -22,12 +22,14 @@ public sealed class AssetListReader(RegistryDbContext context) : IAssetListReade
 
     private IQueryable<AssetRecord> PartnerAssets(RecordScope scope,Guid actorId)
     {
-        var sites=context.Database.SqlQueryRaw<Guid>("""
-            SELECT g.site_id AS "Value" FROM partner_sites g JOIN partner_accounts pa
+        var allowed=context.Database.SqlQueryRaw<Guid>("""
+            SELECT a.id AS "Value" FROM partner_sites g JOIN partner_accounts pa
             ON (pa.organization_id,pa.workspace_id,pa.id)=(g.organization_id,g.workspace_id,g.partner_account_id)
+            JOIN assets a ON (a.organization_id,a.workspace_id,a.site_id)=(g.organization_id,g.workspace_id,g.site_id)
             WHERE pa.organization_id=@partner_org AND pa.workspace_id=@partner_work AND pa.account_id=@partner_actor
+              AND (g.asset_ids IS NULL OR a.id=ANY(g.asset_ids))
             """,new NpgsqlParameter("partner_org",scope.OrganizationId),new NpgsqlParameter("partner_work",scope.WorkspaceId),new NpgsqlParameter("partner_actor",actorId));
-        return context.Assets.AsNoTracking().Where(a=>sites.Contains(a.SiteId));
+        return context.Assets.AsNoTracking().Where(a=>allowed.Contains(a.Id));
     }
 
     private async Task<PageResult<AssetRecord>> ReadCoreAsync(IQueryable<AssetRecord> source,RecordScope authorizedScope,ListQuery query,

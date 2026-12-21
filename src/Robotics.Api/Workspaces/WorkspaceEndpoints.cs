@@ -56,7 +56,11 @@ public static class WorkspaceEndpoints
         {
             var query=ProtectedRegistryEndpoints.RequestFrom(ctx.Request.Query);
             var filters=new DirectoryFilters(query.ParseCommon(),ctx.Request.Query.ContainsKey("sortBy")?query.SortBy:null,query.Status);
-            return Results.Ok(await catalog.ListAsync(VerifiedSession(ctx).Scope,Resource(resource),filters,ct,siteId));
+            var actor=VerifiedSession(ctx);
+            // Picker only. Do not expose assets through catalog detail or mutation routes.
+            if (resource=="site-assets" && !actor.HasPermission(Permissions.RegistryRead)) return Results.Forbid();
+            var directory=resource=="site-assets" ? WorkspaceResource.SiteAssets : Resource(resource);
+            return Results.Ok(await catalog.ListAsync(actor.Scope,directory,filters,ct,siteId));
         });
         group.MapGet("/{resource}/{id:guid}",async (string resource,Guid id,IWorkspaceCatalog catalog,HttpContext ctx,CancellationToken ct)=>
         {

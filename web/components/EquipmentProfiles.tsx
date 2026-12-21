@@ -74,7 +74,7 @@ const columns: Column<Profile>[] = [
 ];
 export default function EquipmentProfiles() {
   const me = useIdentity();
-  const manage = me.permissions.includes("identity.manage");
+  const manage = me.permissions.includes("engineering.manage");
   const [action, setAction] = useState<
     "create" | "view" | "edit" | "approve" | "retire" | "reuse" | "oem" | null
   >(null);

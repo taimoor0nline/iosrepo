@@ -9,7 +9,7 @@ using static Robotics.Infrastructure.Identity.PostgresLocalIdentity;
 namespace Robotics.Infrastructure.Assets;
 public sealed class PostgresRobotModels(NpgsqlDataSource source,TimeProvider clock):IRobotModels
 {
-    private readonly IdentityWrite writes=new(source,clock);
+    private readonly IdentityWrite writes=new(source,clock,Permissions.EngineeringManage);
     public async Task<UrdfStructure?> FindAsync(RecordScope scope,Guid id,CancellationToken ct)
     {
         await using var command=source.CreateCommand("""

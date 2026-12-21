@@ -35,4 +35,10 @@ GRANT SELECT, INSERT, UPDATE ON public.actors, public.advisory_events, public.ad
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.asset_locations, public.core_bindings, public.customers,
     public.identity_roles, public.partner_sites, public.robot_model_structures, public.service_partners,
     public.sites, public.team_members, public.teams TO axonforge_runtime;
+GRANT UPDATE (name, updated_at, version) ON public.organization_catalog TO axonforge_runtime;
+GRANT SELECT, INSERT, UPDATE ON public.identity_workspace_links, public.identity_invitations TO axonforge_runtime;
+GRANT SELECT, INSERT, DELETE ON public.identity_account_roles TO axonforge_runtime;
+GRANT EXECUTE ON FUNCTION public.identity_permissions(uuid,uuid,uuid) TO axonforge_runtime;
+GRANT EXECUTE ON FUNCTION public.identity_linkable(uuid,uuid,uuid,timestamptz),
+    public.identity_workspace_allowed(public.identity_sessions,timestamptz) TO axonforge_runtime;
 COMMIT;

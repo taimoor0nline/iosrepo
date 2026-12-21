@@ -8,7 +8,7 @@ using static Robotics.Infrastructure.Identity.PostgresLocalIdentity;
 namespace Robotics.Infrastructure.Assets;
 public sealed class PostgresStoredEvidence(NpgsqlDataSource source,TimeProvider clock):IStoredEvidence
 {
-    private readonly IdentityWrite writes=new(source,clock);
+    private readonly IdentityWrite writes=new(source,clock,Permissions.EngineeringManage);
     public async Task<EvidenceVerification> VerifyAsync(RecordScope scope,string kind,Guid id,CancellationToken ct)
     {
         StoredEvidenceRules.Kind(kind);

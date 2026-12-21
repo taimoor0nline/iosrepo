@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AxonForge registry and identity API",
-    "version": "0.14.0",
+    "version": "0.15.0",
     "description": "Scoped identity, workspace administration, email, gateway management, observation channel approvals and durable read-only telemetry. Verified credentials determine scope."
   },
   "paths": {
@@ -402,7 +402,7 @@
       },
       "post": {
         "summary": "Attach immutable small evidence",
-        "description": "Internal human administrator; current draft version and matching declared SHA-256 required. Maximum 1 MiB, cumulative workspace quota 64 MiB. External result manifests retain 16 KiB limit.",
+        "description": "Requires an internal user with registry.read and engineering.manage. Current draft version and matching declared SHA-256 required. Maximum 1 MiB, cumulative workspace quota 64 MiB. External result manifests retain 16 KiB limit.",
         "security": [
           {
             "localSession": []
@@ -698,7 +698,12 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RecordId"
+          }
+        ]
       }
     },
     "/api/v1/identity/login": {
@@ -1039,7 +1044,7 @@
       },
       "put": {
         "summary": "Update a user",
-        "description": "Requires identity.manage in the current workspace. Change the display name, role or activation state. At least one enabled administrator must remain.",
+        "description": "Requires identity.manage in the current workspace. Supply the complete role assignment, display name and activation state. Changes to role assignments revoke current sessions. At least one enabled human administrator must remain.",
         "parameters": [
           {
             "$ref": "#/components/parameters/RecordId"
@@ -1258,7 +1263,7 @@
       },
       "put": {
         "summary": "Update a role",
-        "description": "Requires identity.manage in the current workspace. The last enabled administrator must retain identity.manage. Roles assigned to service accounts cannot acquire identity.manage.",
+        "description": "Requires identity.manage in the current workspace. Changes to the permission set revoke sessions and outstanding recovery tokens for all members. At least one enabled human administrator must retain identity.manage. Roles assigned to services support only registry.read and kinematics.use.",
         "parameters": [
           {
             "$ref": "#/components/parameters/RecordId"
@@ -2409,7 +2414,7 @@
       },
       "post": {
         "summary": "Create scoped record or assignment",
-        "description": "Requires identity.manage in the verified workspace. Named records use code/name; sites optionally reference a customer, locations require a site, team-members and partner-accounts require parentId and accountId, partner-sites require parentId and siteId, and core-bindings require tenantPublicId/keyPublicId and a local service account under an operator-configured mapping.",
+        "description": "Requires identity.manage. Supply accountId and internalAccount=true for restricted staff. Partners also require a partner parentId. Site grants reference the restricted account via parentId and the site via siteId. Omitting both asset fields preserves whole-site access. Named records use code and name. Sites optionally reference a customer. Locations require a site. Team members require parentId and accountId. Core bindings require tenantPublicId, keyPublicId and a mapped local service account.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2505,8 +2510,8 @@
         }
       },
       "put": {
-        "summary": "Update named catalog record",
-        "description": "Assignments are immutable; use create/delete. Version required.",
+        "summary": "Update a named record or site grant",
+        "description": "Requires version. For partner-sites, preserve parentId and siteId and specify restrictAssets. Other associations use creation and deletion.",
         "requestBody": {
           "required": true,
           "content": {
@@ -4042,7 +4047,7 @@
     "/api/v1/equipment-profiles/{id}/reuse": {
       "post": {
         "summary": "Reuse approved OEM profile as draft",
-        "description": "Internal administrator; source must be approved/current, target asset scoped and not archived. Compatibility reference required. Never copies approval.",
+        "description": "Requires an internal user with registry.read and engineering.manage. Source must be approved/current, target asset scoped and not archived. Compatibility reference required. Never copies approval.",
         "security": [
           {
             "localSession": []
@@ -4101,7 +4106,7 @@
     "/api/v1/engineering/validation/import-result": {
       "post": {
         "summary": "Import external result manifest",
-        "description": "Internal administrator. Decode exact 1–16 KiB version 1 ExternalResultManifest bytes, verify current approved project profile revision, store draft validation record and artifact atomically. Reported external result is not measured hardware evidence. Duplicate code is a conflict.",
+        "description": "Requires an internal user with registry.read and engineering.manage. Decode exact 1–16 KiB version 1 ExternalResultManifest bytes, verify current approved project profile revision, store draft validation record and artifact atomically. Reported external result is not measured hardware evidence. Duplicate code is a conflict.",
         "security": [
           {
             "localSession": []
@@ -4259,7 +4264,7 @@
     "/api/v1/engineering/project/{id}/run-rehearsal": {
       "post": {
         "summary": "Run a virtual-only authority rehearsal",
-        "description": "Internal administrator; current project version and approved profile required. Runs a fixed synthetic scenario, records application-generated draft SIL/fixture evidence and exact digest-checked bytes atomically. No equipment output or command capability.",
+        "description": "Requires an internal user with registry.read and engineering.manage. Current project version and approved profile required. Runs a fixed synthetic scenario, records application-generated draft SIL/fixture evidence and exact digest-checked bytes atomically. No equipment output or command capability.",
         "security": [
           {
             "localSession": []
@@ -4367,7 +4372,7 @@
     "/api/v1/engineering/robot-model/{id}/record-calibration": {
       "post": {
         "summary": "Record draft joint comparison",
-        "description": "Internal administrator; reviewed URDF model version required. Computes reported numerical comparison, stores draft evidence with model digest. Does not calibrate or operate hardware.",
+        "description": "Requires an internal user with registry.read and engineering.manage. Reviewed URDF model version required. Computes reported numerical comparison, stores draft evidence with model digest. Does not calibrate or operate hardware.",
         "security": [
           {
             "localSession": []
@@ -4426,7 +4431,7 @@
     "/api/v1/engineering/project/{id}/reuse-checklist": {
       "post": {
         "summary": "Reuse reviewed checklist categories",
-        "description": "Internal administrator; reviewed source and draft target projects with same industry and approved manufacturer/model. Copies categories only as new blocked drafts with source lineage.",
+        "description": "Requires an internal user with registry.read and engineering.manage. Reviewed source and draft target projects with same industry and approved manufacturer/model. Copies categories only as new blocked drafts with source lineage.",
         "security": [
           {
             "localSession": []
@@ -4485,7 +4490,7 @@
     "/api/v1/engineering/validation/{id}/link-test-case": {
       "post": {
         "summary": "Bind draft evidence to reviewed test case",
-        "description": "Human administrator. Freezes the reported result, compatible reviewed case version and rollback/disposition document reference. Linked review requires independent reviewer and verified executed artifact. No physical authorization.",
+        "description": "Requires an internal user with registry.read and engineering.manage. Freezes the reported result, compatible reviewed case version and rollback/disposition document reference. Linked review requires independent reviewer and verified executed artifact. No physical authorization.",
         "security": [
           {
             "localSession": []
@@ -4580,7 +4585,7 @@
       },
       "post": {
         "summary": "Create draft test case",
-        "description": "Project and current approved profile required. The category is test environment, not an executed result.",
+        "description": "Requires an internal user with registry.read and engineering.manage. Project and current approved profile required. The category is test environment, not an executed result.",
         "security": [
           {
             "localSession": []
@@ -4675,7 +4680,7 @@
       },
       "put": {
         "summary": "Edit draft validation case",
-        "description": "Current draft version required.",
+        "description": "Requires an internal user with registry.read and engineering.manage. Current draft version required.",
         "security": [
           {
             "localSession": []
@@ -4734,7 +4739,7 @@
     "/api/v1/engineering/test-case/{id}/review": {
       "post": {
         "summary": "Independently review test case",
-        "description": "Separate creator/last editor and reviewer, exact version. Documentation review is not physical authorization.",
+        "description": "Requires an internal user with registry.read and engineering.manage. Separate creator/last editor and reviewer, exact version. Documentation review is not physical authorization.",
         "security": [
           {
             "localSession": []
@@ -4995,7 +5000,7 @@
       },
       "post": {
         "summary": "Update an OEM configuration",
-        "description": "Administrator action on a current approved profile. Draft authors cannot approve their own draft.",
+        "description": "Requires an internal user with registry.read and engineering.manage. Requires a current approved profile. Draft authors cannot approve their own draft.",
         "security": [
           {
             "localSession": []
@@ -5277,6 +5282,743 @@
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/v1/advisories/approved-channels": {
+      "get": {
+        "summary": "Find approved observation channels for an advisory rule",
+        "description": "Requires an internal user with registry.read and advisory.manage. Returns only approved channels in the current workspace, without gateway configuration.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/Search"
+          },
+          {
+            "$ref": "#/components/parameters/SortDirection"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Workspace page and counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovedChannelPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/platform/access": {
+      "get": {
+        "summary": "Check host administration eligibility",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformAccess"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/v1/platform/workspaces": {
+      "get": {
+        "summary": "List workspaces as a pinned platform administrator",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/Search"
+          },
+          {
+            "$ref": "#/components/parameters/SortDirection"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedFrom"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedToExclusive"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedFrom"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedToExclusive"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedBy"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedBy"
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "organizationId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformDirectory"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/platform/organizations": {
+      "post": {
+        "summary": "Create an organization with its initial workspace",
+        "description": "Requires a pinned platform administrator. Standalone generates IDs. Integrated mode requires exact provider mappings and active entitlement.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOrganization"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceScope"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "503": {
+            "description": "Cannot verify provider entitlement or seat limit"
+          }
+        }
+      }
+    },
+    "/api/v1/platform/organizations/{organizationId}/workspaces": {
+      "post": {
+        "summary": "Provision an additional workspace",
+        "description": "Requires a pinned platform administrator. Standalone generates IDs. Integrated mode requires exact provider mappings and active entitlement.",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWorkspace"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceScope"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "503": {
+            "description": "Cannot verify provider entitlement or seat limit"
+          }
+        }
+      }
+    },
+    "/api/v1/platform/organizations/{organizationId}": {
+      "put": {
+        "summary": "Rename an organization as a pinned administrator",
+        "description": "Use the organization version from the platform directory.",
+        "parameters": [
+          {
+            "name": "organizationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameWorkspace"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VersionedRecord"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/identity/workspaces": {
+      "get": {
+        "summary": "List directional links available to the signed-in human",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceLinks"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/v1/identity/workspaces/link": {
+      "post": {
+        "summary": "Verify both local logins and link one destination",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkWorkspace"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Completed"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/v1/identity/workspaces/switch": {
+      "post": {
+        "summary": "Rotate the session for a listed destination",
+        "description": "Use the opaque membership ID from the current list. Invalidates the previous token and preserves expiry.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchWorkspace"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedSession"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/identity/workspaces/{id}": {
+      "delete": {
+        "summary": "Unlink a destination from the home login",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RecordId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Completed"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/identity/invitations": {
+      "get": {
+        "summary": "List invitations visible to the current manager",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/Search"
+          },
+          {
+            "$ref": "#/components/parameters/SortDirection"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedFrom"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedToExclusive"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedFrom"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedToExclusive"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedBy"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedBy"
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "summary": "Issue a single-use invitation valid for 48 hours",
+        "description": "Requires invitations.manage. Only this response contains the secret. Pending invitations reserve no seat.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateInvitation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedInvitation"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "503": {
+            "description": "Cannot verify provider entitlement or seat limit"
+          }
+        }
+      }
+    },
+    "/api/v1/identity/invitations/options": {
+      "get": {
+        "summary": "Read assignable roles and workspace seats",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/Search"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationOptions"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "503": {
+            "description": "Cannot verify provider entitlement or seat limit"
+          }
+        }
+      }
+    },
+    "/api/v1/identity/invitations/{id}/revoke": {
+      "post": {
+        "summary": "Revoke a pending invitation",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/RecordId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeInvitation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Completed"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/api/v1/identity/invitations/accept": {
+      "post": {
+        "summary": "Redeem a one-time link and choose the account password",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptInvitation"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Completed"
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "description": "Cannot verify provider entitlement or seat limit"
+          }
+        }
+      }
+    },
+    "/api/v1/workspace/site-assets": {
+      "get": {
+        "summary": "List site assets for a grant picker",
+        "description": "Requires identity.manage and registry.read in the current workspace.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Page"
+          },
+          {
+            "$ref": "#/components/parameters/PageSize"
+          },
+          {
+            "$ref": "#/components/parameters/Search"
+          },
+          {
+            "$ref": "#/components/parameters/SortDirection"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedFrom"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedToExclusive"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedFrom"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedToExclusive"
+          },
+          {
+            "$ref": "#/components/parameters/CreatedBy"
+          },
+          {
+            "$ref": "#/components/parameters/UpdatedBy"
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "siteId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspacePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/InvalidRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           }
         }
       }
@@ -5892,6 +6634,27 @@
               "string",
               "null"
             ]
+          },
+          "internalAccount": {
+            "type": "boolean",
+            "description": "Set true for restricted staff with no partner parent."
+          },
+          "restrictAssets": {
+            "type": "boolean",
+            "description": "True requires assetIds. False grants the whole site. Explicit mode required for grant edits."
+          },
+          "assetIds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 256,
+            "uniqueItems": true,
+            "description": "Null grants the whole site. An empty array denies access to every asset."
           }
         },
         "required": []
@@ -5955,6 +6718,19 @@
           "version": {
             "type": "string",
             "format": "uuid"
+          },
+          "assetIds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 256,
+            "uniqueItems": true,
+            "description": "Null grants the whole site. An empty array denies access to every asset."
           }
         },
         "required": [
@@ -6306,7 +7082,10 @@
           "enum": [
             "identity.manage",
             "registry.read",
-            "kinematics.use"
+            "kinematics.use",
+            "engineering.manage",
+            "advisory.manage",
+            "invitations.manage"
           ]
         },
         "uniqueItems": true
@@ -6377,7 +7156,9 @@
               "displayName",
               "roleId",
               "roleName",
-              "enabled"
+              "enabled",
+              "additionalRoleIds",
+              "additionalRoleNames"
             ],
             "properties": {
               "username": {
@@ -6395,6 +7176,17 @@
               },
               "enabled": {
                 "type": "boolean"
+              },
+              "additionalRoleIds": {
+                "$ref": "#/components/schemas/AdditionalRoleIds"
+              },
+              "additionalRoleNames": {
+                "type": "array",
+                "description": "Names in additionalRoleIds order.",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 31
               }
             }
           }
@@ -6459,6 +7251,9 @@
             "properties": {
               "password": {
                 "$ref": "#/components/schemas/NewPassword"
+              },
+              "additionalRoleIds": {
+                "$ref": "#/components/schemas/AdditionalRoleIds"
               }
             }
           }
@@ -6486,6 +7281,9 @@
           "version": {
             "type": "string",
             "format": "uuid"
+          },
+          "additionalRoleIds": {
+            "$ref": "#/components/schemas/AdditionalRoleIds"
           }
         }
       },
@@ -9872,6 +10670,503 @@
           "invoiceSettlement"
         ],
         "additionalProperties": false
+      },
+      "AdditionalRoleIds": {
+        "type": "array",
+        "description": "Distinct roles in the same workspace excluding roleId. Omission on user create or update assigns only the primary role.",
+        "items": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "maxItems": 31,
+        "uniqueItems": true
+      },
+      "ApprovedChannelChoice": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "name",
+          "unit"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          }
+        }
+      },
+      "ApprovedChannelPage": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PageMetadata"
+          },
+          {
+            "type": "object",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ApprovedChannelChoice"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "PlatformAccess": {
+        "type": "object",
+        "required": [
+          "canManage",
+          "commercial"
+        ],
+        "properties": {
+          "canManage": {
+            "type": "boolean"
+          },
+          "commercial": {
+            "type": "boolean"
+          }
+        }
+      },
+      "CreateWorkspace": {
+        "type": "object",
+        "required": [
+          "workspaceName",
+          "username",
+          "displayName",
+          "password"
+        ],
+        "properties": {
+          "workspaceName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "username": {
+            "$ref": "#/components/schemas/Username"
+          },
+          "displayName": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "password": {
+            "$ref": "#/components/schemas/NewPassword"
+          },
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "CreateOrganization": {
+        "type": "object",
+        "required": [
+          "organizationName",
+          "workspaceName",
+          "username",
+          "displayName",
+          "password"
+        ],
+        "properties": {
+          "organizationName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "workspaceName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "username": {
+            "$ref": "#/components/schemas/Username"
+          },
+          "displayName": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "password": {
+            "$ref": "#/components/schemas/NewPassword"
+          },
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "WorkspaceScope": {
+        "type": "object",
+        "required": [
+          "organizationId",
+          "workspaceId"
+        ],
+        "properties": {
+          "organizationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "workspaceId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "PlatformWorkspace": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/RecordAudit"
+          },
+          {
+            "type": "object",
+            "required": [
+              "organizationId",
+              "organizationName",
+              "workspaceName",
+              "organizationVersion"
+            ],
+            "properties": {
+              "organizationId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "organizationName": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "workspaceName": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "organizationVersion": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          }
+        ]
+      },
+      "PlatformDirectory": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PageMetadata"
+          },
+          {
+            "type": "object",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PlatformWorkspace"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "WorkspaceLinks": {
+        "type": "object",
+        "required": [
+          "canLink",
+          "items"
+        ],
+        "properties": {
+          "canLink": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "organizationName",
+                "workspaceName",
+                "username",
+                "current",
+                "home"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "organizationName": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "workspaceName": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "username": {
+                  "$ref": "#/components/schemas/Username"
+                },
+                "current": {
+                  "type": "boolean"
+                },
+                "home": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
+      },
+      "LinkWorkspace": {
+        "type": "object",
+        "required": [
+          "currentPassword",
+          "username",
+          "password"
+        ],
+        "properties": {
+          "currentPassword": {
+            "type": "string",
+            "format": "password",
+            "writeOnly": true
+          },
+          "username": {
+            "$ref": "#/components/schemas/Username"
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "writeOnly": true
+          }
+        }
+      },
+      "SwitchWorkspace": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "CreateInvitation": {
+        "type": "object",
+        "required": [
+          "username",
+          "displayName",
+          "roleId"
+        ],
+        "properties": {
+          "username": {
+            "$ref": "#/components/schemas/Username"
+          },
+          "displayName": {
+            "$ref": "#/components/schemas/DisplayName"
+          },
+          "roleId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "InvitationEntry": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/RecordAudit"
+          },
+          {
+            "type": "object",
+            "required": [
+              "username",
+              "displayName",
+              "roleId",
+              "roleName",
+              "status",
+              "expiresAt"
+            ],
+            "properties": {
+              "username": {
+                "$ref": "#/components/schemas/Username"
+              },
+              "displayName": {
+                "$ref": "#/components/schemas/DisplayName"
+              },
+              "roleId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "roleName": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "accepted",
+                  "revoked",
+                  "expired"
+                ]
+              },
+              "expiresAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          }
+        ]
+      },
+      "InvitationPage": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PageMetadata"
+          },
+          {
+            "type": "object",
+            "required": [
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/InvitationEntry"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "InvitationOptions": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PageMetadata"
+          },
+          {
+            "type": "object",
+            "required": [
+              "items",
+              "used",
+              "limit",
+              "source"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "name"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "used": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "limit": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "local",
+                  "coreplatform",
+                  "unlimited"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "IssuedInvitation": {
+        "type": "object",
+        "required": [
+          "id",
+          "version",
+          "token",
+          "expiresAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "token": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RevokeInvitation": {
+        "type": "object",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "AcceptInvitation": {
+        "type": "object",
+        "required": [
+          "token",
+          "password"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "writeOnly": true
+          },
+          "password": {
+            "$ref": "#/components/schemas/NewPassword"
+          }
+        }
       }
     },
     "securitySchemes": {

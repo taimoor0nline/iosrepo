@@ -1,10 +1,12 @@
 namespace Robotics.Application.Identity;
 
-public sealed record CreateUser(string Username, string DisplayName, string Password, Guid RoleId)
+public sealed record CreateUser(string Username, string DisplayName, string Password, Guid RoleId,
+    Guid[]? AdditionalRoleIds = null)
 {
     public override string ToString() => nameof(CreateUser);
 }
-public sealed record EditUser(string DisplayName, Guid RoleId, bool? Enabled, Guid Version);
+public sealed record EditUser(string DisplayName, Guid RoleId, bool? Enabled, Guid Version,
+    Guid[]? AdditionalRoleIds = null);
 public sealed record EditProfile(string DisplayName, Guid Version);
 public sealed record CreateRole(string Name, string[] Permissions);
 public sealed record EditRole(string Name, string[] Permissions, Guid Version);
@@ -18,9 +20,9 @@ public static class IdentityRules
         new("Super Administrator", Permissions.All),
         new("Organization Administrator", Permissions.All),
         new("Site Manager", [Permissions.RegistryRead]),
-        new("Retrofit Engineer", [Permissions.RegistryRead]),
-        new("Robotics Engineer", [Permissions.RegistryRead, Permissions.KinematicsUse]),
-        new("Maintenance Engineer", [Permissions.RegistryRead]),
+        new("Retrofit Engineer", [Permissions.RegistryRead, Permissions.EngineeringManage]),
+        new("Robotics Engineer", [Permissions.RegistryRead, Permissions.EngineeringManage, Permissions.KinematicsUse]),
+        new("Maintenance Engineer", [Permissions.RegistryRead, Permissions.AdvisoryManage]),
         new("Operator", [Permissions.RegistryRead]),
         new("Researcher", [Permissions.RegistryRead, Permissions.KinematicsUse]),
         new("Viewer", [Permissions.RegistryRead])
@@ -41,6 +43,15 @@ public static class IdentityRules
             permissions.Any(p => !Permissions.All.Contains(p)) || permissions.Distinct().Count() != permissions.Length)
             throw new ArgumentException("Unknown or repeated permission.", nameof(permissions));
         return permissions.Order(StringComparer.Ordinal).ToArray();
+    }
+
+    public static Guid[] AdditionalRoles(Guid roleId, Guid[]? additionalRoleIds)
+    {
+        if (roleId == Guid.Empty) throw new ArgumentException("Role required.", nameof(roleId));
+        var ids = additionalRoleIds ?? [];
+        if (ids.Length > 31 || ids.Contains(Guid.Empty) || ids.Contains(roleId) || ids.Distinct().Count() != ids.Length)
+            throw new ArgumentException("Specify up to 31 distinct additional roles.", nameof(additionalRoleIds));
+        return ids;
     }
 }
 

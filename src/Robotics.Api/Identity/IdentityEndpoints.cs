@@ -15,6 +15,7 @@ public static class IdentityEndpoints
         group.MapServiceAccounts();
         group.MapSessionManagement();
         group.MapPasswordEndpoints();
+        group.MapWorkspaceAccess();
         group.MapPost("/login", async (LoginRequest request, ILocalIdentity service, HttpContext context, CancellationToken ct) =>
         {
             context.Response.Headers.CacheControl = "no-store";

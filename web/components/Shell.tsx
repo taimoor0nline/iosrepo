@@ -4,6 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Users,
+  MailPlus,
+  Network,
   ShieldCheck,
   KeyRound,
   Mail,
@@ -32,7 +34,9 @@ import {
 import { api, type Me } from "../lib/api";
 import { ErrorState } from "./Ui";
 import { TableStateProvider } from "./TableState";
-const IdentityContext = createContext<Me | null>(null);
+import WorkspaceSwitcher from "./WorkspaceSwitcher";
+type Access = Me & { platform?: { commercial: boolean } };
+const IdentityContext = createContext<Access | null>(null);
 export const useIdentity = () => {
   const me = useContext(IdentityContext);
   if (!me) throw Error("Missing identity");
@@ -42,7 +46,7 @@ export default function Shell({
   me,
   children,
 }: {
-  me: Me;
+  me: Access;
   children: React.ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState(false),
@@ -52,6 +56,14 @@ export default function Shell({
   const entries = [
     { href: "/profile", text: "Profile", icon: UserRound },
     { href: "/sessions", text: "Sessions", icon: Monitor },
+    ...(me.platform
+      ? [{ href: "/organizations", text: "Organizations", icon: Network }]
+      : []),
+    ...(!me.isService &&
+    !me.isPartner &&
+    me.permissions.includes("invitations.manage")
+      ? [{ href: "/invitations", text: "Invitations", icon: MailPlus }]
+      : []),
     ...(me.permissions.includes("identity.manage")
       ? [
           { href: "/users", text: "Users", icon: Users },
@@ -82,10 +94,14 @@ export default function Shell({
           { href: "/partners", text: "Service partners", icon: Handshake },
           {
             href: "/partner-accounts",
-            text: "Partner accounts",
+            text: "Restricted accounts",
             icon: UsersRound,
           },
-          { href: "/partner-sites", text: "Partner site grants", icon: Link2 },
+          {
+            href: "/partner-sites",
+            text: "Site and asset grants",
+            icon: Link2,
+          },
           {
             href: "/core-bindings",
             text: "CorePlatform bindings",
@@ -202,12 +218,18 @@ export default function Shell({
           <aside
             className={`bg-[#132738] text-white shrink-0 md:sticky md:top-0 md:h-dvh md:overflow-y-auto ${collapsed ? "md:w-[64px]" : "md:w-[226px]"}`}
           >
-            <div className={`flex items-center justify-between gap-2 px-3 py-4 border-b border-white/15 ${collapsed ? "md:flex-col md:gap-3" : ""}`}>
+            <div
+              className={`flex items-center justify-between gap-2 px-3 py-4 border-b border-white/15 ${collapsed ? "md:flex-col md:gap-3" : ""}`}
+            >
               <Link href="/profile" className="flex items-center gap-2 min-w-0">
                 <span className="grid place-items-center w-8 h-8 shrink-0 rounded-md bg-[#17818c] font-bold">
                   AF
                 </span>
-                <span className={`text-lg font-semibold ${collapsed ? "md:hidden" : ""}`}>AxonForge</span>
+                <span
+                  className={`text-lg font-semibold ${collapsed ? "md:hidden" : ""}`}
+                >
+                  AxonForge
+                </span>
               </Link>
               <button
                 className="hidden md:inline-flex items-center justify-center h-8 w-8 shrink-0"
@@ -256,9 +278,7 @@ export default function Shell({
           </aside>
           <div className="min-w-0 flex-1">
             <header className="h-[60px] flex items-center justify-between gap-3 px-4 sm:px-6 bg-white border-b border-line">
-              <span className="font-medium text-muted truncate min-w-0">
-                Workspace administration
-              </span>
+              <WorkspaceSwitcher eligible={!me.isPartner && !me.isService} />
               <div className="flex items-center gap-3 min-w-0">
                 <span className="truncate max-w-32 sm:max-w-52">
                   {me.displayName}

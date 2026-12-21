@@ -55,6 +55,13 @@ function UserForm({
   const [username, setUsername] = useState(record?.username || ""),
     [name, setName] = useState(record?.displayName || ""),
     [roleId, setRoleId] = useState(record?.roleId || ""),
+    [additional, setAdditional] = useState<Pick<Role, "id" | "name">[]>(
+      () =>
+        record?.additionalRoleIds.map((id, index) => ({
+          id,
+          name: record.additionalRoleNames[index],
+        })) ?? [],
+    ),
     [enabled, setEnabled] = useState(record?.enabled ?? true),
     [password, setPassword] = useState("");
   return (
@@ -72,6 +79,7 @@ function UserForm({
           await api("identity/users/" + record.id, "PUT", {
             displayName: name,
             roleId,
+            additionalRoleIds: additional.map((r) => r.id),
             enabled,
             version: record.version,
           });
@@ -88,6 +96,7 @@ function UserForm({
             username,
             displayName: name,
             roleId,
+            additionalRoleIds: additional.map((r) => r.id),
             password,
           });
           done();
@@ -128,7 +137,13 @@ function UserForm({
           />
         </Field>
       )}
-      <RolePicker value={roleId} change={setRoleId} service={service} />
+      <RolePicker
+        value={roleId}
+        change={setRoleId}
+        service={service}
+        additional={additional}
+        changeAdditional={setAdditional}
+      />
       {record && (
         <label className="flex gap-2">
           <input
@@ -226,6 +241,16 @@ function RoleForm({
       </Field>
       <fieldset className="grid gap-2 border border-line rounded-md p-3">
         <legend className="font-medium">Permissions</legend>
+        <p className="text-xs text-muted">
+          Engineering and advisory changes also require registry.read. A user
+          can receive it through another role.
+        </p>
+        {permissions.includes("identity.manage") && (
+          <p className="text-xs text-amber-900">
+            Identity administrators can grant all permissions and manage other
+            users.
+          </p>
+        )}
         {available.map((p) => (
           <label className="flex gap-2" key={p}>
             <input
@@ -469,7 +494,12 @@ export default function Directory({
       sort: true,
       cell: (x) => x.displayName,
     },
-    { key: "roleName", label: "Role", sort: true, cell: (x) => x.roleName },
+    {
+      key: "roleName",
+      label: service ? "Role" : "Roles",
+      sort: true,
+      cell: (x) => [x.roleName, ...x.additionalRoleNames].join(", "),
+    },
     {
       key: "enabled",
       label: "Status",
@@ -524,7 +554,12 @@ export default function Directory({
                 : [
                     ["Username", record.username],
                     ["Display name", record.displayName],
-                    ["Role", record.roleName],
+                    [
+                      service ? "Role" : "Roles",
+                      [record.roleName, ...record.additionalRoleNames].join(
+                        ", ",
+                      ),
+                    ],
                     ["Status", record.enabled ? "Enabled" : "Disabled"],
                   ]
             }

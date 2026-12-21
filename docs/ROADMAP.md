@@ -118,3 +118,15 @@ live provider setup and customer acceptance remain open.
 [INT-01 through INT-25 simulator validation, 21 December 2026](planning/int01-int25-simulator-validation.md) records the local checks and remaining acceptance work.
 
 [Provider, OEM, vision and Docker follow-up](planning/provider-and-deployment-validation.md)
+
+### Organization access
+
+The [INT-26 through INT-30 guide](planning/organization-access.md) covers deployment, API contracts and local validation.
+
+| Batch | Capability | Deployment decision |
+| --- | --- | --- |
+| INT-26 | Organization directory, rename and workspace provisioning | Choose and pin platform operators |
+| INT-27 | Verified workspace linking and session switching | Require local accounts in both workspaces |
+| INT-28 | Multiple roles and module permissions | Review inherited administrator grants |
+| INT-29 | Restricted internal and partner accounts | Approve sites and asset selections |
+| INT-30 | Delegated invitations and seat limits | Set local caps or verify a CorePlatform seat entitlement |

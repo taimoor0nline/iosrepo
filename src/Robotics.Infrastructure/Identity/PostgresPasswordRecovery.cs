@@ -43,15 +43,13 @@ public sealed class PostgresPasswordRecovery(NpgsqlDataSource dataSource, TimePr
             SELECT a.id,a.version,a.verified_email
             FROM identity_accounts a
             JOIN actors p USING (organization_id,workspace_id,id)
-            JOIN identity_roles r ON (r.organization_id,r.workspace_id,r.id)=(a.organization_id,a.workspace_id,a.role_id)
             WHERE a.organization_id=@org AND a.workspace_id=@work AND a.enabled AND p.kind=0
-              AND (a.id=@id OR (a.username=@username AND @permission=ANY(r.permissions)))
+              AND (a.id=@id OR a.username=@username) AND a.deleted_at IS NULL
             FOR UPDATE OF a
             """, connection, transaction);
         Scope(find, scope);
         find.Parameters.AddWithValue("id", NpgsqlDbType.Uuid, (object?)userId ?? DBNull.Value);
         find.Parameters.AddWithValue("username", NpgsqlDbType.Text, (object?)offlineUsername ?? DBNull.Value);
-        find.Parameters.AddWithValue("permission", Permissions.IdentityManage);
         Guid? target = null;
         Guid version = default;
         string? recipient = null;
@@ -63,6 +61,18 @@ public sealed class PostgresPasswordRecovery(NpgsqlDataSource dataSource, TimePr
                 version = row.GetGuid(1);
                 recipient = row.IsDBNull(2) ? null : row.GetString(2);
             }
+        }
+        if (admin is null && target.HasValue)
+        {
+            // Recheck after locking the account, including concurrent role changes and partner restrictions.
+            await using var eligible = new NpgsqlCommand("""
+                SELECT @manage=ANY(identity_permissions(@org,@work,@id)) AND NOT EXISTS (
+                    SELECT 1 FROM partner_accounts WHERE organization_id=@org AND workspace_id=@work AND account_id=@id)
+                """, connection, transaction);
+            Scope(eligible, scope);
+            eligible.Parameters.AddWithValue("id", target.Value);
+            eligible.Parameters.AddWithValue("manage", Permissions.IdentityManage);
+            if (await eligible.ExecuteScalarAsync(ct) is not true) target = null;
         }
         if (!target.HasValue)
         {
@@ -119,12 +129,13 @@ public sealed class PostgresPasswordRecovery(NpgsqlDataSource dataSource, TimePr
             JOIN actors p USING (organization_id,workspace_id,id)
             JOIN identity_sessions s ON (s.organization_id,s.workspace_id,s.account_id)=(a.organization_id,a.workspace_id,a.id)
             WHERE a.organization_id=@org AND a.workspace_id=@work AND a.id=@id AND a.enabled AND p.kind=0
-              AND s.id=@session AND s.revoked_at IS NULL
+              AND s.id=@session AND s.revoked_at IS NULL AND identity_workspace_allowed(s,@now)
             FOR UPDATE OF a,s
             """, connection, transaction);
         Scope(command, principal.Scope);
         command.Parameters.AddWithValue("id", principal.ActorId);
         command.Parameters.AddWithValue("session", principal.SessionId);
+        command.Parameters.AddWithValue("now", clock.GetUtcNow());
         Guid? version = null;
         await using (var row = await command.ExecuteReaderAsync(ct))
         {

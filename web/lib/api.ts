@@ -28,6 +28,7 @@ export async function api<T>(
         "identity/login",
         "identity/password/reset",
         "identity/password/recovery-request",
+        "identity/invitations/accept",
       ].includes(path)
     )
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- full reload discards authenticated client state
@@ -73,6 +74,8 @@ export interface Account extends Audited {
   displayName: string;
   roleId: string;
   roleName: string;
+  additionalRoleIds: string[];
+  additionalRoleNames: string[];
   enabled: boolean;
 }
 export interface Role extends Audited {

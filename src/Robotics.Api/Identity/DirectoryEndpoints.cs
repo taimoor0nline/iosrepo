@@ -61,7 +61,7 @@ public static class DirectoryEndpoints
         });
     }
 
-    private static DirectoryFilters Filters(HttpContext context)
+    internal static DirectoryFilters Filters(HttpContext context)
     {
         var query = context.Request.Query;
         var request = ProtectedRegistryEndpoints.RequestFrom(query);

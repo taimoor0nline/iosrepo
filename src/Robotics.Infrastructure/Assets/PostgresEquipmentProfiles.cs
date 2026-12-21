@@ -14,7 +14,7 @@ namespace Robotics.Infrastructure.Assets;
 // Extends the existing R02 profile registry. These approvals concern documentation only.
 public sealed class PostgresEquipmentProfiles(NpgsqlDataSource source,RegistryDbContext db,TimeProvider clock) : IEquipmentProfiles
 {
-    private readonly IdentityWrite writes=new(source,clock);
+    private readonly IdentityWrite writes=new(source,clock,Permissions.EngineeringManage);
     private IQueryable<EquipmentProfileEntry> Rows(RecordScope scope)=>db.Database.SqlQueryRaw<EquipmentProfileEntry>("""
         SELECT p.id AS "Id",p.asset_id AS "AssetId",a.code AS "AssetCode",p.revision AS "Revision",p.name AS "Name",
           p.manufacturer AS "Manufacturer",p.model AS "Model",p.document_reference AS "DocumentReference",p.lifecycle AS "Lifecycle",

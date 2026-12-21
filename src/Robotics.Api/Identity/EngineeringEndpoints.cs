@@ -35,7 +35,7 @@ public static class EngineeringEndpoints
         });
         group.MapGet("/{id:guid}/artifact",async(string kind,Guid id,HttpContext ctx,IStoredEvidence evidence,CancellationToken ct)=>Results.Ok(await evidence.VerifyAsync(VerifiedSession(ctx).Scope,kind,id,ct)));
         group.MapGet("/{id:guid}/artifact/download",async(string kind,Guid id,HttpContext ctx,IStoredEvidence evidence,CancellationToken ct)=>Results.Ok(await evidence.DownloadAsync(VerifiedSession(ctx).Scope,kind,id,ct)));
-        var admin=group.MapGroup("").RequireAuthorization(Permissions.IdentityManage);
+        var admin=group.MapGroup("").RequireAuthorization(Permissions.EngineeringManage);
         admin.MapPost("/{id:guid}/pilot-workflow",async(string kind,Guid id,PilotChange request,HttpContext ctx,IPilotWorkflow pilots,CancellationToken ct)=>{
             if(kind!="project")return Results.NotFound();
             return Results.Ok(await pilots.ChangeAsync(VerifiedSession(ctx),id,request,ct));

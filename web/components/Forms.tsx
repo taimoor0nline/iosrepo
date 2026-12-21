@@ -124,10 +124,14 @@ export function RolePicker({
   value,
   change,
   service = false,
+  additional = [],
+  changeAdditional,
 }: {
   value: string;
   change: (id: string) => void;
   service?: boolean;
+  additional?: Pick<Role, "id" | "name">[];
+  changeAdditional?: (roles: Pick<Role, "id" | "name">[]) => void;
 }) {
   const [search, setSearch] = useState(""),
     [roles, setRoles] = useState<Role[]>([]),
@@ -192,12 +196,72 @@ export function RolePicker({
             <option value={value}>{value}</option>
           )}
           {list.map((r) => (
-            <option key={r.id} value={r.id}>
+            <option
+              key={r.id}
+              value={r.id}
+              disabled={additional.some((item) => item.id === r.id)}
+            >
               {r.name}
             </option>
           ))}
         </select>
       </Field>
+      {!service && changeAdditional && (
+        <>
+          <Field label="Additional role">
+            <select
+              value=""
+              disabled={!value || additional.length >= 31}
+              onChange={(e) => {
+                const role = roles.find((item) => item.id === e.target.value);
+                if (role)
+                  changeAdditional([
+                    ...additional,
+                    { id: role.id, name: role.name },
+                  ]);
+              }}
+            >
+              <option value="">Add a role (optional)</option>
+              {roles
+                .filter(
+                  (item) =>
+                    item.id !== value &&
+                    !additional.some((x) => x.id === item.id),
+                )
+                .map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+            </select>
+          </Field>
+          <p className="text-xs text-muted">
+            Permissions combine across roles in this workspace. Uncheck an
+            additional role to remove it.
+          </p>
+          {additional.length > 0 && (
+            <fieldset className="grid gap-2">
+              <legend className="font-medium">
+                Additional roles ({additional.length})
+              </legend>
+              {additional.map((role) => (
+                <label className="flex gap-2" key={role.id}>
+                  <input
+                    type="checkbox"
+                    checked
+                    onChange={() =>
+                      changeAdditional(
+                        additional.filter((item) => item.id !== role.id),
+                      )
+                    }
+                  />
+                  {role.name}
+                </label>
+              ))}
+            </fieldset>
+          )}
+        </>
+      )}
       {error && <ErrorState error={error} />}
     </div>
   );

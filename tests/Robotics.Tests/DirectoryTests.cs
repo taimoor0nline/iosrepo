@@ -46,7 +46,7 @@ public sealed class DirectoryTests
         Assert.Equal(h.AdminId, detail.GetProperty("createdBy").GetGuid());
         Assert.Equal(h.AdminId, detail.GetProperty("updatedBy").GetGuid());
         Assert.Equal(user.GetProperty("version").GetGuid(), detail.GetProperty("version").GetGuid());
-        Assert.Equal(new[] { "createdAt", "createdBy", "displayName", "enabled", "id", "roleId", "roleName",
+        Assert.Equal(new[] { "additionalRoleIds", "additionalRoleNames", "createdAt", "createdBy", "displayName", "enabled", "id", "roleId", "roleName",
             "updatedAt", "updatedBy", "username", "version" },
             detail.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
         var roleDetail = await client.GetFromJsonAsync<JsonElement>($"{Root}/roles/{roleId}");

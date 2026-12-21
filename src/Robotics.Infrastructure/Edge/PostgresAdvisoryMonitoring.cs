@@ -15,7 +15,7 @@ using static Robotics.Infrastructure.Identity.PostgresLocalIdentity;
 namespace Robotics.Infrastructure.Edge;
 public sealed class PostgresAdvisoryMonitoring(NpgsqlDataSource source,RegistryDbContext db,TimeProvider clock,EmailOutboxWriter mail):IAdvisoryMonitoring
 {
-    private readonly IdentityWrite writes=new(source,clock);
+    private readonly IdentityWrite writes=new(source,clock,Permissions.AdvisoryManage);
     internal static async Task EvaluateAsync(NpgsqlConnection c,NpgsqlTransaction tx,DeviceIdentity device,ObservationInput sample,Guid observationId,DateTimeOffset observed,DateTimeOffset received,CancellationToken ct)
     {
         // Channel lock held by ingest. Evaluate only newer, fresh, good samples on the exact approved revision.
@@ -131,7 +131,7 @@ public sealed class PostgresAdvisoryMonitoring(NpgsqlDataSource source,RegistryD
     {
         if(!mail.Settings.Enabled)throw new EmailUnavailableException();
         await using var c=await source.OpenConnectionAsync(ct);await using var tx=await c.BeginTransactionAsync(ct);var now=clock.GetUtcNow();
-        await LockAdministratorAsync(c,tx,actor,now,ct);
+        await LockPermissionAsync(c,tx,actor,Permissions.AdvisoryManage,now,ct);
         await using var cmd=new NpgsqlCommand("""
           SELECT verified_email FROM identity_accounts WHERE organization_id=@org AND workspace_id=@work AND id=@actor AND enabled AND deleted_at IS NULL
           AND EXISTS(SELECT 1 FROM advisory_events WHERE organization_id=@org AND workspace_id=@work AND id=@event)

@@ -11,7 +11,7 @@ namespace Robotics.Infrastructure.Assets;
 
 public sealed class PostgresPilotWorkflow(NpgsqlDataSource source, TimeProvider clock) : IPilotWorkflow
 {
-    private readonly IdentityWrite writes = new(source, clock);
+    private readonly IdentityWrite writes = new(source, clock, Permissions.EngineeringManage);
 
     public async Task<PilotWorkflow> ReadAsync(SessionPrincipal actor, Guid projectId, CancellationToken ct)
     {
@@ -130,7 +130,7 @@ public sealed class PostgresPilotWorkflow(NpgsqlDataSource source, TimeProvider 
         var state = last?.State ?? "unregistered";
         var changed = (state is "submitted" or "documented") && snapshot != priorSnapshot;
         var blockers = PilotRules.Blockers(report,currentProfile,row.GetBoolean(3),changed,row.GetBoolean(4));
-        var active = currentProfile && report.ProjectLifecycle!="retired" && actor.HasPermission(Permissions.IdentityManage);
+        var active = currentProfile && report.ProjectLifecycle!="retired" && actor.HasPermission(Permissions.EngineeringManage);
         var actions = PilotRules.Allowed(state,active,report.ProjectLifecycle=="reviewed",last?.ActorId!=actor.ActorId,blockers);
         return (new PilotWorkflow(projectId,projectVersion,report.ProfileRevision,last?.Version,state,customer,
             support,actions,blockers,history.ToArray()),snapshot);

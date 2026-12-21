@@ -26,6 +26,8 @@ export default async function Page({
       "validation-evidence",
       "retrofit-handover",
 
+      "organizations",
+      "invitations",
       "users",
       "roles",
       "services",

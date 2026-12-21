@@ -178,7 +178,7 @@ export default function Engineering({ module }: { module: Module }) {
   const [kind, title] = engineeringModules[module];
   const root = "engineering/" + kind;
   const me = useIdentity(),
-    manage = me.permissions.includes("identity.manage");
+    manage = me.permissions.includes("engineering.manage");
   const [action, setAction] = useState<
     | "create"
     | "edit"

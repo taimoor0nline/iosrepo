@@ -58,11 +58,10 @@ public sealed class IntrospectedFederatedIdentity(HttpClient client,NpgsqlDataSo
         if(expires<=verified)return null;
         await using var account=new NpgsqlCommand("""
             SELECT 1 FROM identity_accounts a JOIN actors p USING(organization_id,workspace_id,id)
-            JOIN identity_roles r ON (r.organization_id,r.workspace_id,r.id)=(a.organization_id,a.workspace_id,a.role_id)
             WHERE a.organization_id=@org AND a.workspace_id=@work AND a.id=@actor AND a.enabled AND a.deleted_at IS NULL
-              AND p.kind=0 AND NOT (@manage=ANY(r.permissions))
+              AND p.kind=0 AND NOT (@manage=ANY(identity_permissions(a.organization_id,a.workspace_id,a.id)))
               AND NOT EXISTS(SELECT 1 FROM partner_accounts pa WHERE (pa.organization_id,pa.workspace_id,pa.account_id)=(a.organization_id,a.workspace_id,a.id))
-            FOR UPDATE OF a,r
+            FOR UPDATE OF a
             """,connection,tx);
         Scope(account,scope);account.Parameters.AddWithValue("actor",mapping.AccountId);account.Parameters.AddWithValue("manage",Permissions.IdentityManage);
         if(await account.ExecuteScalarAsync(ct) is null)return null;

@@ -56,7 +56,7 @@ properties. These controls do not sanitize arbitrary confidential free text.
 ## Version and access rules
 
 Use GET and POST on `/api/v1/equipment-profiles/{id}/oem`. Read access
-requires an internal registry reader. Changes also require `identity.manage`.
+requires an internal registry reader. Changes also require `engineering.manage`.
 Use the returned `profileRevision` and `version` on every change. A stale
 request returns HTTP 409. Refresh before reviewing the next action. The
 registry returns current records plus the ten most recent closed revisions.

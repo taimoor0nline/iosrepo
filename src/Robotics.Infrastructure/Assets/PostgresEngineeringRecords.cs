@@ -14,7 +14,7 @@ using static Robotics.Infrastructure.Identity.PostgresLocalIdentity;
 namespace Robotics.Infrastructure.Assets;
 public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryDbContext db,TimeProvider clock,IRobotModels models):IEngineeringRecords
 {
-    private readonly IdentityWrite writes=new(source,clock);
+    private readonly IdentityWrite writes=new(source,clock,Permissions.EngineeringManage);
     private IQueryable<EngineeringEntry> Rows(RecordScope scope,string kind)=>db.Database.SqlQueryRaw<EngineeringEntry>("""
       SELECT e.id AS "Id",e.kind AS "Kind",e.project_id AS "ProjectId",p.code AS "ProjectCode",e.profile_id AS "ProfileId",e.profile_revision AS "ProfileRevision",
       e.code AS "Code",e.name AS "Name",e.reference AS "Reference",e.detail AS "Detail",e.category AS "Category",e.quantity AS "Quantity",
