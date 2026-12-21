@@ -54,6 +54,8 @@ for service in api web engine; do
   [[ -n "$user" && "$user" != root && "$user" != 0 ]]
   docker inspect --format '{{json .HostConfig.CapDrop}}' "$id" | grep -qi '"ALL"'
 done
+python3 deploy/check_release.py --mode standalone > "$temp_dir/standalone.json"
+python3 deploy/check_release.py --mode standalone --expect "$temp_dir/standalone.json" >/dev/null
 # Schema + known row exercise: restore the actual migrated database plus a
 # sentinel into a fresh target; no operation points at a non-disposable DB.
 "${compose[@]}" exec -T db psql -v ON_ERROR_STOP=1 -U axonforge -d axonforge -c "CREATE TABLE release_smoke (value text NOT NULL); INSERT INTO release_smoke VALUES ('recovery-fixture');"
@@ -61,6 +63,12 @@ mkdir -m 700 "$temp_dir/backups"
 dump=$(bash deploy/backup.sh "$temp_dir/backups")
 test -s "$dump"
 test "$(stat -c %a "$dump")" = 600
+test "$(stat -c %a "$dump.sha256")" = 600
+bash deploy/verify-backup.sh "$dump"
+if AXONFORGE_BACKUP_SHA256=$(printf '%064d' 0) bash deploy/restore-disposable.sh "$dump" axonforge_restore_rejected; then
+  echo "Wrong external backup checksum accepted" >&2
+  exit 1
+fi
 bash deploy/restore-disposable.sh "$dump" axonforge_restore_ci
 restored=$("${compose[@]}" exec -T db psql -v ON_ERROR_STOP=1 -U axonforge -d axonforge_restore_ci -Atc 'SELECT value FROM release_smoke')
 test "$restored" = recovery-fixture
@@ -78,10 +86,12 @@ integrated=(docker compose -f deploy/compose.yaml -f deploy/compose.integrated.y
 "${integrated[@]}" config --quiet
 "${integrated[@]}" up -d --force-recreate api web
 for i in $(seq 1 90); do
-  if curl --max-time 3 -fsS http://127.0.0.1:5080/health/ready >/dev/null 2>&1; then break; fi
+  if curl --max-time 3 -fsS http://127.0.0.1:5080/health/ready >/dev/null 2>&1 &&
+     curl --max-time 3 -fsS http://127.0.0.1:3000/login >/dev/null 2>&1; then break; fi
   sleep 1
 done
 curl -fsS http://127.0.0.1:5080/health/ready | grep -q '"ready"'
+python3 deploy/check_release.py --mode integrated > "$temp_dir/integrated.json"
 "${integrated[@]}" run --rm --no-deps \
   -e AXONFORGE_BOOTSTRAP_ORG=11111111-1111-4111-8111-111111111111 \
   -e AXONFORGE_BOOTSTRAP_WORKSPACE=22222222-2222-4222-8222-222222222222 \

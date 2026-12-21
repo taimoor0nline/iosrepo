@@ -1,0 +1,93 @@
+import importlib.util
+import subprocess
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location("check_release", Path(__file__).resolve().parents[2] / "deploy/check_release.py")
+release = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(release)
+
+
+def fixture():
+    rows = {}
+    for i, service in enumerate(release.SERVICES):
+        rows[service] = {
+            "status": "exited" if service == "migrate" else "running",
+            "exitCode": 0, "image": "sha256:" + str(i if service != "migrate" else release.SERVICES.index("api")) * 64,
+            "ports": {}, "user": "app", "capDrop": ["ALL"], "readOnly": service == "engine",
+            "mounts": {}, "network": "private", "privileged": False
+        }
+    for service, port, host_port in (("api", "8080", "5080"), ("web", "3000", "3000")):
+        rows[service]["ports"] = {port + "/tcp": [{"HostIp": "127.0.0.1", "HostPort": host_port}]}
+    return rows
+
+
+class DeployTests(unittest.TestCase):
+    def test_integrated_and_standalone_modes(self):
+        services = fixture()
+        images = release.check_services(services, "standalone")
+        self.assertEqual(set(images), set(services))
+        with self.assertRaises(ValueError):
+            release.check_services(services, "integrated")
+        services["api"]["mounts"][release.INTEGRATIONS] = False
+        self.assertEqual(images, release.check_services(services, "integrated"))
+        with self.assertRaises(ValueError):
+            release.check_services(services, "standalone")
+        services["api"]["mounts"][release.INTEGRATIONS] = True
+        with self.assertRaises(ValueError):
+            release.check_services(services, "integrated")
+
+    def test_runtime_drift_rejected(self):
+        for service, change in (("migrate", {"exitCode": 2}), ("engine", {"readOnly": False}),
+                                ("api", {"ports": {}}), ("web", {"privileged": True}), ("api", {"user": "0:0"}),
+                                ("engine", {"network": "host"}), ("web", {"capDrop": []}),
+                                ("db", {"ports": {"5432/tcp": [{"HostIp": "0.0.0.0"}]}}),
+                                ("api", {"image": "sha256:" + "f" * 64}), ("web", {"status": "restarting"})):
+            services = fixture()
+            services[service].update(change)
+            with self.subTest(service=service, change=change), self.assertRaises(ValueError):
+                release.check_services(services, "standalone")
+
+    def test_replay_checks_image_and_mode(self):
+        rows = fixture()
+        with patch.object(release, "inspect_services", return_value=rows), patch.object(release, "check_http"):
+            expected = release.check("standalone", None)
+            self.assertEqual(expected["images"], release.check("standalone", expected)["images"])
+            self.assertEqual("requires-independent-approval", expected["productionRelease"])
+            for key, value in [("mode", "integrated"), ("images", {}), ("state", "blocked")]:
+                with self.assertRaises(ValueError):
+                    release.check("standalone", expected | {key: value})
+            rows["web"]["image"] = "sha256:" + "e" * 64
+            with self.assertRaises(ValueError):
+                release.check("standalone", expected)
+
+    def test_http_health_redirect_and_wrong_status_rejected(self):
+        with patch.object(release, "get_local") as get:
+            get.side_effect = [(200, {"cache-control": "no-store", "x-content-type-options": "nosniff",
+                                      "content-security-policy": "frame-ancestors 'none'"}, b'{"status":"live"}'),
+                               (503, {}, b'{"status":"ready"}')]
+            with self.assertRaises(ValueError):
+                release.check_http()
+            get.side_effect = [(302, {}, b"")]
+            with self.assertRaises(ValueError):
+                release.check_http()
+
+    def test_http_requires_anonymous_denial_and_secure_login(self):
+        headers = {"cache-control": "no-store", "x-content-type-options": "nosniff",
+                   "content-security-policy": "frame-ancestors 'none'"}
+        health = [(200, headers, b'{"status":"live"}'), (200, headers, b'{"status":"ready"}')]
+        login = {"strict-transport-security": "max-age=31536000", "content-security-policy": "script-src 'nonce-abc'"}
+        with patch.object(release, "get_local") as get:
+            get.side_effect = health + [(401, {}, b""), (200, login, b"")]
+            release.check_http()
+            for code, web in [(200, login), (401, {}), (401, {"strict-transport-security": "max-age=31536000"})]:
+                get.side_effect = health + [(code, {}, b""), (200, web, b"")]
+                with self.assertRaises(ValueError):
+                    release.check_http()
+
+    def test_docker_error_is_sanitized(self):
+        with patch.object(release.subprocess, "run", side_effect=subprocess.CalledProcessError(1, ["docker"], stderr="secret")):
+            with self.assertRaises(ValueError) as exc:
+                release.inspect_services("standalone")
+            self.assertNotIn("secret", str(exc.exception))

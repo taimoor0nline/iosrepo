@@ -2,19 +2,22 @@
 set -euo pipefail
 umask 077
 : "${1:?Usage: bash deploy/backup.sh /absolute/private/backup-dir}"
-dest="$1"
-[[ "$dest" = /* && -d "$dest" ]] || { echo "Provide an existing absolute private backup directory" >&2; exit 2; }
-# The directory itself must be private, not merely each newly created file.
-mode=$(stat -c %a -- "$dest")
-[[ -O "$dest" && ! -L "$dest" && "$mode" =~ ^[0-7]{3,4}$ && $((8#$mode & 077)) -eq 0 ]] || { echo "Backup directory must be owned by the caller, private and not a symbolic link" >&2; exit 2; }
-compose=(docker compose -f "$(dirname "$0")/compose.yaml")
+here=$(dirname "$0")
+source "$here/backup-integrity.sh"
+dest=${1%/}
+private_directory "$dest" || { echo "Provide an absolute private directory owned by the caller" >&2; exit 2; }
+compose=(docker compose -f "$here/compose.yaml")
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 out="$dest/axonforge-$stamp.dump"
-[[ ! -e "$out" ]] || { echo "Backup already exists" >&2; exit 2; }
-tmp=$(mktemp "$dest/.axonforge-$stamp.XXXXXX")
-trap 'rm -f -- "$tmp"' EXIT
-"${compose[@]}" exec -T db pg_dump -U axonforge -d axonforge -Fc >"$tmp"
-"${compose[@]}" exec -T db pg_restore --list <"$tmp" >/dev/null
-# hard link creates the final file exclusively, never overwriting a prior backup
-ln -- "$tmp" "$out"
-echo "$out"
+tmp=$(mktemp -d "$dest/.axonforge-$stamp.XXXXXX")
+trap 'rm -f -- "$tmp/archive" "$tmp/digest"; rmdir -- "$tmp"' EXIT
+"${compose[@]}" exec -T db pg_dump -U axonforge -d axonforge -Fc >"$tmp/archive"
+test -s "$tmp/archive"
+"${compose[@]}" exec -T db pg_restore --list <"$tmp/archive" >/dev/null
+sha256sum <"$tmp/archive" | cut -d' ' -f1 >"$tmp/digest"
+# Publish the dump last, exclusively. An interrupted operation can leave
+# an orphan checksum but cannot publish an unchecked or partial archive.
+[[ ! -e "$out" && ! -L "$out" ]] || { echo "Backup already exists" >&2; exit 2; }
+ln -T -- "$tmp/digest" "$out.sha256"
+ln -T -- "$tmp/archive" "$out"
+printf '%s\n' "$out"
