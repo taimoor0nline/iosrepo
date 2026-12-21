@@ -114,3 +114,5 @@ live provider setup and customer acceptance remain open.
 | INT-01–02 | [Provider setup](planning/provider-setup.md) and [usage reconciliation](planning/coreplatform-usage-reconciliation.md) | Tenant-scoped credentials, real receipts and independent financial reconciliation |
 | INT-11–12 | [Opt-in Studio result import](planning/simvora-result-exchange.md) into draft SIL evidence | Studio provider with results enabled, migration, linked accounts and owner release |
 | INT-23–24 | Pilot review now detects OEM approval changes | Recheck documentation after an OEM revision changes |
+
+[INT-01 through INT-25 simulator validation, 21 December 2026](planning/int01-int25-simulator-validation.md) records the local checks and remaining acceptance work.

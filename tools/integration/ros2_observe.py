@@ -48,6 +48,7 @@ def main():
     # Validate configuration before starting the subscriber.
     envelope(0.0, args.unit, "uncertain", dt.datetime.now(dt.timezone.utc))
     import rclpy
+    from rclpy.executors import ExternalShutdownException
     from rclpy.node import Node
     from rclpy.qos import QoSProfile, ReliabilityPolicy, DurabilityPolicy
     from std_msgs.msg import Float64
@@ -64,19 +65,27 @@ def main():
             subscription = node.create_subscription(Float64, args.topic, receive, QoSProfile(
                 depth=1, reliability=ReliabilityPolicy.BEST_EFFORT,
                 durability=DurabilityPolicy.VOLATILE))
-        rclpy.spin_once(node, timeout_sec=remaining)
+        try:
+            rclpy.spin_once(node, timeout_sec=remaining)
+        except RuntimeError:
+            # SIGTERM can invalidate the context as the executor builds its
+            # wait set. Preserve real callback errors while ROS is running.
+            if rclpy.ok():
+                raise
+            raise ExternalShutdownException() from None
+        if not rclpy.ok():
+            raise ExternalShutdownException()
 
     try:
         watch(process, args.unit, args.source_kind, args.timeout)
     except TimeoutError as error:
         print(str(error), file=sys.stderr)
         return 1
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
         node.destroy_node()
-        if rclpy.ok():
-            rclpy.shutdown()
+        rclpy.try_shutdown()
 
 
 if __name__ == "__main__":

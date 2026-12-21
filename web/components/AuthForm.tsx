@@ -51,6 +51,96 @@ export default function AuthForm({
     }
   }
   return (
+    <AuthFrame>
+      <form onSubmit={submit} className="panel grid gap-4 p-6">
+        <h2 className="text-xl font-semibold">
+          {forgot ? "Forgot password" : reset ? "Reset password" : "Sign in"}
+        </h2>
+        {error && <ErrorState error={error} />}
+        {reset ? (
+          <Field label="Recovery token">
+            <input
+              required
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              autoComplete="off"
+            />
+          </Field>
+        ) : (
+          <Field label="Username">
+            <input
+              required
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              autoComplete="username"
+            />
+          </Field>
+        )}
+        {!forgot && (
+          <Field label={reset ? "New password" : "Password"}>
+            <input
+              required
+              type="password"
+              minLength={reset ? 15 : undefined}
+              maxLength={128}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete={reset ? "new-password" : "current-password"}
+            />
+          </Field>
+        )}
+        {requested && (
+          <p role="status">
+            If email recovery is available for your account, a recovery code
+            will be sent to your verified address.
+          </p>
+        )}
+        <button className="btn btn-primary" disabled={busy || requested}>
+          {busy
+            ? "Please wait…"
+            : forgot
+              ? "Request recovery code"
+              : reset
+                ? "Reset password"
+                : "Sign in"}
+        </button>
+        {sso && !forgot && !reset && (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              // The OAuth authorization endpoint requires a full document navigation.
+              // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+              window.location.assign("/api/sso/start");
+            }}
+          >
+            Sign in with organization SSO
+          </button>
+        )}
+        <Link
+          className="text-accent underline"
+          href={reset || forgot ? "/login" : "/forgot"}
+        >
+          {reset || forgot ? "Return to sign in" : "Forgot password"}
+        </Link>
+        {!reset && (
+          <Link className="text-accent underline" href="/reset">
+            Use a recovery token
+          </Link>
+        )}
+        {reset && (
+          <p className="text-xs text-muted">
+            Use the token sent to your verified email or issued by your
+            administrator.
+          </p>
+        )}
+      </form>
+    </AuthFrame>
+  );
+}
+
+export function AuthFrame({ children }: { children: React.ReactNode }) {
+  return (
     <main className="min-h-dvh grid place-items-center p-5">
       <div className="w-full max-w-sm">
         <div className="mb-8">
@@ -60,89 +150,7 @@ export default function AuthForm({
           <h1 className="text-3xl font-bold">AxonForge</h1>
           <p className="text-muted">Industrial robotics and edge automation</p>
         </div>
-        <form onSubmit={submit} className="panel grid gap-4 p-6">
-          <h2 className="text-xl font-semibold">
-            {forgot ? "Forgot password" : reset ? "Reset password" : "Sign in"}
-          </h2>
-          {error && <ErrorState error={error} />}
-          {reset ? (
-            <Field label="Recovery token">
-              <input
-                required
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                autoComplete="off"
-              />
-            </Field>
-          ) : (
-            <Field label="Username">
-              <input
-                required
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                autoComplete="username"
-              />
-            </Field>
-          )}
-          {!forgot && (
-            <Field label={reset ? "New password" : "Password"}>
-              <input
-                required
-                type="password"
-                minLength={reset ? 15 : undefined}
-                maxLength={128}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete={reset ? "new-password" : "current-password"}
-              />
-            </Field>
-          )}
-          {requested && (
-            <p role="status">
-              If email recovery is available for your account, a recovery code
-              will be sent to your verified address.
-            </p>
-          )}
-          <button className="btn btn-primary" disabled={busy || requested}>
-            {busy
-              ? "Please wait…"
-              : forgot
-                ? "Request recovery code"
-                : reset
-                  ? "Reset password"
-                  : "Sign in"}
-          </button>
-          {sso && !forgot && !reset && (
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                // The OAuth authorization endpoint requires a full document navigation.
-                // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-                window.location.assign("/api/sso/start");
-              }}
-            >
-              Sign in with organization SSO
-            </button>
-          )}
-          <Link
-            className="text-accent underline"
-            href={reset || forgot ? "/login" : "/forgot"}
-          >
-            {reset || forgot ? "Return to sign in" : "Forgot password"}
-          </Link>
-          {!reset && (
-            <Link className="text-accent underline" href="/reset">
-              Use a recovery token
-            </Link>
-          )}
-          {reset && (
-            <p className="text-xs text-muted">
-              Use the token sent to your verified email or issued by your
-              administrator.
-            </p>
-          )}
-        </form>
+        {children}
       </div>
     </main>
   );

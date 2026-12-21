@@ -116,7 +116,10 @@ try {
     } catch {}
     await new Promise((r) => setTimeout(r, 1000));
   }
-  browser = await chromium.launch({ headless: true });
+  browser = await chromium.launch({
+    headless: true,
+    executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || undefined,
+  });
   const page = await browser.newPage();
   await page.goto(origin + "/api/sso/callback?state=bad&code=bad");
   await page
@@ -127,6 +130,11 @@ try {
   await page
     .getByRole("button", { name: "Sign in with organization SSO" })
     .click();
+  await page.getByRole("link", { name: "Continue to AxonForge" }).waitFor();
+  const landing = new URL(page.url());
+  assert.equal(landing.pathname, "/login");
+  assert.equal(landing.search, "?sso=continue");
+  await page.reload();
   await page.getByRole("link", { name: "Continue to AxonForge" }).waitFor();
   assert.equal(exchangeCount, 1);
   assert.ok(!(await page.content()).includes(access));

@@ -54,16 +54,33 @@ start_api() {
   cat /tmp/axonforge-e2e-api.log >&2
   return 1
 }
+studio_spec=e2e/simvora-provider.spec.ts
+configure_studio_fixture() {
+  # Only this cohort may use the local HTTP provider. Its token never reaches Next.
+  export DOTNET_ENVIRONMENT=Development ASPNETCORE_ENVIRONMENT=Development
+  export Simvora__Enabled=true Simvora__ResultsEnabled=true Simvora__AllowLoopbackFixture=true
+  export Simvora__BaseUrl=http://127.0.0.1:5189
+  export Simvora__Mappings__0__OrganizationId="$AXONFORGE_BOOTSTRAP_ORG"
+  export Simvora__Mappings__0__WorkspaceId="$AXONFORGE_BOOTSTRAP_WORKSPACE"
+  export Simvora__Mappings__0__ProviderWorkspaceId=33333333-3333-4333-8333-333333333333
+  export Simvora__Mappings__0__ExternalOrganizationId=studio-fixture
+  export Simvora__Mappings__0__TokenFile="$signing_dir/provider"
+  openssl rand -hex 32 > "$signing_dir/provider"
+}
 if (( $# )); then
+  if [[ "$*" == *simvora-provider.spec.ts* ]]; then configure_studio_fixture; fi
   start_api
   npx playwright test "$@"
 else
-  mapfile -t specs < <(find e2e -maxdepth 1 -name '*.spec.ts' -print | sort)
+  mapfile -t specs < <(find e2e -maxdepth 1 -name '*.spec.ts' ! -path "$studio_spec" -print | sort)
   result=0
   for ((i=0; i<${#specs[@]}; i+=6)); do
     start_api
     npx playwright test --output="test-results/cohort-$((i/6+1))" "${specs[@]:i:6}" || result=1
     stop_api
   done
+  configure_studio_fixture
+  start_api
+  npx playwright test --output=test-results/studio "$studio_spec" || result=1
   exit "$result"
 fi
