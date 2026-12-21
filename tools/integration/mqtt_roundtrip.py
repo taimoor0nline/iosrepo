@@ -26,7 +26,8 @@ def main():
         broker_conf.write_text(f"listener {port} 127.0.0.1\nallow_anonymous true\npersistence false\n")
         broker = subprocess.Popen(["mosquitto", "-c", str(broker_conf)],
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        subscriber = mqtt.Client(client_id="axonforge-fixture-reader", protocol=mqtt.MQTTv311)
+        options = {"callback_api_version": mqtt.CallbackAPIVersion.VERSION2} if hasattr(mqtt, "CallbackAPIVersion") else {}
+        subscriber = mqtt.Client(client_id="axonforge-fixture-reader", protocol=mqtt.MQTTv311, **options)
         topic = "axonforge/fixture/scalar"
         subscribed = threading.Event()
         received = threading.Event()
@@ -59,11 +60,13 @@ def main():
                 "topic":topic, "clientId":"axonforge-fixture-relay", "unit":"m/s", "minIntervalSeconds":1}))
             config.chmod(0o600)
             command = [sys.executable, str(Path(__file__).with_name("mqtt_relay.py")), "--config", str(config)]
-            payload = envelope(12.5, "m/s", "uncertain", dt.datetime.now(dt.timezone.utc))
+            stamp = dt.datetime.now(dt.timezone.utc)
+            payload = envelope(12.5, "m/s", "uncertain", stamp, "fixture")
             subprocess.run(command, input=payload+"\n", text=True, check=True, timeout=15)
             assert received.wait(5)
             assert len(messages)==1
-            assert messages[0] == (topic, payload.encode(), 1, False)
+            expected = envelope(12.5, "m/s", "uncertain", stamp)
+            assert messages[0] == (topic, expected.encode(), 1, False)
             bad = subprocess.run(command, input=payload.replace("uncertain","good")+"\n", text=True, timeout=15)
             assert bad.returncode != 0
             assert len(messages)==1

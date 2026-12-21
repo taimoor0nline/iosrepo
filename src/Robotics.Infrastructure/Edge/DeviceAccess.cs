@@ -7,6 +7,24 @@ namespace Robotics.Infrastructure.Edge;
 // revocation cannot race the credential check and subsequent operation.
 internal static class DeviceAccess
 {
+    // The local collectors cannot distinguish two approved mappings for the same
+    // protocol/signal. Exclude ambiguous legacy pairs as well as preventing new
+    // ones during approval. Lock a copied mapping's target approval through ingest.
+    internal const string EligibleMapping = """
+        NOT EXISTS (
+          SELECT 1 FROM observation_channels other
+          WHERE (other.organization_id,other.workspace_id,other.gateway_id,other.protocol,other.source_ref)
+            = (ch.organization_id,ch.workspace_id,ch.gateway_id,ch.protocol,ch.source_ref)
+            AND other.lifecycle='approved' AND other.id<>ch.id
+        )
+        AND (ch.template_target_profile_id IS NULL OR EXISTS (
+          SELECT 1 FROM equipment_profiles p
+          WHERE (p.organization_id,p.workspace_id,p.asset_id,p.id,p.approved_revision)
+            = (ch.organization_id,ch.workspace_id,ch.asset_id,ch.template_target_profile_id,ch.template_target_profile_revision)
+            AND p.lifecycle='approved' FOR SHARE OF p
+        ))
+        """;
+
     internal static async Task<DeviceIdentity?> AuthenticateAsync(NpgsqlConnection c,NpgsqlTransaction tx,string? token,CancellationToken ct)
     {
         if(PostgresEdgeRegistry.Digest(token,"ad_") is not { } digest) return null;

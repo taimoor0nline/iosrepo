@@ -25,6 +25,8 @@ class OpcUaTests(unittest.TestCase):
         self.assertEqual(validate_config(FIXTURE), FIXTURE)
         measured = {**FIXTURE, "sourceKind": "measured", "endpoint": "opc.tcp://192.0.2.5:4840", "security": SECURITY}
         self.assertEqual(validate_config(measured), measured)
+        with self.assertRaises(ValueError):
+            validate_config({**measured, "endpoint": "opc.tcp://[::ffff:224.0.0.1]:4840"})
         self.assertEqual(validate_config({**FIXTURE, "security": SECURITY})["security"], SECURITY)
         for changes in ({"sourceKind": "measured"}, {"endpoint": "opc.tcp://192.0.2.5:4840"},
                         {"endpoint": "opc.tcp://user:password@127.0.0.1:4840"}, {"endpoint": "opc.tcp://localhost:4840"},
@@ -50,8 +52,18 @@ class OpcUaTests(unittest.TestCase):
     def test_numeric_scalar_uses_receipt_time_without_quality_upgrade(self):
         result = json.loads(normalize_value(value(), FIXTURE, NOW))
         self.assertEqual(result, {"observedAt": "2026-01-01T00:00:00.000000Z", "value": 12.5,
-                                  "quality": "uncertain", "unit": "Cel"})
+                                  "quality": "uncertain", "unit": "Cel", "sourceKind": "fixture"})
         self.assertEqual(json.loads(normalize_value(value(42, "Int32", stamp=None), FIXTURE, NOW))["value"], 42)
+
+    def test_measured_node_requires_a_fresh_source_time_and_marks_local_provenance(self):
+        measured = {**FIXTURE, "sourceKind": "measured", "security": SECURITY}
+        with self.assertRaises(ValueError):
+            normalize_value(value(stamp=None), measured, NOW)
+        source = NOW - dt.timedelta(seconds=2)
+        self.assertEqual(json.loads(normalize_value(value(stamp=source), measured, NOW))["sourceKind"], "measured")
+        self.assertIsNone(normalize_value(value(stamp=source), measured, NOW, previous_source=source))
+        with self.assertRaises(ValueError):
+            normalize_value(value(stamp=source), measured, NOW, previous_source=NOW)
 
     def test_rejects_non_scalar_bad_stale_and_lossy_values(self):
         for bad in (value(True, "Boolean"), value(1, "Boolean"), value([1], "Double"),

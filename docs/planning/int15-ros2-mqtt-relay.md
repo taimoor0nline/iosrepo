@@ -16,6 +16,15 @@ python3 tools/integration/ros2_observe.py --topic /approved/scalar --unit m/s | 
   python3 tools/integration/mqtt_relay.py --config /private/relay.json
 ```
 
-No automatic source classification is implied: the operator must use a fixture channel for any simulated ROS publisher and a measured channel only for an approved physical source. Use the platform's existing signed channel and MQTT subscriber mapping. The local pipeline/service account owns source trust; do not accept stdin from a browser or untrusted network. Samples must be fresh, explicit UTC receipt-time and uncertain quality. The relay throttles to the configured interval and stops on malformed/stale input or unavailable broker receipt. It does not claim reliable delivery before the Edge Gateway has received and durably queued a sample. Supervisors must surface relay failures and use the existing approved deployment/credential-rotation procedure.
+The default ROS output includes local `sourceKind` set to `fixture`. Use that
+setting for every simulated publisher. For a site-approved physical source,
+run the subscriber with `--source-kind measured` and supply a matching relay
+configuration. The relay checks local source kind before removing it from the
+outgoing MQTT payload. A label cannot authenticate the source. The subscriber
+stops after 30 seconds without valid scalar data. Set `--timeout` between 1 and
+3600 seconds to suit the approved publication interval. Invalid values cannot
+extend the timeout.
+
+Use the platform's existing signed channel and MQTT subscriber mapping. The local pipeline/service account owns source trust; do not accept stdin from a browser or untrusted network. Samples must be fresh, explicit UTC receipt-time and uncertain quality. The relay throttles to the configured interval and stops on malformed/stale input or unavailable broker receipt. It does not claim reliable delivery before the Edge Gateway has received and durably queued a sample. Supervisors must surface relay failures and use the existing approved deployment/credential-rotation procedure.
 
 Unit tests check config, private files, timestamp/quality/unit, duplicate fields and sampling interval. Local ROS and disposable broker CI fixtures test the components independently. Site DDS/SROS2 policy, TLS broker/ACL and actual device interoperability remain acceptance tasks.

@@ -53,7 +53,9 @@ def validate_config(config):
     if not isinstance(config, dict) or not required <= config.keys() or config.keys() - (required | optional):
         raise ValueError("Invalid local relay configuration")
     host = ipaddress.ip_address(config["host"])
-    if host.is_unspecified or host.is_multicast or not isinstance(config["host"], str):
+    if (host.is_unspecified or host.is_multicast or not isinstance(config["host"], str)
+            or "%" in config["host"] or getattr(host, "ipv4_mapped", None) is not None
+            or host == ipaddress.ip_address("255.255.255.255")):
         raise ValueError("Use an approved broker IP")
     if type(config["port"]) is not int or not 1 <= config["port"] <= 65535:
         raise ValueError("Invalid broker port")
@@ -77,40 +79,54 @@ def validate_config(config):
     return config
 
 
-def normalize(line, unit, now):
+def _prepare(line, unit, now, source_kind):
     if len(line) > 1024:
         raise ValueError("Observation exceeds broker limit")
     value = strict_json(line)
-    if not isinstance(value, dict) or set(value) != {"observedAt", "value", "quality", "unit"}:
+    if not isinstance(value, dict):
+        raise ValueError("Unexpected observation shape")
+    # Untagged legacy producers may only feed a disposable fixture. Remove the
+    # local pipe tag after validation to preserve the Rust broker wire format.
+    if source_kind not in ("fixture", "measured") or value.pop("sourceKind", "fixture") != source_kind:
+        raise ValueError("Local source provenance does not match the relay")
+    if set(value) != {"observedAt", "value", "quality", "unit"}:
         raise ValueError("Unexpected observation shape")
     if value["unit"] != unit or value["quality"] != "uncertain":
-        raise ValueError("ROS scalar unit/quality mismatch")
+        raise ValueError("Scalar unit/quality mismatch")
     stamp = value["observedAt"]
-    if not isinstance(stamp, str) or not stamp.endswith("Z"):
+    if not isinstance(stamp, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?Z", stamp):
         raise ValueError("Expected explicit UTC receipt time")
     received = dt.datetime.fromisoformat(stamp[:-1] + "+00:00")
     if received > now + dt.timedelta(seconds=1) or received < now - dt.timedelta(seconds=5):
         raise ValueError("Stale or future observation")
-    return envelope(value["value"], unit, "uncertain", received)
+    return envelope(value["value"], unit, "uncertain", received), received
+
+
+def normalize(line, unit, now, source_kind="fixture"):
+    return _prepare(line, unit, now, source_kind)[0]
 
 
 def relay(stream, config, publish, clock=time.monotonic, utc=lambda: dt.datetime.now(dt.timezone.utc)):
     last = None
+    last_received = None
+    interval = dt.timedelta(seconds=config["minIntervalSeconds"])
     while line := stream.readline(1026):
         if not line.endswith(b"\n") or len(line) > 1025:
             raise ValueError("Expected a bounded newline-delimited observation")
-        payload = normalize(line[:-1], config["unit"], utc())
+        payload, received = _prepare(line[:-1], config["unit"], utc(), config["sourceKind"])
         current = clock()
-        if last is not None and current - last < config["minIntervalSeconds"]:
+        if last is not None and (current - last < config["minIntervalSeconds"] or received - last_received < interval):
             continue
         publish(payload)
-        last = clock()
+        last, last_received = clock(), received
 
 
 def run(config, stream):
     import paho.mqtt.client as mqtt
+    # Distribution packages still ship Paho 1.x without callback versioning.
+    options = {"callback_api_version": mqtt.CallbackAPIVersion.VERSION2} if hasattr(mqtt, "CallbackAPIVersion") else {}
     client = mqtt.Client(client_id=config["clientId"], protocol=mqtt.MQTTv311,
-                         clean_session=True, reconnect_on_failure=False)
+                         clean_session=True, reconnect_on_failure=False, **options)
     client.max_queued_messages_set(1)
     client.max_inflight_messages_set(1)
     if config["sourceKind"] == "measured":
