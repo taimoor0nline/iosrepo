@@ -249,6 +249,32 @@ jobs:
           path: /tmp/axonforge-embedded-build/
           if-no-files-found: error
 
+  reference-firmware:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        board: [esp32c3, pico, nucleo_f401re]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check platformio==6.1.18
+      - run: pio run -d firmware/observer -e ${{ matrix.board }}
+      - name: Record build and dependency evidence
+        run: |
+          pio pkg list -d firmware/observer -e ${{ matrix.board }} > firmware-dependencies.txt
+          sha256sum firmware/observer/.pio/build/${{ matrix.board }}/firmware.elf > firmware-sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reference-firmware-${{ matrix.board }}-evidence
+          path: |
+            firmware-dependencies.txt
+            firmware-sha256.txt
+          if-no-files-found: error
+
   desktop-agent:
     strategy:
       fail-fast: false
