@@ -18,6 +18,7 @@ public sealed class R10SimvoraTests
     {
         const string workspace="studio-fixture";
         const string token="fixture.catalog.bearer-only";
+        var acceptedToken=token;
         var tokenFile=Path.GetTempFileName();
         await File.WriteAllTextAsync(tokenFile,token);
         try
@@ -29,14 +30,14 @@ public sealed class R10SimvoraTests
             provider.MapGet("/api/integration/v1/provider/capabilities",(HttpContext ctx)=>
             {
                 called++;
-                Assert.Equal("Bearer "+token,ctx.Request.Headers.Authorization.ToString());
+                Assert.Equal("Bearer "+acceptedToken,ctx.Request.Headers.Authorization.ToString());
                 Assert.False(ctx.Request.Headers.ContainsKey("Cookie"));
                 return Results.Ok(new {schemaVersion=1,workspaceId=wrongScope?"foreign":workspace,catalog=entitled,launch=true,results=false});
             });
             provider.MapGet("/api/integration/v1/provider/catalog",(HttpContext ctx)=>
             {
                 called++;
-                Assert.Equal("Bearer "+token,ctx.Request.Headers.Authorization.ToString());
+                Assert.Equal("Bearer "+acceptedToken,ctx.Request.Headers.Authorization.ToString());
                 if(redirect)return Results.Redirect("/unexpected");
                 if(reject)return Results.Unauthorized();
                 search=ctx.Request.Query["search"];
@@ -81,7 +82,20 @@ public sealed class R10SimvoraTests
 
             entitled=false;
             Assert.Equal("not-entitled",(await Read(await h.Client.GetAsync(Root+"/capabilities"))).GetProperty("state").GetString());
+            count=called;
+            Assert.Equal(HttpStatusCode.ServiceUnavailable,(await h.Client.GetAsync(Root+"/catalog")).StatusCode);
+            Assert.Equal(count+1,called); // only capabilities, never catalog
             entitled=true;
+            // Replace the local token between requests without restarting the API.
+            acceptedToken="fixture.catalog.rotated-bearer";
+            var rotatedFile=tokenFile+".next";
+            try
+            {
+                await File.WriteAllTextAsync(rotatedFile,acceptedToken);
+                File.Move(rotatedFile,tokenFile,true);
+                Assert.Equal(HttpStatusCode.OK,(await h.Client.GetAsync(Root+"/catalog")).StatusCode);
+            }
+            finally { File.Delete(rotatedFile); }
             wrongScope=true;
             Assert.Equal(HttpStatusCode.BadGateway,(await h.Client.GetAsync(Root+"/capabilities")).StatusCode);
             Assert.Equal(HttpStatusCode.BadGateway,(await h.Client.GetAsync(Root+"/catalog")).StatusCode);

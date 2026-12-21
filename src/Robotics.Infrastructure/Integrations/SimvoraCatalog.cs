@@ -17,18 +17,20 @@ public sealed class SimvoraCatalog(HttpClient client, SimvoraSettings settings) 
         if (!settings.Enabled) return new("disabled", false);
         var mapping = settings.For(scope);
         if (mapping is null) return new("unmapped", false);
-        var envelope = await GetAsync<Capability>(mapping, Root + "capabilities", ct);
-        Verify(envelope.SchemaVersion, envelope.WorkspaceId, mapping);
-        if (envelope.Catalog is null) throw new SimvoraProtocolException();
-        return envelope.Catalog.Value ? new("available", true) : new("not-entitled", false);
+        var token = await ReadTokenAsync(mapping.TokenFile, ct);
+        return await CatalogAllowedAsync(mapping, token, ct) ? new("available", true) : new("not-entitled", false);
     }
 
     public async Task<SimvoraCatalogPage> ReadAsync(RecordScope scope, SimvoraQuery query, CancellationToken ct)
     {
         var mapping = settings.For(scope) ?? throw new SimvoraUnavailableException();
+        // A direct client request cannot skip the provider's capability decision.
+        // Keep the same mounted token for both calls, even during rotation.
+        var token = await ReadTokenAsync(mapping.TokenFile, ct);
+        if (!await CatalogAllowedAsync(mapping, token, ct)) throw new SimvoraUnavailableException();
         var path = Root + "catalog?page=" + query.Page + "&size=" + query.PageSize;
         if (!string.IsNullOrEmpty(query.Search)) path += "&search=" + Uri.EscapeDataString(query.Search);
-        var result = await GetAsync<Catalog>(mapping, path, ct);
+        var result = await GetAsync<Catalog>(token, path, ct);
         Verify(result.SchemaVersion, result.WorkspaceId, mapping);
         if (result.Page != query.Page || result.PageSize != query.PageSize || result.Total is null or < 0 || result.Total > (long)query.PageSize * 10000 ||
             result.Items is null || result.Items.Length > query.PageSize || result.Items.Length > result.Total ||
@@ -40,6 +42,13 @@ public sealed class SimvoraCatalog(HttpClient client, SimvoraSettings settings) 
         return new(result.Items.Select(i => new SimvoraCatalogItem(i!.ReferenceId!, i.Kind!, i.SourceId!,
             i.Title!, i.Description!, i.DomainIds!, i.Tags!)).ToArray(), query.Page, query.PageSize,
             result.Total.Value, string.IsNullOrEmpty(query.Search) ? result.Total.Value : null);
+    }
+
+    private async Task<bool> CatalogAllowedAsync(SimvoraMapping mapping, string token, CancellationToken ct)
+    {
+        var envelope = await GetAsync<Capability>(token, Root + "capabilities", ct);
+        Verify(envelope.SchemaVersion, envelope.WorkspaceId, mapping);
+        return envelope.Catalog ?? throw new SimvoraProtocolException();
     }
 
     private static bool Valid(string? value, int max, bool allowEmpty = false) =>
@@ -75,9 +84,8 @@ public sealed class SimvoraCatalog(HttpClient client, SimvoraSettings settings) 
         catch (UnauthorizedAccessException) { throw new SimvoraUnavailableException(); }
     }
 
-    private async Task<T> GetAsync<T>(SimvoraMapping mapping, string path, CancellationToken ct)
+    private async Task<T> GetAsync<T>(string token, string path, CancellationToken ct)
     {
-        var token = await ReadTokenAsync(mapping.TokenFile, ct);
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, path);

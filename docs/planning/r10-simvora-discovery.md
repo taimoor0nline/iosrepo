@@ -26,7 +26,7 @@ provider timeouts, missing credentials, rejected credentials and malformed
 envelopes are fail-closed. A provider error does not invalidate the local session.
 The user cannot select an upstream origin, workspace or credential. Catalog
 availability and entitlements are enforced at the upstream boundary; the
-consumer additionally validates the provider's response workspace and version.
+consumer additionally validates the provider's response workspace and version. Direct catalog requests recheck the capability using the same mounted bearer for both capability and catalog calls; entitlement denial does not fetch catalog data. The file is reread on the next local request to permit atomic token rotation.
 A response is limited to 256 KiB; catalog pages are 10, 25 or 50, page numbers
 1–10000, search at most 100 characters. No unsupported filtering or sorting
 controls are advertised. Catalog ordering is supplied by the provider.
@@ -36,7 +36,7 @@ controls are advertised. Catalog ordering is supplied by the provider.
 The local authenticated PostgreSQL/API integration tests use an independent
 loopback HTTP fixture, including disabled/unmapped states, separate session and
 provider credentials, wrong workspace/version, invalid query boundaries,
-redirect rejection and upstream auth failures. Browser navigation has a
+redirect rejection, upstream auth failures, direct catalog denial and mounted token rotation. Browser navigation has a
 standalone fixture test. Live provider OIDC enrollment and token renewal,
 entitlements and an enabled browser journey against the actual provider remain
 separate acceptance items.
