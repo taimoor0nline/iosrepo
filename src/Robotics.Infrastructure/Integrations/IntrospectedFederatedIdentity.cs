@@ -30,8 +30,8 @@ public sealed class IntrospectedFederatedIdentity(HttpClient client,NpgsqlDataSo
                 ["token"]=accessToken,["token_type_hint"]="access_token"
             });
             using var response=await client.SendAsync(request,HttpCompletionOption.ResponseContentRead,ct);
-            if(!response.IsSuccessStatusCode)return null;
-            using var body=JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct),new JsonDocumentOptions{MaxDepth=8});
+            if(response.StatusCode!=System.Net.HttpStatusCode.OK)return null;
+            using var body=JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct),new JsonDocumentOptions{MaxDepth=8,AllowDuplicateProperties=false});
             var json=body.RootElement;
             if(json.ValueKind!=JsonValueKind.Object||
                 !json.TryGetProperty("active",out var active)||active.ValueKind!=JsonValueKind.True||

@@ -26,13 +26,17 @@ public sealed class R05FederatedExchangeTests
         const string external="fixture-external-access-token";
         var builder=WebApplication.CreateBuilder(["--urls=http://127.0.0.1:0","--Logging:LogLevel:Default=Warning"]);
         await using var upstream=builder.Build();
-        var active=true;var returnedSubject=subject;var returnedAudience=audience;var expired=false;var available=true;
+        var ambiguous=false;var active=true;var returnedSubject=subject;var returnedAudience=audience;var expired=false;var available=true;
         upstream.MapPost("/introspect",async (HttpContext ctx)=>
         {
             if(!available)return Results.StatusCode(503);
             var form=await ctx.Request.ReadFormAsync();
             var expected="Basic "+Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("fixture-introspector:"+secret));
             if(ctx.Request.Headers.Authorization!=expected||form["token_type_hint"]!="access_token")return Results.Unauthorized();
+            if(ambiguous)return Results.Text($$"""
+                {"active":false,"active":true,"sub":"{{subject}}","aud":"{{audience}}","iss":"{{upstream.Urls.Single()}}",
+                 "client_id":"fixture-login","token_type":"Bearer","scope":"axonforge.session","exp":{{DateTimeOffset.UtcNow.AddMinutes(10).ToUnixTimeSeconds()}}}
+                ""","application/json");
             return Results.Ok(new{active,sub=returnedSubject,aud=returnedAudience,iss=upstream.Urls.Single(),
                 client_id="fixture-login",token_type="Bearer",scope="axonforge.session",
                 exp=DateTimeOffset.UtcNow.AddMinutes(expired?-1:10).ToUnixTimeSeconds()});
@@ -54,7 +58,8 @@ public sealed class R05FederatedExchangeTests
             returnedSubject=subject;active=false;Assert.Null(await service.ExchangeAsync(external,default));
             active=true;expired=true;Assert.Null(await service.ExchangeAsync(external,default));
             expired=false;available=false;Assert.Null(await service.ExchangeAsync(external,default));
-            available=true;
+            available=true;ambiguous=true;Assert.Null(await service.ExchangeAsync(external,default));
+            ambiguous=false;
             var sessions=await Task.WhenAll(service.ExchangeAsync(external,default),service.ExchangeAsync(external,default));
             var session=Assert.Single(sessions,x=>x is not null)!;
             Assert.True(session.ExpiresAt<=DateTimeOffset.UtcNow.AddMinutes(5));

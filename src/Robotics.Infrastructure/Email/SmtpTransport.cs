@@ -62,12 +62,17 @@ public sealed class EmailPayloadProtection(SmtpSettings settings)
 
     public EmailContent Decrypt(Guid id, byte[] payload)
     {
+        if (payload.Length <= 28) throw new InvalidDataException("Incomplete email envelope.");
         var plain = new byte[payload.Length - 28];
         try
         {
             using var aes = new AesGcm(Convert.FromBase64String(settings.EncryptionKey), 16);
             aes.Decrypt(payload.AsSpan(0, 12), payload.AsSpan(28), payload.AsSpan(12, 16), plain, id.ToByteArray());
-            return JsonSerializer.Deserialize<EmailContent>(plain)!;
+            var message = JsonSerializer.Deserialize<EmailContent>(plain);
+            if (message is null || string.IsNullOrWhiteSpace(message.Subject) ||
+                message.Subject.Any(char.IsControl) || string.IsNullOrWhiteSpace(message.Body))
+                throw new InvalidDataException("Invalid email content.");
+            return message;
         }
         finally { CryptographicOperations.ZeroMemory(plain); }
     }

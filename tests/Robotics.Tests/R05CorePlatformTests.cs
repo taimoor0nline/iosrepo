@@ -17,6 +17,7 @@ public sealed class R05CorePlatformTests
     {
         var builder = WebApplication.CreateBuilder(["--urls=http://127.0.0.1:0","--Logging:LogLevel:Default=Warning"]);
         await using var upstream = builder.Build();
+        var ambiguous = false;
         var active = true;
         var allowScope = true;
         var wrongTenant = false;
@@ -24,6 +25,10 @@ public sealed class R05CorePlatformTests
         upstream.MapPost("/api/v1/service-identity/introspect", (HttpContext context) =>
         {
             if (!active || context.Request.Headers["X-API-Key"] != fixtureKey) return Results.Unauthorized();
+            if(ambiguous)return Results.Text("""
+                {"authenticated":false,"authenticated":true,"tenantPublicId":"tenant-fixture","keyPublicId":"key-fixture",
+                 "scopes":["service_identity.introspect","axonforge.registry.read"]}
+                ""","application/json");
             return Results.Ok(new { authenticated = true, tenantPublicId = wrongTenant ? "other-tenant" : "tenant-fixture",
                 keyPublicId = "key-fixture", scopes = allowScope ? new[] { "service_identity.introspect", "axonforge.registry.read" } : new[] { "service_identity.introspect" },
                 expiresAtUtc = DateTimeOffset.UtcNow.AddMinutes(5) });
@@ -50,6 +55,9 @@ public sealed class R05CorePlatformTests
         Assert.Equal(HttpStatusCode.OK, (await external.GetAsync("/api/v1/assets/")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await external.GetAsync("/api/v1/identity/users")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await external.PostAsJsonAsync("/kinematics/forward", new { })).StatusCode);
+        ambiguous = true;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await external.GetAsync("/api/v1/assets/")).StatusCode);
+        ambiguous = false;
         wrongTenant = true;
         Assert.Equal(HttpStatusCode.Unauthorized, (await external.GetAsync("/api/v1/assets/")).StatusCode);
         wrongTenant = false;

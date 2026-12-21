@@ -44,7 +44,7 @@ public sealed class R13CommercialStatusTests
             await File.WriteAllTextAsync(file,key);
             var builder=WebApplication.CreateBuilder(["--urls=http://127.0.0.1:0","--Logging:LogLevel:Default=Warning"]);
             await using var upstream=builder.Build();
-            var enabled=true;var active=true;var wrongTenant=false;var expired=false;var available=true;
+            var ambiguous=false;var enabled=true;var active=true;var wrongTenant=false;var expired=false;var available=true;
             bool Authorized(HttpContext ctx)=>available&&ctx.Request.Headers["X-API-Key"]==key&&ctx.Request.Headers["X-Product-Code"]=="axonforge";
             upstream.MapGet("/api/v1/product-integration/tenants/{id:guid}/lifecycle",(Guid id,HttpContext ctx)=>
                 !Authorized(ctx)||id!=tenant?Results.Unauthorized():Results.Ok(new
@@ -53,7 +53,11 @@ public sealed class R13CommercialStatusTests
                     active,issuedAt=DateTimeOffset.UtcNow,expiresAt=DateTimeOffset.UtcNow.AddMinutes(expired?-1:2),revision="fixture-1"
                 }));
             upstream.MapGet("/api/v1/product-integration/entitlements/{id:guid}/{code}",(Guid id,string code,HttpContext ctx)=>
-                !Authorized(ctx)||id!=tenant||code!=feature?Results.Unauthorized():Results.Ok(new
+                !Authorized(ctx)||id!=tenant||code!=feature?Results.Unauthorized():
+                ambiguous?Results.Text($$"""
+                    {"tenantId":"{{id}}","productCode":"axonforge","featureCode":"{{feature}}",
+                     "enabled":false,"enabled":true,"ceiling":20,"expiresAt":"{{DateTimeOffset.UtcNow.AddMinutes(2):O}}"}
+                    ""","application/json"):Results.Ok(new
                 {
                     tenantId=tenant,productCode="axonforge",featureCode=feature,enabled,ceiling=20,expiresAt=DateTimeOffset.UtcNow.AddMinutes(2)
                 }));
@@ -76,6 +80,9 @@ public sealed class R13CommercialStatusTests
             var capture="/api/v1/integrations/handoff/assets/"+Guid.NewGuid()+"/capture?channelId="+Guid.NewGuid()+"&observedFrom=2026-12-19T00:00:00Z&observedToExclusive=2026-12-20T00:00:00Z";
             // Valid entitlement passes the commercial gate; unknown asset remains a scoped 404.
             Assert.Equal(HttpStatusCode.NotFound,(await h.Client.GetAsync(capture)).StatusCode);
+            ambiguous=true;await Status("unavailable");
+            Assert.Equal(HttpStatusCode.ServiceUnavailable,(await h.Client.GetAsync(capture)).StatusCode);
+            ambiguous=false;
             enabled=false;await Status("not-entitled");
             Assert.Equal(HttpStatusCode.Forbidden,(await h.Client.GetAsync(capture)).StatusCode);
             active=false;await Status("inactive");

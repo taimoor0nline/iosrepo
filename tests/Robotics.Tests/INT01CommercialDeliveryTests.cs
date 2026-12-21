@@ -26,7 +26,7 @@ public sealed class INT01CommercialDeliveryTests
             using(var ec=ECDsa.Create(ECCurve.NamedCurves.nistP256))await File.WriteAllTextAsync(signing,ec.ExportPkcs8PrivateKeyPem());
             var builder=WebApplication.CreateBuilder(["--urls=http://127.0.0.1:0","--Logging:LogLevel:Default=Warning"]);
             await using var upstream=builder.Build();
-            var wrongTenant=false;var duplicate=false;var fail=false;var calls=0;var received=new List<Guid>();
+            var ambiguous=false;var wrongTenant=false;var duplicate=false;var fail=false;var calls=0;var received=new List<Guid>();
             bool Authorize(HttpContext ctx,Guid id)=>id==tenant&&ctx.Request.Headers["X-API-Key"]=="sk_int_commercial_fixture_only"&&ctx.Request.Headers["X-Product-Code"]=="axonforge";
             upstream.MapGet("/api/v1/product-integration/identity/{id:guid}/snapshot",(Guid id,HttpContext ctx)=>
                 !Authorize(ctx,id)?Results.Unauthorized():Results.Ok(new{tenantId=wrongTenant?Guid.NewGuid():id,provider="coreplatform-saas",
@@ -38,6 +38,10 @@ public sealed class INT01CommercialDeliveryTests
                 Assert.Equal(metric,payload.GetProperty("metricCode").GetString());
                 Assert.Equal(1,payload.GetProperty("quantity").GetInt32());
                 calls++;received.Add(eventId);
+                if(ambiguous)return Results.Text($$"""
+                    {"tenantId":"{{id}}","productCode":"axonforge","eventId":"{{eventId}}",
+                     "accepted":false,"accepted":true,"duplicate":false}
+                    ""","application/json");
                 if(fail)return Results.StatusCode(503);
                 return Results.Ok(new{tenantId=id,productCode="axonforge",eventId,accepted=true,duplicate});
             });
@@ -134,6 +138,30 @@ public sealed class INT01CommercialDeliveryTests
                 cmd.Parameters.AddWithValue("id",scheduledId);
                 Assert.Equal(2L,(long)(await cmd.ExecuteScalarAsync())!);
             }
+            // Five failing older receipts cannot monopolize every retry cycle.
+            await using(var cmd=h.Source.CreateCommand("""
+                INSERT INTO simulation_capture_usage(id,organization_id,workspace_id,actor_id,asset_id,channel_id,source_kind,samples,generated_at)
+                SELECT gen_random_uuid(),organization_id,workspace_id,actor_id,asset_id,channel_id,source_kind,samples,
+                       now() - n*interval '1 minute'
+                  FROM simulation_capture_usage CROSS JOIN generate_series(1,6) n WHERE id=@id
+                """))
+            {
+                cmd.Parameters.AddWithValue("id",scheduledId);
+                Assert.Equal(6,await cmd.ExecuteNonQueryAsync());
+            }
+            fail=true;duplicate=false;
+            await scheduler.SubmitScheduledAsync(scope,default);
+            var firstFailures=received.TakeLast(5).ToHashSet();
+            Assert.Equal(5,firstFailures.Count);
+            await using(var due=h.Source.CreateCommand("UPDATE capture_usage_delivery SET last_attempt_at=now()-interval '31 seconds' WHERE accepted_at IS NULL"))
+                Assert.Equal(5,await due.ExecuteNonQueryAsync());
+            ambiguous=true;fail=false;
+            await scheduler.SubmitScheduledAsync(scope,default);
+            Assert.Single(received.TakeLast(5),id=>!firstFailures.Contains(id));
+            Assert.Equal(6,(await scheduler.ReadAsync(scope,default)).Pending);
+            ambiguous=false;
+            await scheduler.SubmitScheduledAsync(scope,default);
+            Assert.Equal(5,(await scheduler.ReadAsync(scope,default)).Pending);
             await using(var cmd=h.Source.CreateCommand("UPDATE capture_usage_delivery SET metric_code='axonforge.other'"))
                 await Assert.ThrowsAsync<Npgsql.PostgresException>(()=>cmd.ExecuteNonQueryAsync());
         }

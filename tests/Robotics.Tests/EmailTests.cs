@@ -112,6 +112,43 @@ public sealed class EmailTests
     }
 
     [Fact]
+    public async Task Corrupt_delivery_fails_without_stalling_the_next_recipient()
+    {
+        await using var h=await IdentityHarness.CreateAsync();
+        var user=await CreateUser(h);
+        await Verify(h,user.Id,user.Version,"user@example.invalid");
+        var own=await h.Client.GetFromJsonAsync<VerifiedRecipient>("/api/v1/email/recipients/"+h.AdminId);
+        await Verify(h,h.AdminId,own!.Version,"admin@example.invalid");
+        var settings=Settings;
+        var protection=new EmailPayloadProtection(settings);
+        var writer=new EmailOutboxWriter(settings,protection);
+        var admin=await Admin(h);
+        var recovery=new PostgresPasswordRecovery(h.Source,TimeProvider.System,writer);
+        var broken=await recovery.QueueRecoveryAsync(admin,user.Id,default);
+        await using var db=new RegistryDbContext(new DbContextOptionsBuilder<RegistryDbContext>().UseNpgsql(h.ConnectionString).Options);
+        var emails=new PostgresEmailAdministration(h.Source,db,writer,TimeProvider.System);
+        var healthy=await emails.QueueTestAsync(admin,default);
+        await using var damage=h.Source.CreateCommand("""
+            UPDATE email_outbox SET payload=substring(payload FROM 1 FOR 3),next_attempt_at=now()-interval '1 minute' WHERE id=@id
+            """);
+        damage.Parameters.AddWithValue("id",broken.Id);
+        Assert.Equal(1,await damage.ExecuteNonQueryAsync());
+        var capture=new Capture();
+        var dispatcher=new EmailDispatcher(h.Source,protection,capture,TimeProvider.System);
+        Assert.True(await dispatcher.DispatchOneAsync(default));
+        Assert.Empty(capture.Messages);
+        var failed=await h.Client.GetFromJsonAsync<EmailDelivery>("/api/v1/email/deliveries/"+broken.Id);
+        Assert.Equal("failed",failed!.Status);
+        Assert.True(await dispatcher.DispatchOneAsync(default));
+        Assert.Single(capture.Messages);
+        var sent=await h.Client.GetFromJsonAsync<EmailDelivery>("/api/v1/email/deliveries/"+healthy.Id);
+        Assert.Equal("sent",sent!.Status);
+        await using var retained=h.Source.CreateCommand("SELECT count(*) FROM email_outbox WHERE payload IS NOT NULL");
+        Assert.Equal(0L,(long)(await retained.ExecuteScalarAsync())!);
+        Assert.False(await dispatcher.DispatchOneAsync(default));
+    }
+
+    [Fact]
     public async Task SupersededRecoveryExpiresWithoutSendingAndRetryIsBounded()
     {
         await using var h=await IdentityHarness.CreateAsync();
