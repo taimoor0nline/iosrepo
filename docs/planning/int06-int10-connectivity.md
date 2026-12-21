@@ -9,7 +9,7 @@ This iteration extends the existing Rust Desktop Agent and Unix Edge Gateway; it
 | INT-06 | Native HID and serial inventory (OS-reported devices), bounded names, VID/PID and interface-class keys, without paths or serial numbers; explicit one-report HID diagnostic for uniquely matched controller collections | Selected USB device plug/unplug and OS permission tests, actual report layout/input profile |
 | INT-07 | HID joystick/gamepad/multi-axis classification and Bluetooth HID/serial transport discovery; local exact-match HID input diagnostics after OS pairing | Physical controller pairing, reconnect and safe input mapping on target OS; do not infer support for every Bluetooth profile |
 | INT-08 | Desktop CLI native single-register read-only Modbus RTU FC03/FC04 collection with bounded serial response, CRC, explicit signed-channel revision match and durable queue; Unix PTY fixture | Actual RS-485 adapter/wiring, approved OEM register map, other encodings, multi-master/bus arbitration and supervised physical bench |
-| INT-09 | Reuse existing approved read-only Modbus TCP acquisition; OPC UA flows through an approved gateway-to-MQTT measurement contract | Native OPC UA client/session/cert trust and selected server interoperability are not delivered; actual Modbus/OPC UA device acceptance |
+| INT-09 | Approved read-only Modbus TCP acquisition; optional site-local OPC UA scalar client with pinned secure session, normalized MQTT bridge | Actual Modbus/OPC UA server/device, approved namespace/node/unit and certificate/credential lifecycle; no bundled Rust OPC UA stack |
 | INT-10 | Reuse existing site-local MQTT subscription, exact topic, bounded envelopes, TLS/credential files and signed channel provenance | Real gateway provisioning, sensor protocol mappings, broker credential rotation, disconnect/reconnect and throughput acceptance |
 
 ## Safety and trust boundary
@@ -17,7 +17,7 @@ This iteration extends the existing Rust Desktop Agent and Unix Edge Gateway; it
 - The desktop discover command is inventory only. The separate read-controller diagnostic reads one local report from an explicitly selected supported controller; it neither pairs devices nor routes inputs to equipment. An interface key is a display/classification hint, not a globally unique device identity or a security principal.
 - The native Desktop CLI RTU collector uses only register-read function codes 03/04. A site-owned local mapping must match the current server-authorized channel ID, revision, source reference, protocol, provenance and unit before collection. No write function, scan, pairing, or automatic retry is implemented. The Unix Edge Gateway's existing MQTT bridge remains unchanged.
 - The pre-existing Edge Gateway collection path must continue checking enrollment, signed channel revision, unit, provenance, interval and queue capacity before each read. Never use the browser or SaaS service for direct machine operations.
-- OPC UA is currently a documented approved gateway-to-MQTT bridge, **not** a native OPC UA stack. No generic PLC/SCADA write endpoint or safety function is enabled.
+- The optional [site-local OPC UA observer](int09-opcua-observer.md) implements the read-only client and certificate-pinned bridge using an isolated upstream library, not a bundled Rust OPC UA stack. No generic PLC/SCADA write endpoint or safety function is enabled.
 
 ## Native serial collection (Desktop CLI)
 

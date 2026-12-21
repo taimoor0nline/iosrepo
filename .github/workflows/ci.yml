@@ -3,6 +3,24 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  opcua-fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check -r tools/integration/requirements-opcua.txt
+      - run: python -m unittest discover -s tools/integration -v
+      - run: python tools/integration/opcua_roundtrip.py
+      - run: python -m pip list --format=json > opcua-dependencies.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opcua-dependency-inventory
+          path: opcua-dependencies.json
+          if-no-files-found: error
+
   ros2-fixture:
     runs-on: ubuntu-latest
     container: ros:jazzy-ros-base
