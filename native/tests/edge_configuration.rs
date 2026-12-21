@@ -1,5 +1,5 @@
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use chrono::{Duration, TimeZone, Utc};
+use jiff::{Timestamp, SignedDuration};
 use p256::ecdsa::{signature::Signer, Signature, SigningKey};
 use robotics_engine::edge::{verify, Configuration, DeviceIdentity, SignedConfiguration};
 use uuid::Uuid;
@@ -14,10 +14,10 @@ fn identity() -> DeviceIdentity {
 #[test]
 fn signed_configuration_requires_matching_identity_integrity_and_current_validity() {
     let key = SigningKey::from_slice(&[7;32]).unwrap();
-    let now = Utc.with_ymd_and_hms(2026, 12, 20, 12, 0, 0).unwrap();
+    let now = "2026-12-20T12:00:00Z".parse::<Timestamp>().unwrap();
     let config = Configuration {
         schema_version: 1, identity: identity(), mode: "read-only".into(),
-        issued_at: now, expires_at: now + Duration::hours(24), poll_seconds: 30,
+        issued_at: now, expires_at: now + SignedDuration::from_hours(24), poll_seconds: 30,
     };
     let payload = serde_json::to_vec(&config).unwrap();
     let sig: Signature = key.sign(&payload);
@@ -25,7 +25,7 @@ fn signed_configuration_requires_matching_identity_integrity_and_current_validit
     assert_eq!(verify(&envelope, key.verifying_key(), &identity(), now).unwrap().poll_seconds,30);
     let mut wrong = identity(); wrong.site_id = Uuid::from_u128(999);
     assert!(verify(&envelope,key.verifying_key(),&wrong,now).is_err());
-    assert!(verify(&envelope,key.verifying_key(),&identity(),now+Duration::hours(24)).is_err());
+    assert!(verify(&envelope,key.verifying_key(),&identity(),now+SignedDuration::from_hours(24)).is_err());
     let mut altered = envelope.clone();
     altered.payload = STANDARD.encode(b"{\"mode\":\"command\"}");
     assert!(verify(&altered,key.verifying_key(),&identity(),now).is_err());
@@ -36,10 +36,10 @@ fn signed_configuration_requires_matching_identity_integrity_and_current_validit
 #[test]
 fn even_correct_signatures_cannot_enable_commands_or_extended_validity() {
     let key = SigningKey::from_slice(&[7;32]).unwrap();
-    let now = Utc.with_ymd_and_hms(2026,12,20,12,0,0).unwrap();
+    let now = "2026-12-20T12:00:00Z".parse::<Timestamp>().unwrap();
     for (mode, duration, schema) in [("command",24,1),("read-only",25,1),("read-only",24,2)] {
         let cfg = Configuration { schema_version: schema, identity: identity(), mode: mode.into(),
-            issued_at: now, expires_at: now+Duration::hours(duration), poll_seconds: 30 };
+            issued_at: now, expires_at: now+SignedDuration::from_hours(duration), poll_seconds: 30 };
         let bytes = serde_json::to_vec(&cfg).unwrap();
         let sig: Signature = key.sign(&bytes);
         let envelope = SignedConfiguration { payload: STANDARD.encode(bytes), signature: STANDARD.encode(sig.to_bytes()) };

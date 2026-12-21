@@ -1,6 +1,6 @@
 //! Durable local state for one gateway process; OS-specific local protection.
 use std::{fs::{self, File}, io::Write, path::{Path, PathBuf}};
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use super::platform_store as platform;
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
@@ -20,7 +20,7 @@ pub struct State {
     pub(crate) token: Option<String>,
     pub(crate) sequence: u64,
     pub(crate) configuration: Option<SignedConfiguration>,
-    pub(crate) last_issued: Option<DateTime<Utc>>,
+    pub(crate) last_issued: Option<Timestamp>,
     pub(crate) revoked: bool,
     #[serde(default)]
     pub(crate) desktop_trust: Option<DesktopTrust>,
@@ -69,15 +69,15 @@ impl State {
         store.save(self)
     }
     pub fn collection_channels(&self,pin:&VerifyingKey)->Result<Vec<Channel>,&'static str>{
-        let now=Utc::now();
+        let now=Timestamp::now();
         if self.revoked{return Err("Gateway enrollment has been revoked")}
         verify(self.configuration.as_ref().ok_or("Verified configuration unavailable")?,pin,&self.identity,now)?;
         let lease=self.channel_lease.as_ref().filter(|l|l.expires_at>now).ok_or("Approved channel lease unavailable")?;
         Ok(lease.channels.clone())
     }
-    pub fn collection_due(&self,channel:&Channel)->bool { self.queue.due(channel,Utc::now()) }
+    pub fn collection_due(&self,channel:&Channel)->bool { self.queue.due(channel,Timestamp::now()) }
     pub fn enqueue(&mut self, store:&Store, pin:&VerifyingKey, sample:Sample)->Result<(),&'static str>{
-        let now=Utc::now();
+        let now=Timestamp::now();
         if self.revoked { return Err("Gateway enrollment has been revoked"); }
         let config=self.configuration.as_ref().ok_or("Verified configuration unavailable")?;
         verify(config,pin,&self.identity,now)?;
@@ -124,7 +124,7 @@ impl Store {
         let bytes=serde_json::to_vec(evidence).map_err(|_|"Cannot serialize quarantine evidence")?;
         if path.exists(){let previous=platform::read_state(&path,MAX_STATE_BYTES)?;if previous!=bytes{return Err("Conflicting archive; preserve queue for review")}}
         else {
-            let tmp=directory.join(format!(".{}-{}.tmp",std::process::id(),Utc::now().timestamp_nanos_opt().unwrap_or(0)));
+            let tmp=directory.join(format!(".{}-{}.tmp",std::process::id(),Timestamp::now().as_nanosecond()));
             let result:Result<(),&'static str>=(||{let mut file=platform::private_options().write(true).create_new(true).open(&tmp).map_err(|_|"Cannot create quarantine archive")?;
                 file.write_all(&platform::seal(&bytes)?).and_then(|_|file.sync_all()).map_err(|_|"Cannot persist quarantine archive")?;
                 platform::replace(&tmp,&path)?;Ok(())})();
@@ -136,7 +136,7 @@ impl Store {
     pub fn save(&self,state:&State)->Result<(),&'static str>{
         let bytes=serde_json::to_vec(state).map_err(|_|"Cannot serialize state")?;
         if bytes.len()>MAX_STATE_BYTES {return Err("State exceeds size limit")}
-        let tmp=self.root.join(format!("state.{}.{}.tmp",std::process::id(),Utc::now().timestamp_nanos_opt().unwrap_or(0)));
+        let tmp=self.root.join(format!("state.{}.{}.tmp",std::process::id(),Timestamp::now().as_nanosecond()));
         let result=(||{
             let mut file=platform::private_options().write(true).create_new(true).open(&tmp).map_err(|_|"Cannot create private temporary state")?;
             file.write_all(&platform::seal(&bytes)?).map_err(|_|"Cannot write state")?;
@@ -162,7 +162,7 @@ fn failed(store:&Store,state:&mut State,pin:&VerifyingKey,error:Failure)->Result
             store.save(state)?;Ok(Outcome::Revoked)
         }
         Failure::Offline=>{
-            let valid=state.configuration.as_ref().is_some_and(|c|verify(c,pin,&state.identity,Utc::now()).is_ok());
+            let valid=state.configuration.as_ref().is_some_and(|c|verify(c,pin,&state.identity,Timestamp::now()).is_ok());
             Ok(if valid{Outcome::Offline}else{Outcome::ConfigurationUnavailable})
         }
         Failure::Rejected=>{
@@ -177,7 +177,7 @@ pub fn cycle(store:&Store,state:&mut State,client:&EdgeClient,pin:&VerifyingKey)
     if state.revoked{return Ok(Outcome::Revoked)}
     let token=state.token.clone().ok_or("Device is not enrolled")?;
     let envelope=match client.configuration(&token){Ok(x)=>x,Err(e)=>return failed(store,state,pin,e)};
-    let config=match verify(&envelope,pin,&state.identity,Utc::now()) {
+    let config=match verify(&envelope,pin,&state.identity,Timestamp::now()) {
         Ok(c) if !state.last_issued.is_some_and(|last| c.issued_at < last)=>c,
         _=>return failed(store,state,pin,Failure::Rejected),
     };
@@ -188,13 +188,13 @@ pub fn cycle(store:&Store,state:&mut State,client:&EdgeClient,pin:&VerifyingKey)
     state.channel_lease=Some(ChannelLease { expires_at:config.expires_at, channels });
     state.sequence=state.sequence.checked_add(1).filter(|s|*s<=i64::MAX as u64).ok_or("Heartbeat sequence exhausted; issue new enrollment")?;
     store.save(state)?; // Persist sequence before network transmission; lost responses cannot cause a replay.
-    let heartbeat=Heartbeat{sequence:state.sequence,sampled_at:Utc::now(),
+    let heartbeat=Heartbeat{sequence:state.sequence,sampled_at:Timestamp::now(),
         quality:if state.queue_blocked{"uncertain"}else{"good"},status:if state.queue_blocked{"degraded"}else{"ready"}};
     if let Err(error)=client.heartbeat(&token,&heartbeat){ return failed(store,state,pin,error); }
     for _ in 0..MAX_UPLOADS_PER_CYCLE {
         if state.queue.pending.is_empty(){break}
         // Do not continue sending using an expired authorization lease between batches.
-        if !state.channel_lease.as_ref().is_some_and(|l|l.expires_at>Utc::now()) {
+        if !state.channel_lease.as_ref().is_some_and(|l|l.expires_at>Timestamp::now()) {
             return Ok(Outcome::ConfigurationUnavailable);
         }
         let count=state.queue.pending.len().min(UPLOAD_BATCH);

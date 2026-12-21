@@ -24,7 +24,7 @@ fn run()->Result<(),String>{
         let artifact_path=PathBuf::from(required("AXONFORGE_ARTIFACT_FILE")?);
         if !artifact_path.is_absolute()||!fs::symlink_metadata(&artifact_path).map_err(|_|"Cannot inspect artifact")?.is_file(){return Err("Artifact must be a regular local file".into())}
         let artifact=fs::File::open(artifact_path).map_err(|_|"Cannot open artifact")?;
-        let result=robotics_engine::edge::artifacts::verify_artifact(signed,&pin,&target,minimum,chrono::Utc::now(),artifact)?;
+        let result=robotics_engine::edge::artifacts::verify_artifact(signed,&pin,&target,minimum,jiff::Timestamp::now(),artifact)?;
         println!("{}",serde_json::to_string(&result).map_err(|_|"Cannot serialize verified manifest")?);
         return Ok(())
     }

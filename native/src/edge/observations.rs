@@ -1,6 +1,6 @@
 //! Bounded read-only observation queue. The caller is a trusted local adapter;
 //! cloud and browser clients cannot submit to the local queue.
-use chrono::{DateTime, Duration, Utc};
+use jiff::{Timestamp, SignedDuration};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -36,7 +36,7 @@ pub fn validate_channels(channels: &[Channel]) -> bool {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChannelLease {
-    pub expires_at: DateTime<Utc>,
+    pub expires_at: Timestamp,
     pub channels: Vec<Channel>,
 }
 
@@ -45,7 +45,7 @@ pub struct ChannelLease {
 pub struct Sample {
     pub channel_id: Uuid,
     pub approved_revision: Uuid,
-    pub observed_at: DateTime<Utc>,
+    pub observed_at: Timestamp,
     pub value: f64,
     pub quality: String,
 }
@@ -56,7 +56,8 @@ pub struct Observation {
     pub channel_id: Uuid,
     pub approved_revision: Uuid,
     pub sequence: u64,
-    pub observed_at: DateTime<Utc>,
+    #[serde(with = "legacy_utc")]
+    pub observed_at: Timestamp,
     pub value: f64,
     pub quality: String,
 }
@@ -66,7 +67,7 @@ pub struct Observation {
 pub struct Cursor {
     channel_id: Uuid,
     revision: Uuid,
-    observed_at: DateTime<Utc>,
+    observed_at: Timestamp,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -88,13 +89,13 @@ impl Queue {
         if !(MAX_PENDING..=MAX_QUEUE_LIMIT).contains(&limit)||limit<self.pending.len(){return Err("Queue limit must be 64–4096 and not below pending count")}
         self.limit=limit;Ok(())
     }
-    pub fn due(&self, channel:&Channel, now:DateTime<Utc>) -> bool {
+    pub fn due(&self, channel:&Channel, now:Timestamp) -> bool {
         self.pending.len() < self.limit && !self.cursors.iter().any(|c|
             c.channel_id == channel.id && c.revision == channel.approved_revision &&
-            now < c.observed_at + Duration::seconds(channel.min_interval_seconds as i64))
+            now < c.observed_at + SignedDuration::from_secs(channel.min_interval_seconds as i64))
     }
 
-    pub fn accept(&mut self, sample: Sample, lease: &ChannelLease, now: DateTime<Utc>) -> Result<(), &'static str> {
+    pub fn accept(&mut self, sample: Sample, lease: &ChannelLease, now: Timestamp) -> Result<(), &'static str> {
         if lease.expires_at <= now || !validate_channels(&lease.channels) {
             return Err("Approved channel lease unavailable");
         }
@@ -102,13 +103,13 @@ impl Queue {
             c.approved_revision == sample.approved_revision).ok_or("Channel revision is not approved for this gateway")?;
         if self.pending.len() >= self.limit { return Err("Observation queue full; retry after upload"); }
         if !sample.value.is_finite() || !matches!(sample.quality.as_str(), "good"|"uncertain"|"bad") ||
-            sample.observed_at < now - Duration::days(7) || sample.observed_at > now + Duration::minutes(5) {
+            sample.observed_at < now - SignedDuration::from_hours(7 * 24) || sample.observed_at > now + SignedDuration::from_mins(5) {
             return Err("Invalid observation envelope");
         }
         // Use the database's microsecond resolution for the local interval check.
-        let observed_at = DateTime::from_timestamp_micros(sample.observed_at.timestamp_micros()).ok_or("Invalid timestamp")?;
+        let observed_at = Timestamp::from_nanosecond(sample.observed_at.as_nanosecond().div_euclid(1000) * 1000).map_err(|_| "Invalid timestamp")?;
         if self.cursors.iter().any(|c| c.channel_id == sample.channel_id && c.revision == sample.approved_revision &&
-            observed_at < c.observed_at + Duration::seconds(channel.min_interval_seconds as i64)) {
+            observed_at < c.observed_at + SignedDuration::from_secs(channel.min_interval_seconds as i64)) {
             return Err("Observation is too close to or older than the previous sample");
         }
         let sequence = self.sequence.checked_add(1).filter(|s| *s <= i64::MAX as u64).ok_or("Observation sequence exhausted")?;
@@ -139,4 +140,30 @@ pub struct Batch<'a> {
 pub struct Receipt {
     pub accepted: usize,
     pub duplicates: usize,
+}
+
+// Keep the previous UTC wire representation (0/3/6/9 fractional digits):
+// quarantine retry compares the exact archived bytes, including timestamps.
+mod legacy_utc {
+    use jiff::Timestamp;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(time: &Timestamp, serializer: S) -> Result<S::Ok, S::Error> {
+        let nanos = time.as_nanosecond().rem_euclid(1_000_000_000);
+        let prefix = time.strftime("%Y-%m-%dT%H:%M:%S");
+        let value = if nanos == 0 {
+            format!("{prefix}Z")
+        } else if nanos % 1_000_000 == 0 {
+            format!("{prefix}.{:03}Z", nanos / 1_000_000)
+        } else if nanos % 1_000 == 0 {
+            format!("{prefix}.{:06}Z", nanos / 1_000)
+        } else {
+            format!("{prefix}.{nanos:09}Z")
+        };
+        serializer.serialize_str(&value)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Timestamp, D::Error> {
+        Timestamp::deserialize(deserializer)
+    }
 }

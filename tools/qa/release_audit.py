@@ -5,6 +5,7 @@ A clear scan is only one prerequisite; it is not security or license approval.
 import argparse
 import hashlib
 import json
+import re
 from pathlib import Path
 import sys
 import zipfile
@@ -54,7 +55,7 @@ def rust_scan(archive, scope):
     if count(scan["database"]["advisory-count"]) == 0 or count(scan["lockfile"]["dependency-count"]) == 0:
         raise ValueError("Rust advisory database or lockfile empty")
     settings = scan["settings"]
-    if any(settings[k] != [] for k in ("ignore", "target_arch", "target_os")) or settings["severity"] is not None:
+    if any(settings[k] != [] for k in ("ignore", "target_arch", "target_os")) or settings["severity"] is not None or set(settings["informational_warnings"]) != {"unmaintained", "unsound", "notice"}:
         raise ValueError("Rust audit excluded advisories or targets")
     vulnerable = scan["vulnerabilities"]
     findings = count(vulnerable["count"])
@@ -105,7 +106,18 @@ def nuget_scan(archive):
     return result(code, findings)
 
 
-def inspect(rust_path, npm_path, nuget_path):
+def candidate_identity(repository, commit, run_id, attempt):
+    if (not isinstance(repository, str) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository)
+            or not isinstance(commit, str) or not re.fullmatch(r"[a-f0-9]{40}", commit)
+            or not isinstance(run_id, str) or not re.fullmatch(r"[1-9][0-9]{0,19}", run_id)
+            or not isinstance(attempt, str) or not re.fullmatch(r"[1-9][0-9]{0,5}", attempt)):
+        raise ValueError("Invalid candidate identity")
+    return {"repository": repository, "commit": commit, "workflowRunId": run_id, "runAttempt": attempt}
+
+
+def inspect(rust_path, npm_path, nuget_path, candidate):
+    candidate = candidate_identity(candidate["repository"], candidate["commit"],
+                                   candidate["workflowRunId"], candidate["runAttempt"])
     checks = {}
     hashes = {}
     for name, path, scans in (
@@ -117,13 +129,16 @@ def inspect(rust_path, npm_path, nuget_path):
                 raise ValueError("Archive exceeds limit")
             hashes[name] = hashlib.sha256(path.read_bytes()).hexdigest()
             with zipfile.ZipFile(path) as archive:
+                if document(archive, "candidate.json") != {
+                        "schemaVersion": 1, **candidate, "scope": name}:
+                    raise ValueError("Evidence is not from the requested candidate run and scope")
                 for key, scan in scans.items():
                     checks[key] = scan(archive)
         except (ValueError, TypeError, KeyError, IndexError, AttributeError, OSError, RuntimeError, zipfile.BadZipFile):
             for key in scans:
                 checks.setdefault(key, {"state": "missing-invalid-or-incomplete"})
     clear = all(check["state"] == "clear-scan-only" for check in checks.values())
-    return {"schemaVersion": 1, "archiveSha256": hashes, "checks": checks,
+    return {"schemaVersion": 2, "candidate": candidate, "archiveSha256": hashes, "checks": checks,
             "dependencyScanGate": "clear-scan-only" if clear else "blocked",
             "securityApproval": "not-established", "licenseApproval": "not-established",
             "productionRelease": "not-authorized-by-this-report"}
@@ -133,8 +148,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for kind in ("rust", "npm", "nuget"):
         parser.add_argument("--" + kind, required=True, help=kind + " dependency evidence ZIP from the same candidate workflow")
+    parser.add_argument("--repository", required=True, help="Trusted workflow repository owner/name")
+    parser.add_argument("--commit", required=True, help="Exact checked-out candidate commit")
+    parser.add_argument("--run-id", required=True, help="Trusted GitHub Actions workflow run ID")
+    parser.add_argument("--run-attempt", required=True, help="Workflow attempt; mixed attempts are rejected")
     args = parser.parse_args()
-    report = inspect(args.rust, args.npm, args.nuget)
+    try:
+        candidate = candidate_identity(args.repository, args.commit, args.run_id, args.run_attempt)
+    except ValueError as error:
+        parser.error(str(error))
+    report = inspect(args.rust, args.npm, args.nuget, candidate)
     print(json.dumps(report, indent=2))
     return 0 if report["dependencyScanGate"] == "clear-scan-only" else 1
 

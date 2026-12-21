@@ -1,7 +1,7 @@
 //! Read-only MQTT ingestion of normalized source envelopes. A site-owned gateway
 //! may bridge its approved OPC UA or RTU measurement into this exact contract.
 use std::{fs::{self,File},io::Read,net::SocketAddr,os::unix::fs::{MetadataExt,PermissionsExt},path::{Path,PathBuf},time::Duration};
-use chrono::{DateTime,Utc};
+use jiff::Timestamp;
 use rumqttc::{AsyncClient,Event,Incoming,MqttOptions,QoS,Transport,TlsConfiguration,tokio_native_tls::native_tls::{Certificate,Protocol,TlsConnector}};
 use serde::Deserialize;
 
@@ -22,7 +22,7 @@ pub struct Broker {
 struct Credentials {username:String,password:String}
 #[derive(Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
-pub struct BrokerObservation {pub observed_at:DateTime<Utc>,pub value:f64,pub quality:String,pub unit:String}
+pub struct BrokerObservation {pub observed_at:Timestamp,pub value:f64,pub quality:String,pub unit:String}
 fn private_bytes(path:&Path,max:usize)->Result<Vec<u8>,&'static str>{
     if !path.is_absolute(){return Err("Broker credential/CA files require absolute paths")}
     let meta=fs::symlink_metadata(path).map_err(|_|"Cannot inspect broker configuration")?;
