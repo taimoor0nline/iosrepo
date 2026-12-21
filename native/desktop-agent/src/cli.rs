@@ -12,7 +12,7 @@ fn stdin(max:usize)->Result<String,String>{
 }
 fn run()->Result<(),String>{
     let args:Vec<String>=std::env::args().collect();
-    if args.len()!=2{return Err("Use discover, status, enroll, sync or queue-fixture; no credentials in arguments".into())}
+    if args.len()!=2{return Err("Use discover, status, enroll, sync, queue-fixture or collect-rtu; no credentials in arguments".into())}
     if args[1]=="discover" {
         println!("{}",serde_json::to_string(&axonforge_desktop_agent::devices::discover()).map_err(|_|"Cannot serialize inventory")?);
         return Ok(());
@@ -28,6 +28,10 @@ fn run()->Result<(),String>{
             runtime.enroll(&origin,Path::new(&key),ca.as_deref(),&stdin(128)?)?;println!("enrolled");
         },
         "sync"=>println!("{}",runtime.synchronize()?.label()),
+        "collect-rtu"=>{
+            let mapping:axonforge_desktop_agent::serial_collect::Mapping=serde_json::from_str(&stdin(4096)?).map_err(|_|"Invalid local RTU mapping")?;
+            mapping.collect(&runtime)?;println!("collected 1");
+        },
         "queue-fixture"=>{let sample:Fixture=serde_json::from_str(&stdin(4096)?).map_err(|_|"Invalid fixture envelope")?;
             runtime.queue_fixture(sample.channel_id,sample.approved_revision,sample.value)?;println!("queued");},
         _=>return Err("Unknown local diagnostic command".into())

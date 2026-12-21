@@ -8,16 +8,27 @@ This iteration extends the existing Rust Desktop Agent and Unix Edge Gateway; it
 |---|---|---|
 | INT-06 | Native HID and serial inventory (OS-reported devices), bounded names, VID/PID and interface-class keys, without paths or serial numbers | Selected USB device plug/unplug and OS permission tests, human interaction, approved input profile and actual device reads |
 | INT-07 | HID joystick/gamepad/multi-axis classification and Bluetooth HID/serial transport discovery | Physical controller pairing, reconnect, reading reports and safe input mapping on target OS; do not infer support for every Bluetooth profile |
-| INT-08 | Read-only Modbus RTU FC03/FC04 request/response protocol contract with CRC, unit/function/count/window enforcement and negative tests | Configured RS-485 serial-port transport, timeout/reconnect, bus arbitration, an approved local gateway-to-channel mapping and bench measurements |
+| INT-08 | Desktop CLI native single-register read-only Modbus RTU FC03/FC04 collection with bounded serial response, CRC, explicit signed-channel revision match and durable queue; Unix PTY fixture | Actual RS-485 adapter/wiring, approved OEM register map, other encodings, multi-master/bus arbitration and supervised physical bench |
 | INT-09 | Reuse existing approved read-only Modbus TCP acquisition; OPC UA flows through an approved gateway-to-MQTT measurement contract | Native OPC UA client/session/cert trust and selected server interoperability are not delivered; actual Modbus/OPC UA device acceptance |
 | INT-10 | Reuse existing site-local MQTT subscription, exact topic, bounded envelopes, TLS/credential files and signed channel provenance | Real gateway provisioning, sensor protocol mappings, broker credential rotation, disconnect/reconnect and throughput acceptance |
 
 ## Safety and trust boundary
 
 - The desktop discover command is inventory only and does not pair, open ports, inspect controller reports or route operator inputs to equipment. An interface key is a display/classification hint, not a globally unique device identity or a security principal.
-- The RTU helper constructs only register-read function codes 03/04. It does not establish a serial connection or receive live telemetry. Site-owned connector configuration, server-signed approved channel mapping and fail-closed collection remain required before connecting to industrial equipment.
+- The native Desktop CLI RTU collector uses only register-read function codes 03/04. A site-owned local mapping must match the current server-authorized channel ID, revision, source reference, protocol, provenance and unit before collection. No write function, scan, pairing, or automatic retry is implemented. The Unix Edge Gateway's existing MQTT bridge remains unchanged.
 - The pre-existing Edge Gateway collection path must continue checking enrollment, signed channel revision, unit, provenance, interval and queue capacity before each read. Never use the browser or SaaS service for direct machine operations.
 - OPC UA is currently a documented approved gateway-to-MQTT bridge, **not** a native OPC UA stack. No generic PLC/SCADA write endpoint or safety function is enabled.
+
+## Native serial collection (Desktop CLI)
+
+For a selected, independently authorized station, approve a channel with protocol `modbus-rtu`. Stop the GUI before using the CLI's shared state lock; enroll and synchronize first. Supply the locally held mapping by stdin, not SaaS/browser input, with these fields:
+
+- `channelId`, `approvedRevision`: exact approved UUIDs; `sourceRef`, `sourceKind` and `unit`: exact approved channel values.
+- `port`: exact OS-enumerated measured serial interface; no automatic selection. A Unix PTY path is permitted only for a fixture channel.
+- `baudRate`: 9600, 19200, 38400, 57600 or 115200; `parity`: even/odd with `stopBits` 1, or none with 2; 8 data bits and no software/hardware flow control.
+- `unitId` 1–247; `table` input or holding; `register` zero-based address from the approved map; `format` u16 or i16; nonzero finite `scale`.
+
+Run `axonforge-desktop-cli collect-rtu < /private/approved-rtu.json`. The collector sends one 8-byte register-read request, validates one response, and queues one observation for later sync. Receipt time and uncertain quality are intentional: RTU registers provide neither measurement timestamp nor verified quality. A corrupt, unexpected or timed-out response does not queue a sample. The selected adapter must provide its own documented RS-485 direction control and exclusive bus ownership; no software RTS toggling or generic multidrop commissioning is provided. Fixture collection is deliberately limited to Unix PTYs, while the measured path builds for Windows/Linux. Never run against equipment without the selected interface's independent approval.
 
 ## Verification
 

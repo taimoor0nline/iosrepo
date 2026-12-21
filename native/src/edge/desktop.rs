@@ -1,6 +1,6 @@
 //! Desktop companion uses the same enrollment, signed configuration, durable
-//! queue and upload cycle as the gateway. Only approved fixture inputs can
-//! be produced by this desktop software; no hardware connectors are exposed.
+//! queue and upload cycle as the gateway. Fixture inputs and the explicit local
+//! read-only RTU collector must match the current approved channel.
 use std::{fs::{self, File}, io::Read, path::{Path, PathBuf}};
 use chrono::Utc;
 use p256::{ecdsa::VerifyingKey, pkcs8::DecodePublicKey};
@@ -86,6 +86,27 @@ impl DesktopRuntime {
         let channel=compatible_fixture(&channels,channel_id,revision)?;
         if !state.collection_due(channel){return Err("Channel interval or queue capacity does not permit another sample yet");}
         state.enqueue(&self.store,&pin,Sample{channel_id,approved_revision:revision,observed_at:Utc::now(),value,quality:"good".to_owned()})
+    }
+    /// The trusted local connector is invoked only after matching the exact
+    /// approved channel/revision and checking queue capacity and collection interval.
+    /// Its callback performs one bounded read; it must not send equipment commands.
+    pub fn collect_rtu<F>(&self, channel_id:Uuid, revision:Uuid, source_ref:&str, source_kind:&str, unit:&str, read:F)->Result<(),&'static str>
+    where F:FnOnce()->Result<f64,&'static str>{
+        let mut state=self.store.read()?.ok_or("Enroll the desktop agent first")?;
+        let (_,pin)=trust(&state)?;
+        let channels=state.collection_channels(&pin)?;
+        let channel=channels.iter().find(|c|c.id==channel_id&&c.approved_revision==revision&&c.protocol=="modbus-rtu"&&
+            c.source_ref==source_ref&&c.source_kind==source_kind&&c.unit==unit)
+            .ok_or("RTU mapping does not match an approved channel revision")?;
+        if channels.iter().filter(|c|c.source_ref==source_ref&&c.protocol=="modbus-rtu").count()!=1 {
+            return Err("Ambiguous RTU mapping");
+        }
+        if !state.collection_due(channel){return Err("Channel interval or queue capacity does not permit another sample yet");}
+        let value=read()?;
+        if !value.is_finite(){return Err("Invalid RTU observation");}
+        // RTU registers do not provide source time or quality; use receipt UTC
+        // and uncertain, not a verified good measurement.
+        state.enqueue(&self.store,&pin,Sample{channel_id,approved_revision:revision,observed_at:Utc::now(),value,quality:"uncertain".to_owned()})
     }
     pub fn quarantine(&self,sequence:u64,reference:&str)->Result<(),&'static str>{
         let mut state=self.store.read()?.ok_or("Enroll the desktop agent first")?;
