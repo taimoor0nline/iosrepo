@@ -1,4 +1,19 @@
-# INT-22: dependency scan release gate
+# INT-22 API abuse controls and dependency evidence
+
+## API request limits
+
+The API applies fixed one-minute budgets after authorization. Each replica counts requests by the verified organization, workspace, actor and operation. Opening another session or changing record IDs, query strings or forwarding headers does not reset the actor's budget.
+
+| Environment variable | Default | Operations |
+| --- | ---: | --- |
+| `ApiRateLimits__ReadsPerMinute` | 600 | Ordinary reads |
+| `ApiRateLimits__WritesPerMinute` | 240 | Ordinary writes, including pilot transitions |
+| `ApiRateLimits__ReportsPerMinute` | 180 | GET pilot workflow, evidence, handover, artifacts, recordings, exports, trends and capture usage |
+| `ApiRateLimits__ProviderCallsPerMinute` | 60 | Integration routes, commercial and usage delivery status, forward kinematics |
+
+All values must be integers from 1 through 100000. Separate IP limits still protect sign-in, recovery, federation, edge and commercial sync. Health, logout and session revocation remain available when actor budgets are exhausted. On HTTP 429 wait at least the `Retry-After` seconds returned by the API or web gateway. Each replica keeps its own in-memory counters. Plan aggregate ingress limits separately when scaling out.
+
+## Dependency scan release gate
 
 Normal CI stores raw audit outputs; its success establishes that checks ran, not that the dependency graph is cleared. Before commercial release, download the three exact candidate workflow artifacts and run:
 
@@ -16,3 +31,18 @@ Nonzero exit means blocked: missing, malformed or incomplete evidence, excluded 
 The INT-08 candidate workflow on 2026-12-21 reports eight RustSec findings in each shared dependency graph, plus unmaintained-dependency warnings. No npm/NuGet vulnerability findings appear in those respective scanner outputs. The graphs must be remediated and re-audited before release. The gate intentionally does not introduce implicit waivers or treat fixture CI success as commercial release clearance.
 
 The maintained-runtime candidate replaces Chrono with Jiff UTC timestamps and upgrades the existing eframe desktop GUI to 0.38.1. It preserves the prior serialized observation timestamp precision for queue and archive recovery, and does not add physical control. Candidate lockfiles no longer contain the previously flagged versions; confirm current full RustSec output before release.
+
+The gate scans and hashes one snapshot of each archive. It rejects duplicate JSON properties, inconclusive diagnostics, incomplete npm or NuGet inventories, missing version data and mismatched scan counts. The archive limit is 16 MiB with at most 64 stored or deflated entries.
+
+## Verify Cargo notice bundles
+
+From a clean checkout of the candidate, resolve the locked source trees and compare each supplied notice ZIP with the fresh package metadata and original files.
+
+```sh
+cargo metadata --locked --manifest-path native/Cargo.toml --format-version 1 > rust-dependencies.json
+python3 tools/qa/license_inventory.py --metadata rust-dependencies.json --verify rust-third-party-notices.zip
+cargo metadata --locked --manifest-path native/desktop-agent/Cargo.toml --features gui --format-version 1 > desktop-dependencies.json
+python3 tools/qa/license_inventory.py --metadata desktop-dependencies.json --verify desktop-third-party-notices.zip
+```
+
+Verification compares every notice byte and the inventory, including package source, version, license expression and SHA-256. Missing, extra, duplicate or modified entries fail verification. Review `missingNoticeFiles` and `missingLicenseExpression` in each inventory even after a match. Matching bundles establish reproducibility only. Distribution still requires license review.

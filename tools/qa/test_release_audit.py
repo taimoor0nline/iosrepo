@@ -25,10 +25,12 @@ class AuditTests(unittest.TestCase):
         self.npm = {"auditReportVersion": 2, "vulnerabilities": {},
                     "metadata": {"dependencies": {"total": 2},
                                  "vulnerabilities": {k: 0 for k in ("info","low","moderate","high","critical","total")}}}
+        self.npm_inventory = {"dependencies": {"example": {"version": "1.0.0"}}}
         project = "/repo/src/Robotics.Api/Robotics.Api.csproj"
         self.nuget = {"version": 1, "parameters": "--vulnerable --include-transitive",
                       "sources": ["https://api.nuget.org/v3/index.json"], "projects": [{"path": project}]}
-        self.inventory = {"version": 1, "projects":[{"path": project, "frameworks":[{"topLevelPackages":[{"id":"Example"}]}]}]}
+        self.inventory = {"version": 1, "parameters": "--include-transitive", "projects":[{"path": project,
+                          "frameworks":[{"topLevelPackages":[{"id":"Example", "resolvedVersion": "1.0.0"}]}]}]}
 
     def write(self, rust_exit="0", npm_candidate=None):
         def stamp(scope, candidate=None):
@@ -36,6 +38,7 @@ class AuditTests(unittest.TestCase):
         archive(self.paths[0], {"candidate.json": stamp("rust"), **{scope+suffix: value for scope in ("engine","desktop")
                   for suffix, value in ((".json", self.rust), (".exit", rust_exit), (".stderr", ""))}})
         archive(self.paths[1], {"candidate.json": stamp("npm", npm_candidate), "npm-vulnerabilities.json": self.npm,
+                               "npm.json": self.npm_inventory,
                                "npm-audit.exit":"0", "npm-vulnerabilities.stderr":""})
         archive(self.paths[2], {"candidate.json": stamp("nuget"), "nuget-vulnerabilities.json": self.nuget,
                                "nuget.json": self.inventory, "nuget-audit.exit":"0", "nuget-vulnerabilities.stderr":""})
@@ -92,3 +95,49 @@ class AuditTests(unittest.TestCase):
         report = inspect(*self.paths, self.candidate)
         self.assertEqual(report["dependencyScanGate"], "blocked")
         self.assertEqual(report["checks"]["rustEngine"]["state"], "missing-invalid-or-incomplete")
+
+    def test_ambiguous_or_incomplete_evidence_blocks(self):
+        self.write()
+        # Duplicate properties must not let a later zero hide the original finding.
+        with zipfile.ZipFile(self.paths[1]) as z:
+            files = {k: z.read(k) for k in z.namelist()}
+        self.assertIn(b'"critical": 0', files["npm-vulnerabilities.json"])
+        files["npm-vulnerabilities.json"] = files["npm-vulnerabilities.json"].replace(
+            b'"critical": 0', b'"critical": 1, "critical": 0')
+        archive(self.paths[1], files)
+        self.assertEqual(inspect(*self.paths, self.candidate)["dependencyScanGate"], "blocked")
+        self.write()
+        with zipfile.ZipFile(self.paths[1]) as z:
+            files = {k: z.read(k) for k in z.namelist() if k != "npm.json"}
+        archive(self.paths[1], files)
+        self.assertEqual(inspect(*self.paths, self.candidate)["dependencyScanGate"], "blocked")
+
+    def test_scan_diagnostics_or_invalid_source_block(self):
+        self.nuget["problems"] = [{"level": "Warning", "message": "Advisory source unavailable"}]
+        self.write()
+        self.assertEqual(inspect(*self.paths, self.candidate)["dependencyScanGate"], "blocked")
+        del self.nuget["problems"]
+        self.nuget["sources"] = [""]
+        self.write()
+        self.assertEqual(inspect(*self.paths, self.candidate)["dependencyScanGate"], "blocked")
+
+    def test_invalid_json_numbers_and_boolean_schema_are_rejected(self):
+        self.npm["other"] = float("nan")
+        self.inventory["version"] = True
+        self.write()
+        checks = inspect(*self.paths, self.candidate)["checks"]
+        self.assertEqual(checks["npm"]["state"], "missing-invalid-or-incomplete")
+        self.assertEqual(checks["nuget"]["state"], "missing-invalid-or-incomplete")
+
+    def test_incomplete_or_unresolved_inventories_are_rejected(self):
+        self.npm_inventory["dependencies"]["example"]["version"] = True
+        self.inventory["parameters"] = ""
+        self.write()
+        checks = inspect(*self.paths, self.candidate)["checks"]
+        self.assertEqual(checks["npm"]["state"], "missing-invalid-or-incomplete")
+        self.assertEqual(checks["nuget"]["state"], "missing-invalid-or-incomplete")
+        self.inventory["parameters"] = "--include-transitive"
+        self.inventory["projects"][0]["frameworks"][0]["transitivePackages"] = [{"id": "MissingVersion"}]
+        self.write()
+        self.assertEqual(inspect(*self.paths, self.candidate)["checks"]["nuget"]["state"],
+                         "missing-invalid-or-incomplete")

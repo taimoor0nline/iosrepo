@@ -80,7 +80,7 @@ public sealed class PostgresRegistryTests
         Assert.Equal(actorId, (Guid)(await audit.ExecuteScalarAsync())!);
         await using var catalog=source.CreateCommand("SELECT name FROM workspace_catalog WHERE organization_id=@org AND workspace_id=@work");
         catalog.Parameters.AddWithValue("org",scope.OrganizationId);catalog.Parameters.AddWithValue("work",scope.WorkspaceId);
-        Assert.Equal("Workspace "+scope.WorkspaceId.ToString()[..8],(string?)await catalog.ExecuteScalarAsync());
+        Assert.Equal("Workspace "+scope.WorkspaceId.ToString()[..8],(string)await catalog.ExecuteScalarAsync());
     }
 
     [Fact]
@@ -272,7 +272,9 @@ public sealed class PostgresRegistryTests
         await context.Database.MigrateAsync();
         await context.Database.MigrateAsync();
         var migrations = (await context.Database.GetAppliedMigrationsAsync()).ToArray();
-        Assert.Equal(34,migrations.Length);
+        Assert.Equal(context.Database.GetMigrations().ToArray(),migrations);
+        Assert.Contains("20261221003500_ScopedReportingIndexes",migrations);
+        Assert.Contains("20261221003600_PilotTransitions",migrations);
         Assert.Contains("20261220003000_ChecklistReuseLineage",migrations);
         Assert.Contains("20261220003100_ValidationTestCases",migrations);
         Assert.Contains("20261220003200_EvidenceStorageCapacity",migrations);

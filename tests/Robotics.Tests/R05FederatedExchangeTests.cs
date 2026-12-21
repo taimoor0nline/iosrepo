@@ -56,7 +56,7 @@ public sealed class R05FederatedExchangeTests
             expired=false;available=false;Assert.Null(await service.ExchangeAsync(external,default));
             available=true;
             var sessions=await Task.WhenAll(service.ExchangeAsync(external,default),service.ExchangeAsync(external,default));
-            var session=Assert.Single(sessions.Where(x=>x is not null))!;
+            var session=Assert.Single(sessions,x=>x is not null)!;
             Assert.True(session.ExpiresAt<=DateTimeOffset.UtcNow.AddMinutes(5));
             var principal=await new PostgresLocalIdentity(h.Source,TimeProvider.System).AuthenticateAsync(session.Token);
             Assert.Equal(user.Id,principal!.ActorId);
