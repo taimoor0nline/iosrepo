@@ -11,14 +11,14 @@ This candidate extends the existing **read-only** software. No generic PLC/ECU, 
 | INT-10 | Existing TLS MQTT exact-topic ingestion and durable observations | Broker credentials, ACLs, sensor and receipt quality at site |
 | INT-11 | Scoped mounted Simvora settings, per-request capability check and fixture token rotation | Live catalog, token lifecycle and provider entitlements |
 | INT-12 | Scoped one-time Simvora Studio launch and existing offline external result exchange | Live linked users/entitlements; provider currently has no live results API |
-| INT-13 | ESP32-C3-DevKitM-1 reference ADC firmware, framed serial decoder; retained CPU fixture | Actual board cross-build evidence and supervised flash/recovery/electrical validation |
+| INT-13 | ESP32-C3-DevKitM-1 reference ADC firmware, framed serial decoder; retained CPU fixture | ESP32-C3 local board cross-build passed; supervised flash/recovery/electrical validation |
 | INT-14 | Raspberry Pi Pico and Nucleo-F401RE reference ADC firmware and serial decoder; retained CPU fixtures | Actual board cross-build evidence, physical board compatibility/flash/recovery |
 | INT-15 | Optional ROS 2 Float64 read-only local observer and MQTT relay | Approved DDS/SROS2 setup, actual topic/type/timestamp mapping and site broker ACL |
 | INT-16 | Existing read-only PLC/SCADA path and current-revision evidence coverage | OEM-approved addresses, permissions and site verification |
 | INT-17 | Linux V4L2 local single-frame exposure provider using existing scoped result manifest | Actual camera, site consent/driver compatibility; external defect/vision provider selection |
 | INT-18 | OEM Modbus TCP identity verification, exact channel approval binding, existing equipment profiles and approved mappings | Selected OEM model/manual/register map and owner approval; physical validation |
-| INT-19 | Existing bench case/evidence registry and coverage | Qualified stationary physical bench and review |
-| INT-20 | Existing HIL case and measured evidence registry and coverage | Qualified HIL rig, independent verification and actual evidence |
+| INT-19 | Structured reported bench manifest import, calculated limit comparison, atomic exact-case evidence binding | Qualified stationary physical bench, approved limits, measured collection and review |
+| INT-20 | Structured reported HIL manifest import, current project/profile/case binding, retained original bytes | Qualified HIL rig, approved limits, independent verification and actual evidence |
 | INT-21 | Bounded concurrent cross-workspace report fixture | Production-like load, latency budgets/storage sizing and resiliency |
 | INT-22 | NuGet/npm/Rust CI inventories and advisory evidence; fail-closed candidate release gate | Remediate findings and warnings, transitive license review, security assessment |
 | INT-23 | Existing scoped pilot register, exact-version case coverage | Authorized customer, selected site, support and data policies |
@@ -48,3 +48,5 @@ CI captures package inventories and NuGet/npm audit output including exit codes;
 The exact candidate workflow result is the software verification record. Continue to use the R15 acceptance plan and R24 test cases for real integration; do not close physical or commercial gates based on fixtures or merged source.
 
 See [INT-12–18 software integration](int12-int18-software.md) for candidate configuration and remaining external gates.
+
+See [bench and HIL result exchange](int19-int20-bench-hil.md) for the structured report contract.
