@@ -61,3 +61,8 @@ public interface ISimvoraCatalog
 }
 public sealed class SimvoraUnavailableException : Exception;
 public sealed class SimvoraProtocolException : Exception;
+public sealed class SimvoraLaunchDeniedException : Exception;
+public sealed class SimvoraThrottledException(int retryAfterSeconds) : Exception
+{
+    public int RetryAfterSeconds { get; } = retryAfterSeconds;
+}

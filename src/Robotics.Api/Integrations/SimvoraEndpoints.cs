@@ -15,6 +15,15 @@ public static class SimvoraEndpoints
             var principal = VerifiedSession(ctx.HttpContext);
             if (principal.IsService || principal.IsPartner) return Results.Forbid();
             try { return await next(ctx); }
+            catch (SimvoraThrottledException throttled)
+            {
+                ctx.HttpContext.Response.Headers.RetryAfter = throttled.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return Results.Problem(statusCode: 429, title: $"Studio request limit reached. Retry in {throttled.RetryAfterSeconds} seconds.");
+            }
+            catch (SimvoraLaunchDeniedException)
+            {
+                return Results.Problem(statusCode: 403, title: "Studio launch denied. Check the account link and simulator access.");
+            }
             catch (SimvoraUnavailableException) { return Results.Problem(statusCode: 503, title: "External simulation catalog unavailable."); }
             catch (SimvoraProtocolException) { return Results.Problem(statusCode: 502, title: "Invalid external simulation catalog response."); }
             catch (ArgumentException) { return Results.Problem(statusCode: 400, title: "Invalid catalog query."); }
