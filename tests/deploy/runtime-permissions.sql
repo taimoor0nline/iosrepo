@@ -9,6 +9,7 @@ BEGIN
        OR has_table_privilege(current_user, 'public.pilot_transitions', 'UPDATE,DELETE,TRUNCATE')
        OR has_table_privilege(current_user, 'public.stored_evidence_artifacts', 'UPDATE,DELETE,TRUNCATE')
        OR has_table_privilege(current_user, 'public.identity_events', 'UPDATE,DELETE,TRUNCATE')
+       OR NOT has_table_privilege(current_user, 'public.oem_profile_revisions', 'UPDATE')
        OR NOT has_table_privilege(current_user, 'public.pilot_transitions', 'INSERT')
        OR NOT has_table_privilege(current_user, 'public.observations', 'DELETE')
        OR EXISTS (SELECT 1 FROM pg_tables WHERE schemaname='public' AND tablename<>'release_smoke'

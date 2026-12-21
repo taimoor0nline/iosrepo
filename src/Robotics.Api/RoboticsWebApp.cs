@@ -92,6 +92,7 @@ public static class RoboticsWebApp
             builder.Services.AddScoped<IAssetListReader, AssetListReader>();
             builder.Services.AddScoped<IAssetManagement, PostgresAssetManagement>();
             builder.Services.AddScoped<IEquipmentProfiles, PostgresEquipmentProfiles>();
+            builder.Services.AddScoped<IOemRegistry, PostgresOemRegistry>();
             builder.Services.AddScoped<IEngineeringRecords, PostgresEngineeringRecords>();
             builder.Services.AddScoped<IPilotWorkflow, PostgresPilotWorkflow>();
             builder.Services.AddScoped<IAssetHandoff,PostgresAssetHandoff>();
@@ -173,7 +174,7 @@ public static class RoboticsWebApp
             }).ConfigurePrimaryHttpMessageHandler(()=>new SocketsHttpHandler
             {
                 AllowAutoRedirect=false,UseCookies=false,MaxResponseHeadersLength=32
-            }).RedactLoggedHeaders(["X-API-Key"]);
+            }).RedactLoggedHeaders(["X-API-Key","Authorization"]);
             builder.Services.AddHttpClient<CorePlatformProductClient>(client=>
             {
                 client.BaseAddress=commercialOrigin;
@@ -182,7 +183,7 @@ public static class RoboticsWebApp
             }).ConfigurePrimaryHttpMessageHandler(()=>new SocketsHttpHandler
             {
                 AllowAutoRedirect=false,UseCookies=false,MaxResponseHeadersLength=32
-            }).RedactLoggedHeaders(["X-API-Key"]);
+            }).RedactLoggedHeaders(["X-API-Key","Authorization"]);
             builder.Services.AddScoped<ICommercialDirectory>(sp=>sp.GetRequiredService<CorePlatformProductClient>());
             builder.Services.AddScoped<ICommercialUsageDelivery,PostgresCommercialUsageDelivery>();
             if(commercial.ScheduledUsageDeliveryEnabled)builder.Services.AddHostedService<ScheduledCommercialUsageWorker>();
@@ -198,7 +199,7 @@ public static class RoboticsWebApp
                 }).ConfigurePrimaryHttpMessageHandler(()=>new SocketsHttpHandler
                 {
                     AllowAutoRedirect=false,UseCookies=false,MaxResponseHeadersLength=32
-                }).RedactLoggedHeaders(["X-API-Key"]);
+                }).RedactLoggedHeaders(["X-API-Key","Authorization"]);
         }
         builder.Services.AddHttpClient<EngineClient>(client =>
         {
