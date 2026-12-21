@@ -324,6 +324,71 @@ def main():
             assert json.loads(desk("status"))["queue"]["pending"]==0
             rows=api(api_origin,"observations?channelId="+simulated["channelId"],scheme="Bearer",token=session)["items"]
             assert len(rows)==1 and rows[0]["sourceKind"]=="fixture" and rows[0]["value"]==31.5
+            # Native RTU serial collection against a disposable Unix PTY,
+            # approved as a fixture (never a physical measurement).
+            import pty
+            import select
+            serial_channel=api(api_origin,"channels","POST",{"assetId":asset,"gatewayId":desktop["id"],"code":"DESK-RTU",
+                "name":"Desktop RTU fixture","protocol":"modbus-rtu","sourceRef":"desktop.rtu","unit":"Cel",
+                "sourceKind":"fixture","minIntervalSeconds":5},"Bearer",session,201)
+            serial_revision=api(api_origin,"channels/"+serial_channel["id"]+"/approve","POST",{"version":serial_channel["version"],
+                "approvalReference":"PTY-RTU-FIXTURE"},"Bearer",session)
+            assert desk("sync")=="online"
+            def rtu_frame(payload):
+                crc=0xffff
+                for byte in payload:
+                    crc ^= byte
+                    for _ in range(8):
+                        crc=(crc>>1)^0xa001 if crc&1 else crc>>1
+                return payload+struct.pack("<H",crc)
+            master,slave=pty.openpty()
+            try:
+                local={"channelId":serial_channel["id"],"approvedRevision":serial_revision["version"],
+                    "sourceRef":"desktop.rtu","sourceKind":"fixture","unit":"Cel","port":os.ttyname(slave),
+                    "baudRate":9600,"parity":"none","stopBits":2,"unitId":1,"table":"input","register":12,
+                    "format":"i16","scale":0.1}
+                for override in ({"unit":"wrong"},{"sourceKind":"measured"},{"approvedRevision":str(uuid.uuid4())},{"unitId":0}):
+                    desk("collect-rtu",json.dumps({**local,**override}),False)
+                    assert not select.select([master],[],[],0)[0], "Unapproved mapping touched serial bus"
+                def exchange(response, accepted):
+                    child=subprocess.Popen([desktop_bin,"collect-rtu"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,text=True,env=desktop_env)
+                    try:
+                        child.stdin.write(json.dumps(local))
+                        child.stdin.close()
+                        child.stdin=None
+                        request=b""
+                        deadline=time.monotonic()+5
+                        while len(request)<8:
+                            assert time.monotonic()<deadline and child.poll() is None, "No bounded RTU fixture read"
+                            if select.select([master],[],[],0.1)[0]:
+                                request+=os.read(master,8-len(request))
+                        assert request==rtu_frame(struct.pack(">B B H H",1,4,12,1)), "Unexpected serial request"
+                        os.write(master,response)
+                        out,err=child.communicate(timeout=5)
+                        assert (child.returncode==0)==accepted,(out,err)
+                        if accepted: assert out.strip()=="collected 1"
+                    finally:
+                        if child.poll() is None:
+                            child.kill()
+                            child.wait()
+                response=rtu_frame(struct.pack(">BBBh",1,4,2,-123))
+                exchange(response[:-1]+bytes([response[-1]^1]),False)
+                assert json.loads(desk("status"))["queue"]["pending"]==0
+                server.shutdown();server.server_close();server=None
+                exchange(response,True)
+                assert json.loads(desk("status"))["queue"]["pending"]==1
+                desk("collect-rtu",json.dumps(local),False)
+                assert not select.select([master],[],[],0)[0], "Interval violation touched serial bus"
+                server=start(port)
+                assert desk("sync")=="online"
+                rtu_rows=api(api_origin,"observations?channelId="+serial_channel["id"],scheme="Bearer",token=session)["items"]
+                assert len(rtu_rows)==1 and rtu_rows[0]["sourceKind"]=="fixture"
+                assert abs(rtu_rows[0]["value"]+12.3)<0.000001 and rtu_rows[0]["quality"]=="uncertain"
+                print("Native serial RTU PTY fixture: approved read, bad CRC rejection, offline queue, minimum interval and upload passed")
+            finally:
+                os.close(master)
+                os.close(slave)
             api(api_origin,"edge-management/"+desktop["id"]+"/revoke","POST",{"version":desktop["version"]},"Bearer",session)
             assert desk("sync")=="revoked"
             desk("queue-fixture",json.dumps(simulated),False)

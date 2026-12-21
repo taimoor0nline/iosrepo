@@ -6,7 +6,7 @@ This candidate extends the existing **read-only** software. No generic PLC/ECU, 
 |---|---|---|
 | INT-06 | Native desktop OS HID controller collection discovery, local-only | Selected USB/HID model, input mapping and real device |
 | INT-07 | OS-reported Bluetooth HID and serial interface discovery | Pairing through approved OS procedure, selected hardware, connection and disconnect behavior |
-| INT-08 | OS serial enumeration; existing approved RTU gateway path | RS-485 wiring and approved read-only register/interface map; native RTU not added |
+| INT-08 | OS serial enumeration; existing approved RTU gateway path; native Desktop CLI single-register read-only RTU collection | RS-485 wiring, selected adapter and approved read-only register/interface map; qualified bench |
 | INT-09 | Existing read-only Modbus TCP and MQTT-normalized OPC UA/RTU bridge | Real PLC/gateway, security and manufacturer-approved mappings |
 | INT-10 | Existing TLS MQTT exact-topic ingestion and durable observations | Broker credentials, ACLs, sensor and receipt quality at site |
 | INT-11 | Scoped Simvora settings now supported in mounted integrated deployment | Live catalog, token rotation and provider entitlements |
