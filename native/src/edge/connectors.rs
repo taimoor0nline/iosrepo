@@ -1,7 +1,7 @@
 //! Operator-owned read-only device mappings. Never resolve an equipment network
 //! endpoint, register or transport credential from SaaS or browser input.
 use std::{fs::{self, File}, io::Read, net::SocketAddr, os::unix::fs::PermissionsExt, path::Path, time::Duration};
-use chrono::Utc;
+use jiff::Timestamp;
 use p256::ecdsa::VerifyingKey;
 use serde::Deserialize;
 use tokio_modbus::{client::{tcp,Reader},Slave};
@@ -123,7 +123,7 @@ impl Connectors {
                     Ok(value)
                 }).await.map_err(|_|"Modbus read timed out")?
             })?;
-            (Utc::now(),value,"good".into())
+            (Timestamp::now(),value,"good".into())
             };
             state.enqueue(store,pin,Sample{channel_id:channel.id,approved_revision:channel.approved_revision,
                 observed_at,value,quality})?;

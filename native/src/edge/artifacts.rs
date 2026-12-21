@@ -1,7 +1,7 @@
 //! Offline verification only. No installation, rollback, execution or device writes.
 use std::io::Read;
 use base64::{engine::general_purpose::STANDARD,Engine};
-use chrono::{DateTime,Utc};
+use jiff::Timestamp;
 use p256::ecdsa::{signature::Verifier,Signature,VerifyingKey};
 use serde::{Deserialize,Serialize};
 use sha2::{Digest,Sha256};
@@ -18,11 +18,11 @@ pub struct ArtifactManifest {
     pub release_sequence:u64,
     pub size_bytes:u64,
     pub sha256:String,
-    pub expires_at:DateTime<Utc>,
+    pub expires_at:Timestamp,
 }
 pub fn verify_artifact(
     envelope:SignedArtifact,pin:&VerifyingKey,expected_target:&str,minimum_sequence:u64,
-    now:DateTime<Utc>,mut artifact:impl Read,
+    now:Timestamp,mut artifact:impl Read,
 )->Result<ArtifactManifest,&'static str>{
     if envelope.payload.len()>4096||envelope.signature.len()>128 {return Err("Manifest exceeds size limit")}
     let payload=STANDARD.decode(envelope.payload).map_err(|_|"Invalid manifest encoding")?;
@@ -55,9 +55,9 @@ mod tests{
     #[test]
     fn validates_exact_target_sequence_and_bytes(){
         let key=SigningKey::from_slice(&[7;32]).unwrap();
-        let now=Utc::now();let bytes=b"fixture artifact";
+        let now=Timestamp::now();let bytes=b"fixture artifact";
         let manifest=ArtifactManifest{schema_version:1,target:"fixture-board".into(),version:"1.2.3".into(),
-          release_sequence:3,size_bytes:bytes.len() as u64,sha256:format!("{:x}",Sha256::digest(bytes)),expires_at:now+chrono::Duration::hours(1)};
+          release_sequence:3,size_bytes:bytes.len() as u64,sha256:format!("{:x}",Sha256::digest(bytes)),expires_at:now+jiff::SignedDuration::from_hours(1)};
         let payload=serde_json::to_vec(&manifest).unwrap();let sig:Signature=key.sign(&payload);
         let envelope=||SignedArtifact{payload:STANDARD.encode(&payload),signature:STANDARD.encode(sig.to_bytes())};
         assert!(verify_artifact(envelope(),key.verifying_key(),"fixture-board",3,now,&bytes[..]).is_ok());

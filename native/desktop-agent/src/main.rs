@@ -75,7 +75,7 @@ impl DesktopApp {
     }
 }
 impl eframe::App for DesktopApp {
-    fn update(&mut self,ctx:&egui::Context,_frame:&mut eframe::Frame) {
+    fn logic(&mut self,ctx:&egui::Context,_frame:&mut eframe::Frame) {
         self.poll();
         if let Some(rx)=&self.discovery {
             match rx.try_recv(){
@@ -88,7 +88,10 @@ impl eframe::App for DesktopApp {
             self.submit(Work::Sync);
         }
         if self.auto_sync {ctx.request_repaint_after(Duration::from_secs(1));}
-        egui::CentralPanel::default().show(ctx,|ui|{
+    }
+    fn ui(&mut self,ui:&mut egui::Ui,_frame:&mut eframe::Frame) {
+        let ctx=ui.ctx().clone();
+        egui::CentralPanel::default().show(ui,|ui|{
             egui::ScrollArea::vertical().show(ui,|ui|{
                 ui.add_space(8.0);
                 ui.heading("AxonForge Desktop Agent");

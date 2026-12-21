@@ -3,7 +3,7 @@ use crate::rtu::{decode_response, read_request, ReadTable};
 use robotics_engine::edge::desktop::DesktopRuntime;
 use serde::Deserialize;
 use serialport::{DataBits, FlowControl, Parity, SerialPort, StopBits};
-use std::{io::{Read, Write}, time::{Duration, Instant}};
+use std::{io::Write, time::{Duration, Instant}};
 use uuid::Uuid;
 
 #[derive(Clone, Copy, Deserialize)]

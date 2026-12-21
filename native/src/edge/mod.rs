@@ -1,6 +1,6 @@
 //! Versioned management-plane contract. No industrial device commands or protocol clients.
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use chrono::{DateTime, Duration, Utc};
+use jiff::{Timestamp, SignedDuration};
 use p256::ecdsa::{signature::Verifier, Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -37,8 +37,8 @@ pub struct Configuration {
     #[serde(flatten)]
     pub identity: DeviceIdentity,
     pub mode: String,
-    pub issued_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
+    pub issued_at: Timestamp,
+    pub expires_at: Timestamp,
     pub poll_seconds: u32,
 }
 
@@ -53,7 +53,7 @@ pub fn verify(
     envelope: &SignedConfiguration,
     pin: &VerifyingKey,
     identity: &DeviceIdentity,
-    now: DateTime<Utc>,
+    now: Timestamp,
 ) -> Result<Configuration, &'static str> {
     if envelope.payload.len() > 16384 || envelope.signature.len() > 128 {
         return Err("Configuration envelope too large");
@@ -67,8 +67,8 @@ pub fn verify(
         identity.device_id.is_nil() || identity.organization_id.is_nil() ||
         identity.workspace_id.is_nil() || identity.site_id.is_nil() ||
         config.mode != "read-only" || config.poll_seconds != 30 ||
-        config.issued_at > now + Duration::minutes(5) || config.expires_at <= now ||
-        config.expires_at <= config.issued_at || config.expires_at-config.issued_at > Duration::hours(24)
+        config.issued_at > now + SignedDuration::from_mins(5) || config.expires_at <= now ||
+        config.expires_at <= config.issued_at || config.expires_at-config.issued_at > SignedDuration::from_hours(24)
     {
         return Err("Configuration violates identity, mode or validity constraints");
     }
@@ -79,7 +79,7 @@ pub fn verify(
 #[serde(rename_all="camelCase")]
 pub struct Heartbeat {
     pub sequence: u64,
-    pub sampled_at: DateTime<Utc>,
+    pub sampled_at: Timestamp,
     pub quality: &'static str,
     pub status: &'static str,
 }
