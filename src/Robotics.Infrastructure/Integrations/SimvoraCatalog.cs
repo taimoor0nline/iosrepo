@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using Robotics.Application.Assets;
 using Robotics.Application.Integrations;
 using Robotics.Domain.Records;
 
@@ -24,7 +25,8 @@ public sealed class SimvoraCatalog(HttpClient client, SimvoraSettings settings) 
         if (mapping is null) return new("unmapped", false);
         var token = await ReadTokenAsync(mapping.TokenFile, ct);
         var capability = await CapabilitiesForAsync(mapping, token, ct);
-        return capability.Catalog == true ? new("available", true, settings.LaunchEnabled && capability.Launch == true) : new("not-entitled", false);
+        return capability.Catalog == true ? new("available", true, settings.LaunchEnabled && capability.Launch == true,
+            settings.ResultsEnabled && capability.Results == true) : new("not-entitled", false);
     }
 
     public async Task<SimvoraCatalogPage> ReadAsync(RecordScope scope, SimvoraQuery query, CancellationToken ct)
@@ -51,6 +53,28 @@ public sealed class SimvoraCatalog(HttpClient client, SimvoraSettings settings) 
         return new(result.Items.Select(i => new SimvoraCatalogItem(i!.ReferenceId!, i.Kind!, i.SourceId!,
             i.Title!, i.Description!, i.DomainIds!, i.Tags!)).ToArray(), query.Page, query.PageSize,
             result.Total.Value, string.IsNullOrEmpty(query.Search) ? result.Total.Value : null);
+    }
+
+    public async Task<ValidatedResultManifest> ResultAsync(RecordScope scope, Guid actorId, SimvoraResultImport request, CancellationToken ct)
+    {
+        request.Validate();
+        if (actorId == Guid.Empty) throw new ArgumentException();
+        var mapping = settings.For(scope) ?? throw new SimvoraUnavailableException();
+        if (!settings.ResultsEnabled || mapping.ExternalOrganizationId is null) throw new SimvoraUnavailableException();
+        var token = await ReadTokenAsync(mapping.TokenFile, ct);
+        var capability = await CapabilitiesForAsync(mapping, token, ct);
+        if (capability.Catalog != true || capability.Results != true) throw new SimvoraUnavailableException();
+
+        // The local project never leaves AxonForge. The scoped token and verified user
+        // identify a single release authorized by Studio for the linked actor.
+        var payload = JsonSerializer.Serialize(new
+        {
+            schemaVersion = 1, workspaceId = mapping.ProviderWorkspaceId,
+            externalOrganizationId = mapping.ExternalOrganizationId, externalUserId = actorId.ToString("D"),
+            runId = request.RunId
+        }, Json);
+        var body = await ReceiveAsync(token, Root + "results", HttpMethod.Post, payload, ct);
+        return SimvoraResultRules.Bind(request, mapping, actorId, body, DateTimeOffset.UtcNow);
     }
 
     public async Task<SimvoraLaunch> LaunchAsync(RecordScope scope, Guid actorId, Guid simulatorReferenceId, CancellationToken ct)
@@ -131,6 +155,14 @@ public sealed class SimvoraCatalog(HttpClient client, SimvoraSettings settings) 
 
     private async Task<T> SendAsync<T>(string token, string path, HttpMethod method, string? payload, CancellationToken ct)
     {
+        var body = await ReceiveAsync(token, path, method, payload, ct);
+        try { return JsonSerializer.Deserialize<T>(body, Json) ?? throw new SimvoraProtocolException(); }
+        catch (JsonException) { throw new SimvoraProtocolException(); }
+    }
+
+    private async Task<byte[]> ReceiveAsync(string token, string path, HttpMethod method, string? payload, CancellationToken ct)
+    {
+        var result = path == Root + "results";
         try
         {
             using var request = new HttpRequestMessage(method, path);
@@ -144,21 +176,23 @@ public sealed class SimvoraCatalog(HttpClient client, SimvoraSettings settings) 
                 var retry = response.Headers.RetryAfter;
                 var seconds = (retry?.Delta ?? (retry?.Date - DateTimeOffset.UtcNow))?.TotalSeconds;
                 var wait = seconds is > 0 and <= 999999 ? (int)Math.Ceiling(seconds.Value) :
-                    method == HttpMethod.Post ? 300 : 60;
+                    path == Root + "launches" ? 300 : 60;
                 throw new SimvoraThrottledException(wait);
             }
+            if (result && response.StatusCode == HttpStatusCode.NotFound) throw new KeyNotFoundException();
+            if (result && response.StatusCode == HttpStatusCode.Forbidden) throw new SimvoraResultDeniedException();
             if (method == HttpMethod.Post && response.StatusCode == HttpStatusCode.Forbidden)
                 throw new SimvoraLaunchDeniedException();
             if (response.StatusCode != HttpStatusCode.OK) throw new SimvoraUnavailableException();
-            var body = await response.Content.ReadAsByteArrayAsync(ct);
-            return JsonSerializer.Deserialize<T>(body, Json) ?? throw new SimvoraProtocolException();
+            if (result && !string.Equals(response.Content.Headers.ContentType?.MediaType, "application/json",
+                    StringComparison.OrdinalIgnoreCase)) throw new SimvoraProtocolException();
+            return await response.Content.ReadAsByteArrayAsync(ct);
         }
-        catch (JsonException) { throw new SimvoraProtocolException(); }
         catch (HttpRequestException) { throw new SimvoraUnavailableException(); }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new SimvoraUnavailableException(); }
     }
 
-    private sealed record Capability(int? SchemaVersion, string? WorkspaceId, bool? Catalog, bool? Launch);
+    private sealed record Capability(int? SchemaVersion, string? WorkspaceId, bool? Catalog, bool? Launch, bool? Results);
     private sealed record LaunchResponse(string? LaunchUrl, DateTimeOffset? ExpiresAt, string? Authentication);
     private sealed record Catalog(int? SchemaVersion, string? WorkspaceId, int? Page, int? PageSize,
         long? Total, Item?[]? Items);

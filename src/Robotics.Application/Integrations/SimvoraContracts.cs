@@ -1,3 +1,4 @@
+using Robotics.Application.Assets;
 using Robotics.Domain.Records;
 
 namespace Robotics.Application.Integrations;
@@ -7,6 +8,7 @@ public sealed class SimvoraSettings
     public bool Enabled { get; init; }
     public string? BaseUrl { get; init; }
     public bool LaunchEnabled { get; init; }
+    public bool ResultsEnabled { get; init; }
     public bool AllowLoopbackFixture { get; init; }
     public SimvoraMapping[] Mappings { get; init; } = [];
 
@@ -19,7 +21,9 @@ public sealed class SimvoraSettings
             throw new InvalidOperationException("Simvora BaseUrl must be a trusted HTTPS origin.");
         if (Mappings.Length == 0 || Mappings.Any(x => x.OrganizationId == Guid.Empty || x.WorkspaceId == Guid.Empty ||
             !CorePlatformSettings.ValidPublicId(x.ProviderWorkspaceId) || !Path.IsPathFullyQualified(x.TokenFile) ||
-            (LaunchEnabled && !CorePlatformSettings.ValidPublicId(x.ExternalOrganizationId ?? ""))) ||
+            ((LaunchEnabled || ResultsEnabled) && !CorePlatformSettings.ValidPublicId(x.ExternalOrganizationId)) ||
+            (ResultsEnabled && (!Guid.TryParseExact(x.ProviderWorkspaceId, "D", out var id) ||
+                id == Guid.Empty || id.ToString("D") != x.ProviderWorkspaceId))) ||
             Mappings.Select(x => (x.OrganizationId, x.WorkspaceId)).Distinct().Count() != Mappings.Length ||
             Mappings.Select(x => x.ProviderWorkspaceId).Distinct(StringComparer.Ordinal).Count() != Mappings.Length)
             throw new InvalidOperationException("Configure unique Simvora provider-to-workspace mappings and absolute token file paths.");
@@ -39,10 +43,9 @@ public sealed class SimvoraMapping
     public string TokenFile { get; init; } = "";
 }
 
-public sealed record SimvoraStatus(string State, bool CatalogEnabled, bool LaunchEnabled = false)
+public sealed record SimvoraStatus(string State, bool CatalogEnabled, bool LaunchEnabled = false, bool ResultExchangeEnabled = false)
 {
     public string SourceKind => "external-simulation";
-    public bool ResultExchangeEnabled => false;
 }
 public sealed record SimvoraQuery(int Page, int PageSize, string? Search);
 public sealed record SimvoraCatalogItem(string Id, string Kind, string SourceId, string Title,
@@ -55,12 +58,14 @@ public sealed record SimvoraLaunchRequest(Guid SimulatorReferenceId);
 public sealed record SimvoraLaunch(string LaunchUrl, DateTimeOffset ExpiresAt);
 public interface ISimvoraCatalog
 {
+    Task<ValidatedResultManifest> ResultAsync(RecordScope scope, Guid actorId, SimvoraResultImport request, CancellationToken ct);
     Task<SimvoraLaunch> LaunchAsync(RecordScope scope, Guid actorId, Guid simulatorReferenceId, CancellationToken ct);
     Task<SimvoraStatus> CapabilitiesAsync(RecordScope scope, CancellationToken ct);
     Task<SimvoraCatalogPage> ReadAsync(RecordScope scope, SimvoraQuery query, CancellationToken ct);
 }
 public sealed class SimvoraUnavailableException : Exception;
 public sealed class SimvoraProtocolException : Exception;
+public sealed class SimvoraResultDeniedException : Exception;
 public sealed class SimvoraLaunchDeniedException : Exception;
 public sealed class SimvoraThrottledException(int retryAfterSeconds) : Exception
 {

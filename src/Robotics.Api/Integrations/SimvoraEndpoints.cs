@@ -1,4 +1,6 @@
 using Robotics.Api.Identity;
+using Robotics.Application.Assets;
+using Robotics.Domain.Records;
 using Robotics.Application.Identity;
 using Robotics.Application.Integrations;
 using static Robotics.Api.Identity.SessionAuthenticationHandler;
@@ -20,12 +22,16 @@ public static class SimvoraEndpoints
                 ctx.HttpContext.Response.Headers.RetryAfter = throttled.RetryAfterSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 return Results.Problem(statusCode: 429, title: $"Studio request limit reached. Retry in {throttled.RetryAfterSeconds} seconds.");
             }
+            catch (SimvoraResultDeniedException)
+            {
+                return Results.Problem(statusCode: 403, title: "Studio result access denied. Check the account link and result release.");
+            }
             catch (SimvoraLaunchDeniedException)
             {
                 return Results.Problem(statusCode: 403, title: "Studio launch denied. Check the account link and simulator access.");
             }
-            catch (SimvoraUnavailableException) { return Results.Problem(statusCode: 503, title: "External simulation catalog unavailable."); }
-            catch (SimvoraProtocolException) { return Results.Problem(statusCode: 502, title: "Invalid external simulation catalog response."); }
+            catch (SimvoraUnavailableException) { return Results.Problem(statusCode: 503, title: "Simulation provider unavailable."); }
+            catch (SimvoraProtocolException) { return Results.Problem(statusCode: 502, title: "Invalid simulation provider response."); }
             catch (ArgumentException) { return Results.Problem(statusCode: 400, title: "Invalid catalog query."); }
         });
         group.MapGet("/capabilities", async (HttpContext ctx, ISimvoraCatalog catalog, CancellationToken ct) =>
@@ -36,6 +42,25 @@ public static class SimvoraEndpoints
             var principal = VerifiedSession(ctx);
             return Results.Ok(await catalog.LaunchAsync(principal.Scope, principal.ActorId, request.SimulatorReferenceId, ct));
         }).RequireAuthorization(Permissions.KinematicsUse);
+        group.MapPost("/results/import", async (HttpContext ctx, SimvoraResultImport request, ISimvoraCatalog catalog,
+            IEngineeringRecords records, CancellationToken ct) =>
+        {
+            var principal = VerifiedSession(ctx);
+            request.Validate();
+            var project = await records.FindAsync(principal.Scope, "project", request.ProjectId, ct)
+                ?? throw new KeyNotFoundException();
+            if (project.Lifecycle == "retired" || project.Version != request.ProjectVersion ||
+                project.ProfileRevision != request.ProfileRevision) throw new RecordVersionConflictException();
+            var manifest = await catalog.ResultAsync(principal.Scope, principal.ActorId, request, ct);
+            // Persistence rechecks project and profile versions under the workspace lock.
+            try
+            {
+                var saved = await records.ImportSimvoraResultAsync(principal, manifest, ct);
+                return Results.Created($"/api/v1/engineering/validation/{saved.Id}", saved);
+            }
+            catch (KeyNotFoundException) { throw new RecordVersionConflictException(); }
+        }).RequireAuthorization(Permissions.KinematicsUse, Permissions.IdentityManage)
+          .AddEndpointFilter(AdministrationEndpoints.HandleErrors);
         group.MapGet("/catalog", async (HttpContext ctx, ISimvoraCatalog catalog, CancellationToken ct) =>
             Results.Ok(await catalog.ReadAsync(VerifiedSession(ctx).Scope, Parse(ctx.Request.Query), ct)));
     }
