@@ -19,10 +19,9 @@ services:
     restart: unless-stopped
 
   migrate:
+    # Build the API image once. The migration must run that exact local image.
     image: axonforge-api:local
-    build:
-      context: ..
-      dockerfile: deploy/Dockerfile.api
+    pull_policy: never
     command: ["--migrate"]
     environment:
       AXONFORGE_REGISTRY_CONNECTION_FILE: /run/secrets/registry_connection

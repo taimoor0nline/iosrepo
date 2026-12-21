@@ -1,9 +1,10 @@
 import { expect, test } from "@playwright/test";
-import { readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { readFile, writeFile } from "node:fs/promises";
 
 test("OEM revisions preserve custom values and separate approval from draft import", async ({
   page,
-}) => {
+}, testInfo) => {
   const base =
     (process.env.AXONFORGE_API_URL || "http://127.0.0.1:5080") + "/api/v1/";
   const password = process.env.AXONFORGE_E2E_PASSWORD!;
@@ -129,13 +130,11 @@ test("OEM revisions preserve custom values and separate approval from draft impo
   await click("Create draft");
   await click("Remove parameter 1");
   await click("Remove signal 1");
-  await page
-    .getByLabel("Import JSON (optional)")
-    .setInputFiles({
-      name: "config.json",
-      mimeType: "application/json",
-      buffer: bytes,
-    });
+  await page.getByLabel("Import JSON (optional)").setInputFiles({
+    name: "config.json",
+    mimeType: "application/json",
+    buffer: bytes,
+  });
   await expect(page.getByLabel("Value", { exact: true })).toHaveValue(value);
   await page.getByLabel("Change reference").fill("OEM-TEST-2");
   await click("Save draft");
@@ -144,4 +143,58 @@ test("OEM revisions preserve custom values and separate approval from draft impo
   await dialog.getByLabel("Discard reference").fill("DISCARD-TEST");
   await dialog.getByRole("button", { name: "Discard draft" }).click();
   await expect(page.getByText("OEM-WEB-ACCEPT", { exact: true })).toBeVisible();
+
+  // Exercise the operator's CSV converter and the real draft importer together.
+  const sheet = testInfo.outputPath("mapping.csv");
+  const converted = testInfo.outputPath("draft.json");
+  await writeFile(
+    sheet,
+    [
+      "kind,key,label,unit,type,value,protocol,sourceRef,settings",
+      "parameter,shaft.rating,Speed,rpm,number," + value + ",,,",
+      "parameter,enabled,Monitoring enabled,,boolean,false,,,",
+      'signal,fluid.temperature,درجة الحرارة,°C,,,custom.bus,Test sensor,"{""register"":42,""scale"":0.10000000000000000001}"',
+      'signal,tank.pressure,Line pressure,kPa,,,modbus-tcp,tank.pressure,"{""unitId"":1,""register"":100,""registerTable"":""input"",""registerFormat"":""u16"",""scale"":0.1}"',
+    ].join("\n"),
+    { mode: 0o600 },
+  );
+  execFileSync("python3", [
+    "-B",
+    "../tools/integration/oem_sheet.py",
+    "--sheet",
+    sheet,
+    "--output",
+    converted,
+  ]);
+  await click("Create draft");
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByLabel("Import JSON (optional)").setInputFiles(converted);
+  await expect(
+    page
+      .getByRole("group", { name: /Signal 2/ })
+      .getByLabel("Source reference"),
+  ).toHaveValue("tank.pressure");
+  await page.getByLabel("Change reference").fill("OEM-SHEET-1");
+  await click("Save draft");
+  await expect(page.getByText("Line pressure", { exact: true })).toBeVisible();
+  const saved = await (
+    await page.request.get(base + path + "/oem", { headers })
+  ).json();
+  expect(saved.active.approvalReference).toBe("OEM-WEB-ACCEPT");
+  expect(saved.draft.approvedBy).toBeNull();
+  expect(saved.draft.parameters.map((p: { value: string }) => p.value)).toEqual(
+    [value, "false"],
+  );
+  expect(saved.draft.signals[0]).toMatchObject({
+    label: "درجة الحرارة",
+    protocol: "custom.bus",
+    settings: '{"register":42,"scale":0.10000000000000000001}',
+  });
+  expect(saved.draft.signals[1]).toMatchObject({
+    protocol: "modbus-tcp",
+    sourceRef: "tank.pressure",
+    settings:
+      '{"unitId":1,"register":100,"registerTable":"input","registerFormat":"u16","scale":0.1}',
+  });
+  expect(saved.allowedActions).not.toContain("approve");
 });

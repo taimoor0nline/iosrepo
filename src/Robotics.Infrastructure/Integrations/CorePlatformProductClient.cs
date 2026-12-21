@@ -30,7 +30,7 @@ public sealed partial class CorePlatformProductClient(HttpClient client,Commerci
     {
         var reply=await Request<Receipt>(mapping,HttpMethod.Post,$"api/v1/product-integration/tenants/{mapping.TenantId:D}/usage",
             new{eventId=id,metricCode=metric,quantity=1,occurredAt=generated},ct);
-        return reply is not null&&reply.TenantId==mapping.TenantId&&reply.ProductCode==CommercialSettings.ProductCode&&
+        return reply is not null&&reply.TenantId==mapping.TenantId&&reply.ProductCode==settings.ProductCode&&
             reply.EventId==id&&reply.Accepted==true&&reply.Duplicate is not null;
     }
     private async Task<T?> Request<T>(CommercialMapping mapping,HttpMethod method,string path,object? body,CancellationToken ct)
@@ -40,7 +40,7 @@ public sealed partial class CorePlatformProductClient(HttpClient client,Commerci
             var key=await CorePlatformCommercialStatus.ReadKey(mapping.KeyFile,ct);
             if(key is null)return default;
             using var request=new HttpRequestMessage(method,path);
-            request.Headers.Add("X-Product-Code",CommercialSettings.ProductCode);
+            request.Headers.Add("X-Product-Code",settings.ProductCode);
             request.Headers.Add("X-API-Key",key);
             if(body is not null)request.Content=JsonContent.Create(body);
             using var response=await client.SendAsync(request,HttpCompletionOption.ResponseContentRead,ct);

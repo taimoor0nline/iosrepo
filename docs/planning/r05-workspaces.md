@@ -4,7 +4,7 @@ R05 retains workspace-local identity accounts, roles, and audit principals. Host
 
 Workspace catalog: customers, sites, asset locations, teams, team memberships, service partners, permanently classified partner accounts and explicit partner site grants. Membership is organizational metadata; role assignment remains in the existing role/user administration. Partner accounts must have their effective rights clamped to registry reading and site grants scoped before counting/pagination. Removing the last grant gives an empty asset view, not broad workspace access.
 
-The CorePlatform repository source revision used for contract review is c3ea944ae352f7ad3063e4da8bdb7e899ff75397. Its `api/v1/service-identity/introspect` POST accepts an `X-API-Key` and responds with authenticated, tenantPublicId, keyPublicId, scopes and expiresAtUtc. It is a machine-to-machine endpoint; it does not supply human login federation. The implemented AxonForge adapter uses an explicit tenant/key-to-local service-account binding, requires scoped registry permission, verifies live every request and fails closed on outages. No private source is copied. Human federation, entitlement synchronization and live external deployment require their own supported integration contract and verification.
+The CorePlatform repository source revision used for contract review is c3ea944ae352f7ad3063e4da8bdb7e899ff75397. Its `api/v1/service-identity/introspect` POST accepts an `X-API-Key`. CorePlatform wraps the introspection record in its standard API response. AxonForge requires `success=true`, no error and a `data` object with a verified identity. It rejects bare identity records and unsuccessful responses. This endpoint authenticates service keys. The implemented AxonForge adapter uses an explicit tenant/key-to-local service-account binding, requires scoped registry permission, verifies live every request and fails closed on outages. No private source is copied. Human federation, entitlement synchronization and live external deployment require their own supported integration contract and verification.
 
 Use the existing shared table, audit filter and CRUD dialog controls. No physical operation is enabled.
 
@@ -61,9 +61,13 @@ The adapter introspects it on each request, requires both
 local binding revocation, rejects redirects, and fails closed. It does not issue
 AxonForge sessions or broaden access to other endpoints.
 
-Live CorePlatform deployment, service scope provisioning and real credentials were not
-available for the local verification. Human SSO and entitlement synchronization remain
-separate integration work, the latter in R13. No change to CorePlatform or Simvora was made.
+On 21 December 2026 the CorePlatform API was started on loopback with a temporary
+tenant, a scoped registry key and its own PostgreSQL database. Before binding the
+key, registry access returned HTTP 401. With the service binding, reading assets
+returned HTTP 200. The same key could not read identity users or post to the
+kinematics endpoint. Removing the binding immediately restored HTTP 401.
+Customer credentials, external deployment and human SSO still require separate
+acceptance.
 
 ## Verification
 

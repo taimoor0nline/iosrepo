@@ -26,6 +26,21 @@ python3 tools/qa/provider_preflight.py --origin https://approved-staging.example
 
 The command checks the exact organization/workspace before any provider endpoint, commercial entitlement/directory, usage configuration, available catalog page and email configuration. A delivery queue with expired events or tenant/metric conflicts fails preflight even if delivery is enabled. Pending events alone do not indicate failed delivery. The catalog check requires a complete first page with external simulation provenance. It never exposes identities, token, catalog items or recipient, disables redirects/proxies, verifies HTTPS, and only performs GETs. Configuration checks do not send an email, log in through SSO, record usage, or qualify physical integration. Test these with approved disposable accounts and provider reconciliation on a separately authorized staging run. CorePlatform's product API is scoped separately from its human token flow. The Simvora engine is independent; the Studio host owns application/catalog endpoints.
 
+### Check the configured providers in more detail
+
+Add `--reconcile 2026-12-01 2026-12-07` to the staging command to check
+a known period with existing receipts. Substitute 1–31 inclusive UTC dates
+through today. A pass requires a nonempty set of matched receipts for the
+configured metric, identical local, accepted, matched and provider totals,
+and zero conflicts, missing, unexpected, expired or pending events. The check
+never submits a new event or establishes invoice settlement.
+
+Add `--require-studio` to check that the available catalog advertises both
+launch and result exchange. Studio can advertise launch at the host level
+even if a specific client lacks launch scope. The check makes no launch
+or import request. Exercise a linked test user, a released test run and
+the permission denial paths separately before accepting the integration.
+
 ## Physical and release gate
 
 Reuse the existing engineering test-case, validation, artifact and pilot evidence registers. Record only actually executed evidence with exact equipment/profile revision and test environment. Retain artifacts, independent reviewer and rollback/disposition. A failed or blocked reviewed result takes precedence over a reported pass; retiring a case retains its history but never qualifies physical equipment. Do not substitute simulated firmware outputs or fixture reports for measured HIL/bench/site results. Do not connect to equipment or open controllers without approved site and hardware plans.

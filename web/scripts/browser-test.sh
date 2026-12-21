@@ -19,7 +19,10 @@ export Edge__SigningKeyPath="$signing_dir/key.pem"
 trap 'rm -rf -- "$signing_dir"' EXIT
 export Logging__LogLevel__Default=Warning
 api=(dotnet "${AXONFORGE_TEST_API_DLL:-../src/Robotics.Api/bin/Debug/net10.0/Robotics.Api.dll}")
-"${api[@]}" --migrate
+# Only migration may use the disposable schema owner. Keep bootstrap and the
+# browser workload under the supplied runtime role.
+ConnectionStrings__Registry="${AXONFORGE_TEST_MIGRATION_DB:-$ConnectionStrings__Registry}" "${api[@]}" --migrate
+unset AXONFORGE_TEST_MIGRATION_DB
 "${api[@]}" --bootstrap-identity
 unset AXONFORGE_BOOTSTRAP_PASSWORD
 # Each independent browser cohort gets a freshly started API process so the
@@ -55,6 +58,20 @@ start_api() {
   return 1
 }
 studio_spec=e2e/simvora-provider.spec.ts
+core_spec=e2e/coreplatform-provider.spec.ts
+configure_core_fixture() {
+  export DOTNET_ENVIRONMENT=Development ASPNETCORE_ENVIRONMENT=Development
+  export Commercial__Enabled=true Commercial__AllowLoopbackFixture=true
+  export Commercial__BaseUrl=http://127.0.0.1:5190
+  export Commercial__DirectoryEnabled=true Commercial__FeatureCode=axonforge.capture
+  export Commercial__UsageDeliveryEnabled=true Commercial__UsageMetricCode=axonforge.samples
+  export Commercial__ScheduledUsageDeliveryEnabled=false Commercial__UsageStartUtc=2026-01-01T00:00:00Z
+  export Commercial__Mappings__0__OrganizationId="$AXONFORGE_BOOTSTRAP_ORG"
+  export Commercial__Mappings__0__WorkspaceId="$AXONFORGE_BOOTSTRAP_WORKSPACE"
+  export Commercial__Mappings__0__TenantId=44444444-4444-4444-8444-444444444444
+  export Commercial__Mappings__0__KeyFile="$signing_dir/product"
+  export Commercial__Mappings__0__UsageReadTokenFile="$signing_dir/usage"
+}
 configure_studio_fixture() {
   # Only this cohort may use the local HTTP provider. Its token never reaches Next.
   export DOTNET_ENVIRONMENT=Development ASPNETCORE_ENVIRONMENT=Development
@@ -67,20 +84,29 @@ configure_studio_fixture() {
   export Simvora__Mappings__0__TokenFile="$signing_dir/provider"
   openssl rand -hex 32 > "$signing_dir/provider"
 }
+# Keep provider configuration isolated from Next, standalone tests and each other.
+run_provider() (
+  trap stop_api EXIT
+  "$1" || exit 1
+  shift
+  start_api || exit 1
+  npx playwright test "$@"
+)
 if (( $# )); then
-  if [[ "$*" == *simvora-provider.spec.ts* ]]; then configure_studio_fixture; fi
+  if [[ "$*" == *simvora-provider.spec.ts* ]]; then configure_studio_fixture
+  elif [[ "$*" == *coreplatform-provider.spec.ts* ]]; then configure_core_fixture
+  fi
   start_api
   npx playwright test "$@"
 else
-  mapfile -t specs < <(find e2e -maxdepth 1 -name '*.spec.ts' ! -path "$studio_spec" -print | sort)
+  mapfile -t specs < <(find e2e -maxdepth 1 -name '*.spec.ts' ! -path "$studio_spec" ! -path "$core_spec" -print | sort)
   result=0
   for ((i=0; i<${#specs[@]}; i+=6)); do
     start_api
     npx playwright test --output="test-results/cohort-$((i/6+1))" "${specs[@]:i:6}" || result=1
     stop_api
   done
-  configure_studio_fixture
-  start_api
-  npx playwright test --output=test-results/studio "$studio_spec" || result=1
+  run_provider configure_studio_fixture --output=test-results/studio "$studio_spec" || result=1
+  run_provider configure_core_fixture --output=test-results/core "$core_spec" || result=1
   exit "$result"
 fi

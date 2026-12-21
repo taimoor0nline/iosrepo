@@ -26,6 +26,7 @@ Standalone installations need no provider configuration.
     "Enabled": true,
     "DirectoryEnabled": true,
     "BaseUrl": "https://core.example.invalid",
+    "ProductCode": "AXONFORGE",
     "FeatureCode": "axonforge.capture",
     "UsageDeliveryEnabled": true,
     "UsageMetricCode": "axonforge.samples",
@@ -53,6 +54,14 @@ Standalone installations need no provider configuration.
   }
 }
 ```
+
+CorePlatform production deployments require the exact uppercase product code
+`AXONFORGE`. This is the default when `Commercial.ProductCode` is absent.
+Feature and metric names keep their lowercase `axonforge.` prefix.
+For a legacy test deployment registered as `axonforge`, explicitly set that
+lowercase value in the reviewed mount **before upgrading**. The additions
+tool will not change the effective product code of an active mapping.
+No request retries under a different product identity.
 
 The commercial mapping uses a CorePlatform tenant UUID and product key.
 Each metering event requires the registered metric and approved UTC cutoff.

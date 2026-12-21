@@ -2,6 +2,7 @@
 No credentials, provider responses, identities or catalog content in output.
 """
 import argparse
+import datetime as dt
 import json
 import re
 import sys
@@ -78,7 +79,30 @@ def valid_catalog(catalog):
                     and isinstance(item.get("id"), str) and item["id"].strip() for item in items))
 
 
-def run_checks(get, organization, workspace, feature):
+def reconciliation_path(window):
+    start, end = window
+    first, last = dt.date.fromisoformat(start), dt.date.fromisoformat(end)
+    if (first.isoformat() != start or last.isoformat() != end or first == dt.date.min
+            or not 0 <= (last - first).days < 31 or last > dt.datetime.now(dt.timezone.utc).date()):
+        raise ValueError("Expected 1–31 inclusive UTC days through today")
+    return f"workspace/usage-reconciliation?from={start}&to={end}"
+
+
+def matched_receipts(report, metric, window):
+    # An empty range provides no evidence of successful delivery.
+    expected = report.get("expected")
+    return (report.get("state") == "matched" and report.get("metricCode") == metric
+            and (report.get("from"), report.get("to")) == tuple(window)
+            and report.get("invoiceSettlement") == "not-established"
+            and type(expected) is int and 1 <= expected <= 10_000
+            and all(type(report.get(k)) is int and report[k] == expected
+                    for k in ("accepted", "provider", "matched"))
+            and all(type(report.get(k)) is int and report[k] == 0
+                    for k in ("missing", "unexpected", "conflicts", "pending", "expired")))
+
+
+def run_checks(get, organization, workspace, feature, *, reconcile=None, require_studio=False):
+    ledger = reconciliation_path(reconcile) if reconcile is not None else None
     context = get("workspace/context")
     if (context.get("organizationId") != organization or context.get("workspaceId") != workspace):
         raise ValueError("Session does not match the authorized staging workspace")
@@ -94,7 +118,7 @@ def run_checks(get, organization, workspace, feature):
                   and bool(re.fullmatch(r"axonforge\.[a-z0-9._-]{1,90}", metric)))
     counts = all(type(usage.get(key)) is int and usage[key] >= 0
                  for key in ("accepted", "pending", "expired", "mappingConflict"))
-    return {
+    report = {
         "schemaVersion": 1,
         "reportKind": "read-only-staging-preflight",
         "workspaceMatched": True,
@@ -109,10 +133,18 @@ def run_checks(get, organization, workspace, feature):
                                 and bool(email["sender"].strip()))
         },
         "liveSsoAcceptance": "not-tested",
+        "studioLaunchAndImport": "not-tested",
         "usageSubmissionAndBilling": "not-tested",
         "smtpDelivery": "not-tested",
         "physicalAcceptance": "not-established"
     }
+    if ledger is not None:
+        report["checks"]["usageReconciled"] = configured and matched_receipts(get(ledger), metric, reconcile)
+    if require_studio:
+        report["checks"]["studioCapabilities"] = (
+            report["checks"]["simulationCatalog"] and sim.get("sourceKind") == "external-simulation"
+            and sim.get("launchEnabled") is True and sim.get("resultExchangeEnabled") is True)
+    return report
 
 
 def main():
@@ -121,12 +153,17 @@ def main():
     p.add_argument("--organization", required=True, type=uuid.UUID)
     p.add_argument("--workspace", required=True, type=uuid.UUID)
     p.add_argument("--feature", required=True)
+    p.add_argument("--reconcile", nargs=2, metavar=("FROM", "TO"),
+                   help="Require nonempty matching usage receipts for 1–31 inclusive UTC days (YYYY-MM-DD)")
+    p.add_argument("--require-studio", action="store_true",
+                   help="Check advertised Studio launch and result exchange capabilities alongside the catalog")
     args = p.parse_args()
     try:
         if not re.fullmatch(r"axonforge\.[A-Za-z0-9._-]{1,110}", args.feature):
             raise ValueError("Invalid feature code")
         result = run_checks(client(origin(args.origin), read_token(sys.stdin)),
-                            str(args.organization), str(args.workspace), args.feature)
+                            str(args.organization), str(args.workspace), args.feature,
+                            reconcile=args.reconcile, require_studio=args.require_studio)
         print(json.dumps(result, indent=2))
         return 0 if all(result["checks"].values()) else 1
     except (ValueError, RuntimeError):

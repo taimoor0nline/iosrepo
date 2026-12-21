@@ -27,7 +27,7 @@ public sealed class CorePlatformCommercialStatus(HttpClient client,CommercialSet
             var now=clock.GetUtcNow();
             if(lifecycle is null||entitlement is null||
                 lifecycle.TenantId!=mapping.TenantId||entitlement.TenantId!=mapping.TenantId||
-                lifecycle.ProductCode!=CommercialSettings.ProductCode||entitlement.ProductCode!=CommercialSettings.ProductCode||
+                lifecycle.ProductCode!=settings.ProductCode||entitlement.ProductCode!=settings.ProductCode||
                 entitlement.FeatureCode!=settings.FeatureCode||lifecycle.Active is null||entitlement.Enabled is null||
                 !Valid(lifecycle.Status)||!Valid(lifecycle.SubscriptionStatus)||!Valid(lifecycle.Revision)||
                 lifecycle.IssuedAt is not {} issued||issued>now.AddSeconds(30)||issued<now.AddMinutes(-3)||
@@ -56,7 +56,7 @@ public sealed class CorePlatformCommercialStatus(HttpClient client,CommercialSet
     private async Task<T?> Get<T>(string path,string key,CancellationToken ct)
     {
         using var request=new HttpRequestMessage(HttpMethod.Get,path);
-        request.Headers.Add("X-Product-Code",CommercialSettings.ProductCode);
+        request.Headers.Add("X-Product-Code",settings.ProductCode);
         request.Headers.Add("X-API-Key",key);
         using var response=await client.SendAsync(request,HttpCompletionOption.ResponseContentRead,ct);
         if(response.StatusCode!=HttpStatusCode.OK)return default;

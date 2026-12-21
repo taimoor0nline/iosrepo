@@ -19,6 +19,10 @@ public sealed class R05CorePlatformTests
         await using var upstream = builder.Build();
         var ambiguous = false;
         var active = true;
+        var success = true;
+        var bare = false;
+        var expired = false;
+        object error = null;
         var allowScope = true;
         var wrongTenant = false;
         var fixtureKey = "sk_fixture_only_coreplatform_key";
@@ -26,12 +30,14 @@ public sealed class R05CorePlatformTests
         {
             if (!active || context.Request.Headers["X-API-Key"] != fixtureKey) return Results.Unauthorized();
             if(ambiguous)return Results.Text("""
-                {"authenticated":false,"authenticated":true,"tenantPublicId":"tenant-fixture","keyPublicId":"key-fixture",
-                 "scopes":["service_identity.introspect","axonforge.registry.read"]}
+                {"success":true,"data":{"authenticated":false,"authenticated":true,"tenantPublicId":"tenant-fixture","keyPublicId":"key-fixture",
+                 "scopes":["service_identity.introspect","axonforge.registry.read"]},"error":null}
                 ""","application/json");
-            return Results.Ok(new { authenticated = true, tenantPublicId = wrongTenant ? "other-tenant" : "tenant-fixture",
+            var data = new { authenticated = true, tenantPublicId = wrongTenant ? "other-tenant" : "tenant-fixture",
                 keyPublicId = "key-fixture", scopes = allowScope ? new[] { "service_identity.introspect", "axonforge.registry.read" } : new[] { "service_identity.introspect" },
-                expiresAtUtc = DateTimeOffset.UtcNow.AddMinutes(5) });
+                expiresAtUtc = DateTimeOffset.UtcNow.AddMinutes(expired ? -1 : 5) };
+            if (bare) return Results.Ok(data);
+            return Results.Ok(new { success, data, error, traceId = context.TraceIdentifier });
         });
         await upstream.StartAsync();
         var scope=new RecordScope(Guid.NewGuid(),Guid.NewGuid());
@@ -55,6 +61,18 @@ public sealed class R05CorePlatformTests
         Assert.Equal(HttpStatusCode.OK, (await external.GetAsync("/api/v1/assets/")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await external.GetAsync("/api/v1/identity/users")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await external.PostAsJsonAsync("/kinematics/forward", new { })).StatusCode);
+        bare = true;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await external.GetAsync("/api/v1/assets/")).StatusCode);
+        bare = false;
+        success = false;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await external.GetAsync("/api/v1/assets/")).StatusCode);
+        success = true;
+        error = new { code = "denied" };
+        Assert.Equal(HttpStatusCode.Unauthorized, (await external.GetAsync("/api/v1/assets/")).StatusCode);
+        error = null;
+        expired = true;
+        Assert.Equal(HttpStatusCode.Unauthorized, (await external.GetAsync("/api/v1/assets/")).StatusCode);
+        expired = false;
         ambiguous = true;
         Assert.Equal(HttpStatusCode.Unauthorized, (await external.GetAsync("/api/v1/assets/")).StatusCode);
         ambiguous = false;

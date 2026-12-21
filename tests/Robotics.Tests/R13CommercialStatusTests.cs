@@ -31,9 +31,24 @@ public sealed class R13CommercialStatusTests
             return Task.FromResult(new CommercialStatus("unavailable",null,null,null,null,null));
         }
     }
-    [Fact]
-    public async Task Tenant_bound_status_is_read_only_fresh_and_fails_closed_on_provider_error()
+    [Theory]
+    [InlineData("AxonForge")]
+    [InlineData("AXONFORGE ")]
+    [InlineData("OTHER")]
+    [InlineData("")]
+    public void Invalid_product_pins_are_rejected_before_dispatch(string value)
     {
+        Assert.Throws<InvalidOperationException>(()=>new CommercialSettings{ProductCode=value}.Validate(false));
+    }
+
+    [Theory]
+    [InlineData("AXONFORGE")]
+    [InlineData("axonforge")]
+    public async Task Tenant_bound_status_is_read_only_fresh_and_fails_closed_on_provider_error(string product)
+    {
+        var otherCase=product=="AXONFORGE"?"axonforge":"AXONFORGE";
+        var lifecycleProduct=product;
+        var entitlementProduct=product;
         const string key="sk_commercial_fixture_not_real";
         const string feature="axonforge.simulation-capture";
         var tenant=Guid.NewGuid();
@@ -45,27 +60,28 @@ public sealed class R13CommercialStatusTests
             var builder=WebApplication.CreateBuilder(["--urls=http://127.0.0.1:0","--Logging:LogLevel:Default=Warning"]);
             await using var upstream=builder.Build();
             var ambiguous=false;var enabled=true;var active=true;var wrongTenant=false;var expired=false;var available=true;
-            bool Authorized(HttpContext ctx)=>available&&ctx.Request.Headers["X-API-Key"]==key&&ctx.Request.Headers["X-Product-Code"]=="axonforge";
+            bool Authorized(HttpContext ctx)=>available&&ctx.Request.Headers["X-API-Key"]==key&&ctx.Request.Headers["X-Product-Code"]==product;
             upstream.MapGet("/api/v1/product-integration/tenants/{id:guid}/lifecycle",(Guid id,HttpContext ctx)=>
                 !Authorized(ctx)||id!=tenant?Results.Unauthorized():Results.Ok(new
                 {
-                    tenantId=wrongTenant?Guid.NewGuid():tenant,productCode="axonforge",status="Active",subscriptionStatus="Active",
+                    tenantId=wrongTenant?Guid.NewGuid():tenant,productCode=lifecycleProduct,status="Active",subscriptionStatus="Active",
                     active,issuedAt=DateTimeOffset.UtcNow,expiresAt=DateTimeOffset.UtcNow.AddMinutes(expired?-1:2),revision="fixture-1"
                 }));
             upstream.MapGet("/api/v1/product-integration/entitlements/{id:guid}/{code}",(Guid id,string code,HttpContext ctx)=>
                 !Authorized(ctx)||id!=tenant||code!=feature?Results.Unauthorized():
                 ambiguous?Results.Text($$"""
-                    {"tenantId":"{{id}}","productCode":"axonforge","featureCode":"{{feature}}",
+                    {"tenantId":"{{id}}","productCode":"{{entitlementProduct}}","featureCode":"{{feature}}",
                      "enabled":false,"enabled":true,"ceiling":20,"expiresAt":"{{DateTimeOffset.UtcNow.AddMinutes(2):O}}"}
                     ""","application/json"):Results.Ok(new
                 {
-                    tenantId=tenant,productCode="axonforge",featureCode=feature,enabled,ceiling=20,expiresAt=DateTimeOffset.UtcNow.AddMinutes(2)
+                    tenantId=tenant,productCode=entitlementProduct,featureCode=feature,enabled,ceiling=20,expiresAt=DateTimeOffset.UtcNow.AddMinutes(2)
                 }));
             await upstream.StartAsync();
-            await using var h=await IdentityHarness.CreateScopedAsync(scope,true,"--Commercial:Enabled=true",
+            string[] overrides=product=="axonforge"?["--Commercial:ProductCode=axonforge"]:[];
+            await using var h=await IdentityHarness.CreateScopedAsync(scope,true,["--Commercial:Enabled=true",
                 "--Commercial:EnforceSimulationCapture=true","--Commercial:BaseUrl="+upstream.Urls.Single(),"--Commercial:AllowLoopbackFixture=true","--Commercial:FeatureCode="+feature,
                 "--Commercial:Mappings:0:TenantId="+tenant,"--Commercial:Mappings:0:OrganizationId="+scope.OrganizationId,
-                "--Commercial:Mappings:0:WorkspaceId="+scope.WorkspaceId,"--Commercial:Mappings:0:KeyFile="+file);
+                "--Commercial:Mappings:0:WorkspaceId="+scope.WorkspaceId,"--Commercial:Mappings:0:KeyFile="+file,..overrides]);
             const string path="/api/v1/workspace/commercial-status";
             async Task<JsonElement> Status(string expected)
             {
@@ -80,6 +96,9 @@ public sealed class R13CommercialStatusTests
             var capture="/api/v1/integrations/handoff/assets/"+Guid.NewGuid()+"/capture?channelId="+Guid.NewGuid()+"&observedFrom=2026-12-19T00:00:00Z&observedToExclusive=2026-12-20T00:00:00Z";
             // Valid entitlement passes the commercial gate; unknown asset remains a scoped 404.
             Assert.Equal(HttpStatusCode.NotFound,(await h.Client.GetAsync(capture)).StatusCode);
+            lifecycleProduct=otherCase;await Status("unavailable");
+            lifecycleProduct=product;entitlementProduct=otherCase;await Status("unavailable");
+            entitlementProduct=product;
             ambiguous=true;await Status("unavailable");
             Assert.Equal(HttpStatusCode.ServiceUnavailable,(await h.Client.GetAsync(capture)).StatusCode);
             ambiguous=false;

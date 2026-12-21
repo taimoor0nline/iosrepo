@@ -20,7 +20,7 @@ POLICY = BINDING | {"approvedFrom", "consentUntil"}
 RESULT = BINDING | {"occurredAt", "externalResultId", "findingReference", "frameSha256", "outcome"}
 
 
-def convert(policy, result, now):
+def validate_report(policy, result, now):
     if not isinstance(policy, dict) or policy.keys() != POLICY or not isinstance(result, dict) or result.keys() != RESULT:
         raise ValueError("Use one exact approval and provider report")
     if any(not isinstance(policy[key], str) or result[key] != policy[key] for key in BINDING):
@@ -44,6 +44,9 @@ def convert(policy, result, now):
     if result["outcome"] not in ("pass", "fail", "blocked"):
         raise ValueError("Invalid reported outcome")
 
+
+def convert(policy, result, now):
+    validate_report(policy, result, now)
     # Same provider result always maps to the same engineering code within this
     # project, including retries where a provider changed the reported outcome.
     identity = [result[key] for key in ("projectId", "profileRevision", "providerId", "externalResultId")]

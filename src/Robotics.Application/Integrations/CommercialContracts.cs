@@ -15,7 +15,8 @@ public sealed class CommercialSettings
     public bool AllowLoopbackFixture {get;init;}
     public string? FeatureCode {get;init;}
     public CommercialMapping[] Mappings {get;init;}=[];
-    public const string ProductCode="axonforge";
+    // CorePlatform pins one product per host and compares the header ordinally.
+    public string ProductCode {get;init;}="AXONFORGE";
     public Uri? Validate(bool development)
     {
         if(ScheduledUsageDeliveryEnabled&&!UsageDeliveryEnabled)throw new InvalidOperationException("Scheduled usage delivery requires explicit usage delivery configuration.");
@@ -23,6 +24,8 @@ public sealed class CommercialSettings
         if(Mappings.Any(m=>m.UsageReadTokenFile is {} path &&
             (!UsageDeliveryEnabled||!Path.IsPathFullyQualified(path)||path==m.KeyFile)))
             throw new InvalidOperationException("Usage readback requires delivery and a separate absolute tenant access token file.");
+        if(ProductCode is not ("AXONFORGE" or "axonforge"))
+            throw new InvalidOperationException("Commercial product code must be AXONFORGE or the explicit legacy axonforge code.");
         if(!Enabled)return null;
         if(!Uri.TryCreate(BaseUrl,UriKind.Absolute,out var uri)||
             !(uri.Scheme==Uri.UriSchemeHttps||development&&AllowLoopbackFixture&&uri.IsLoopback&&uri.Scheme==Uri.UriSchemeHttp)||

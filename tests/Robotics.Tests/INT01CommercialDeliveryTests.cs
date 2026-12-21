@@ -27,7 +27,8 @@ public sealed class INT01CommercialDeliveryTests
             var builder=WebApplication.CreateBuilder(["--urls=http://127.0.0.1:0","--Logging:LogLevel:Default=Warning"]);
             await using var upstream=builder.Build();
             var ambiguous=false;var wrongTenant=false;var duplicate=false;var fail=false;var calls=0;var received=new List<Guid>();
-            bool Authorize(HttpContext ctx,Guid id)=>id==tenant&&ctx.Request.Headers["X-API-Key"]=="sk_int_commercial_fixture_only"&&ctx.Request.Headers["X-Product-Code"]=="axonforge";
+            var receiptProduct="AXONFORGE";
+            bool Authorize(HttpContext ctx,Guid id)=>id==tenant&&ctx.Request.Headers["X-API-Key"]=="sk_int_commercial_fixture_only"&&ctx.Request.Headers["X-Product-Code"]=="AXONFORGE";
             upstream.MapGet("/api/v1/product-integration/identity/{id:guid}/snapshot",(Guid id,HttpContext ctx)=>
                 !Authorize(ctx,id)?Results.Unauthorized():Results.Ok(new{tenantId=wrongTenant?Guid.NewGuid():id,provider="coreplatform-saas",
                   revision=new string('a',64),issuedAt=DateTimeOffset.UtcNow,entries=new[]{new{subject=Guid.NewGuid(),displayName="Fixture",active=true}}}));
@@ -39,11 +40,11 @@ public sealed class INT01CommercialDeliveryTests
                 Assert.Equal(1,payload.GetProperty("quantity").GetInt32());
                 calls++;received.Add(eventId);
                 if(ambiguous)return Results.Text($$"""
-                    {"tenantId":"{{id}}","productCode":"axonforge","eventId":"{{eventId}}",
+                    {"tenantId":"{{id}}","productCode":"AXONFORGE","eventId":"{{eventId}}",
                      "accepted":false,"accepted":true,"duplicate":false}
                     ""","application/json");
                 if(fail)return Results.StatusCode(503);
-                return Results.Ok(new{tenantId=id,productCode="axonforge",eventId,accepted=true,duplicate});
+                return Results.Ok(new{tenantId=id,productCode=receiptProduct,eventId,accepted=true,duplicate});
             });
             await upstream.StartAsync();
             await using var h=await IdentityHarness.CreateScopedAsync(scope,true,
@@ -160,6 +161,11 @@ public sealed class INT01CommercialDeliveryTests
             Assert.Single(received.TakeLast(5),id=>!firstFailures.Contains(id));
             Assert.Equal(6,(await scheduler.ReadAsync(scope,default)).Pending);
             ambiguous=false;
+            var options=SchedulerSettings(true);
+            var productClient=new CorePlatformProductClient(client,options,TimeProvider.System);
+            receiptProduct="axonforge";
+            Assert.False(await productClient.SubmitAsync(options.Mappings.Single(),Guid.NewGuid(),metric,DateTimeOffset.UtcNow,default));
+            receiptProduct="AXONFORGE";
             await scheduler.SubmitScheduledAsync(scope,default);
             Assert.Equal(5,(await scheduler.ReadAsync(scope,default)).Pending);
             await using(var cmd=h.Source.CreateCommand("UPDATE capture_usage_delivery SET metric_code='axonforge.other'"))
