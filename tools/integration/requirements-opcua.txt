@@ -1,0 +1,2 @@
+# Site-local optional OPC UA adapter; not an application runtime dependency.
+asyncua==2.2.0
