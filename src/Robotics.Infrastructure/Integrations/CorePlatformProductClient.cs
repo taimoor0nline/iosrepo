@@ -6,7 +6,7 @@ using Robotics.Domain.Records;
 
 namespace Robotics.Infrastructure.Integrations;
 
-public sealed class CorePlatformProductClient(HttpClient client,CommercialSettings settings,TimeProvider clock):ICommercialDirectory
+public sealed partial class CorePlatformProductClient(HttpClient client,CommercialSettings settings,TimeProvider clock):ICommercialDirectory
 {
     private sealed record Entry(Guid Subject,string? DisplayName,bool? Active);
     private sealed record Snapshot(Guid TenantId,string? Provider,string? Revision,DateTimeOffset IssuedAt,Entry[]? Entries);

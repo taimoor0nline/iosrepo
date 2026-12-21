@@ -19,6 +19,16 @@ public static class WorkspaceEndpoints
             var actor=VerifiedSession(ctx);
             return actor.IsService||actor.IsPartner?Results.Forbid():Results.Ok(await directory.ReadAsync(actor.Scope,ct));
         });
+        group.MapGet("/usage-reconciliation",async(ICommercialUsageDelivery delivery,HttpContext ctx,CancellationToken ct)=>{
+            var actor=VerifiedSession(ctx);
+            if(actor.IsService||actor.IsPartner)return Results.Forbid();
+            var query=ctx.Request.Query;
+            if(query.Count!=2||!query.TryGetValue("from",out var from)||from.Count!=1||
+                !query.TryGetValue("to",out var to)||to.Count!=1)
+                throw new ArgumentException("Provide only from and to UTC dates.");
+            return Results.Ok(await delivery.ReconcileAsync(actor.Scope,UsageReconciliationRules.ParseDay(from[0]),
+                UsageReconciliationRules.ParseDay(to[0]),ct));
+        });
         group.MapGet("/usage-delivery",async(ICommercialUsageDelivery delivery,HttpContext ctx,CancellationToken ct)=>{
             var actor=VerifiedSession(ctx);
             return actor.IsService||actor.IsPartner?Results.Forbid():Results.Ok(await delivery.ReadAsync(actor.Scope,ct));
