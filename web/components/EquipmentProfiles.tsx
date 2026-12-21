@@ -1,6 +1,13 @@
 "use client";
 import { useState, type FormEvent } from "react";
-import { Eye, Pencil, ShieldCheck, Ban, CopyPlus } from "lucide-react";
+import {
+  Eye,
+  Pencil,
+  ShieldCheck,
+  Ban,
+  CopyPlus,
+  SlidersHorizontal,
+} from "lucide-react";
 import { api, type Audited } from "../lib/api";
 import { DataTable, auditColumns, timestamp, type Column } from "./DataTable";
 import {
@@ -13,6 +20,7 @@ import {
 } from "./Ui";
 import { MutationForm, RecordDetails } from "./Forms";
 import { Lookup } from "./Workspace";
+import OemConfiguration from "./OemConfiguration";
 import { useIdentity } from "./Shell";
 
 type Profile = Audited & {
@@ -68,7 +76,7 @@ export default function EquipmentProfiles() {
   const me = useIdentity();
   const manage = me.permissions.includes("identity.manage");
   const [action, setAction] = useState<
-    "create" | "view" | "edit" | "approve" | "retire" | "reuse" | null
+    "create" | "view" | "edit" | "approve" | "retire" | "reuse" | "oem" | null
   >(null);
   const [row, setRow] = useState<Profile | null>(null);
   const [form, setForm] = useState(initial);
@@ -157,6 +165,8 @@ export default function EquipmentProfiles() {
       />
     </Field>
   ));
+  if (action === "oem" && row)
+    return <OemConfiguration profile={row} manage={manage} close={close} />;
   if (action === "create")
     return (
       <>
@@ -226,6 +236,14 @@ export default function EquipmentProfiles() {
                   <ShieldCheck size={16} />
                 </IconButton>
               </>
+            )}
+            {x.lifecycle !== "draft" && (
+              <IconButton
+                label={"OEM configuration for " + x.name}
+                click={() => open("oem", x)}
+              >
+                <SlidersHorizontal size={16} />
+              </IconButton>
             )}
             {manage && x.lifecycle === "approved" && (
               <IconButton

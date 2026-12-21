@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { api } from "../lib/api";
 import { Details, ErrorState } from "./Ui";
+import UsageReconciliation from "./UsageReconciliation";
 
 type Directory = {
   state: string;
@@ -132,10 +133,20 @@ export default function CommercialDelivery() {
       )}
       {delivery?.state === "enabled" && (
         <p className="text-sm text-muted">
-          Only measured capture receipts are submitted as nonfinancial usage
-          evidence. Failed or uncertain deliveries remain pending; retry after
-          30 seconds.
+          Retry pending deliveries after 30 seconds.
         </p>
+      )}
+      {delivery?.state === "enabled" && (
+        <UsageReconciliation
+          snapshot={[
+            revision,
+            delivery.metricCode,
+            delivery.accepted,
+            delivery.pending,
+            delivery.expired,
+            delivery.mappingConflict,
+          ].join("/")}
+        />
       )}
     </section>
   );

@@ -1,6 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Eye, ExternalLink } from "lucide-react";
+import { Eye, ExternalLink, Download } from "lucide-react";
+import Link from "next/link";
+import StudioResultImport from "./StudioResultImport";
+import { canImportStudio } from "../lib/provider-workflows";
 import { useIdentity } from "./Shell";
 import { api } from "../lib/api";
 import { DataTable, type Column } from "./DataTable";
@@ -10,6 +13,7 @@ type Capabilities = {
   state: "available" | "disabled" | "unmapped" | "not-entitled";
   catalogEnabled: boolean;
   launchEnabled: boolean;
+  resultExchangeEnabled: boolean;
 };
 type CatalogItem = {
   id: string;
@@ -37,7 +41,10 @@ const messages = {
     "The external provider has not enabled catalog access for this workspace.",
 };
 export default function Simvora() {
-  const canLaunch = useIdentity().permissions.includes("kinematics.use");
+  const actor = useIdentity();
+  const canLaunch = actor.permissions.includes("kinematics.use");
+  const [importing, setImporting] = useState(false);
+  const [imported, setImported] = useState("");
   const [launching, setLaunching] = useState(false);
   const [launchError, setLaunchError] = useState("");
   const [launch, setLaunch] = useState<{
@@ -45,6 +52,7 @@ export default function Simvora() {
     expiresAt: string;
   } | null>(null);
   const [capabilities, setCapabilities] = useState<Capabilities | null>(null);
+  const mayImport = canImportStudio(actor, capabilities?.resultExchangeEnabled);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const [row, setRow] = useState<CatalogItem | null>(null);
@@ -90,7 +98,41 @@ export default function Simvora() {
   }
   return (
     <>
-      <PageHeader title="Simulation catalog" />
+      <PageHeader
+        title="Simulation catalog"
+        actions={
+          mayImport && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setImported("");
+                setImporting(true);
+              }}
+            >
+              <Download size={16} aria-hidden="true" /> Import result
+            </button>
+          )
+        }
+      />
+      {mayImport && importing && (
+        <StudioResultImport
+          close={() => setImporting(false)}
+          saved={(id) => {
+            setImporting(false);
+            setImported(id);
+          }}
+        />
+      )}
+      {imported && (
+        <p className="mb-4 break-words text-sm" role="status">
+          Studio result saved as simulation draft{" "}
+          <span className="break-all">{imported}</span>.{" "}
+          <Link href="/validation-evidence" className="underline">
+            View validation evidence
+          </Link>
+        </p>
+      )}
       {error ? (
         <ErrorState error={error} retry={() => setRevision((x) => x + 1)} />
       ) : !capabilities ? (

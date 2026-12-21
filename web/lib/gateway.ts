@@ -76,6 +76,8 @@ const routes: [string, RegExp][] = [
   ],
   ["PUT", new RegExp("^engineering/" + engineering + "/" + id + "$")],
   ["GET", new RegExp("^equipment-profiles(/" + id + ")?$")],
+  ["GET", new RegExp("^equipment-profiles/" + id + "/oem(/export)?$")],
+  ["POST", new RegExp("^equipment-profiles/" + id + "/oem$")],
   [
     "POST",
     new RegExp("^equipment-profiles(/" + id + "/(approve|retire|reuse))?$"),
@@ -84,6 +86,7 @@ const routes: [string, RegExp][] = [
   ["GET", /^observations(\/(recording|export|trend))?$/],
   ["GET", /^integrations\/simvora\/(capabilities|catalog)$/],
   ["POST", /^integrations\/simvora\/launches$/],
+  ["POST", /^integrations\/simvora\/results\/import$/],
   ["GET", new RegExp("^channels(/" + id + ")?$")],
   ["POST", new RegExp("^channels(/" + id + "/(approve|retire|reuse))?$")],
   ["GET", new RegExp("^edge-management(/(settings|" + id + "))?$")],
@@ -92,7 +95,7 @@ const routes: [string, RegExp][] = [
   [
     "GET",
     new RegExp(
-      "^workspace/(commercial-status|commercial-directory|usage-delivery|capture-usage|context|" +
+      "^workspace/(commercial-status|commercial-directory|usage-delivery|usage-reconciliation|capture-usage|context|" +
         catalog +
         "(/" +
         id +
@@ -156,6 +159,11 @@ export function safeOrigin(
 }
 
 export function requestLimit(method: string, path: string) {
+  if (
+    method === "POST" &&
+    new RegExp("^equipment-profiles/" + id + "/oem$").test(path)
+  )
+    return 256 * 1024;
   return method === "POST" &&
     new RegExp("^engineering/(validation|firmware)/" + id + "/artifact$").test(
       path,
