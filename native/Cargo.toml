@@ -11,11 +11,11 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time"]
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
 fs2 = "0.4"
-p256 = { version = "0.13", features = ["ecdsa", "pem"] }
+p256 = { version = "=0.14.0", features = ["ecdsa", "pem"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 serde_json = "1"
 uuid = { version = "1", features = ["serde"] }
-rumqttc = { version = "=0.24.0", default-features = true }
+rumqttc = { version = "=0.25.1", default-features = false, features = ["use-native-tls"] }
 sha2 = "0.10"
 tokio-modbus = { version = "=0.17.0", default-features = false, features = ["tcp"] }
 

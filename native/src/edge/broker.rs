@@ -2,7 +2,7 @@
 //! may bridge its approved OPC UA or RTU measurement into this exact contract.
 use std::{fs::{self,File},io::Read,net::SocketAddr,os::unix::fs::{MetadataExt,PermissionsExt},path::{Path,PathBuf},time::Duration};
 use chrono::{DateTime,Utc};
-use rumqttc::{AsyncClient,Event,Incoming,MqttOptions,QoS,Transport};
+use rumqttc::{AsyncClient,Event,Incoming,MqttOptions,QoS,Transport,TlsConfiguration,tokio_native_tls::native_tls::{Certificate,Protocol,TlsConnector}};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -37,6 +37,41 @@ fn private_bytes(path:&Path,max:usize)->Result<Vec<u8>,&'static str>{
     let mut bytes=Vec::new();file.take((max+1) as u64).read_to_end(&mut bytes).map_err(|_|"Cannot read broker configuration")?;
     if bytes.is_empty()||bytes.len()>max{return Err("Invalid broker configuration size")};Ok(bytes)
 }
+// Parse only explicit PEM certificates. No platform/system roots are consulted
+// and neither certificate nor endpoint verification may be disabled.
+fn broker_tls(pem:&[u8])->Result<Transport,&'static str>{
+    let text=std::str::from_utf8(pem).map_err(|_|"Invalid broker CA PEM")?;
+    let mut builder=TlsConnector::builder();
+    builder.disable_built_in_roots(true).min_protocol_version(Some(Protocol::Tlsv12))
+        .danger_accept_invalid_certs(false).danger_accept_invalid_hostnames(false);
+    let mut current:Option<String>=None;
+    let mut count=0;
+    for line in text.lines().map(str::trim).filter(|line|!line.is_empty()){
+        match line{
+            "-----BEGIN CERTIFICATE-----" if current.is_none()=>{
+                current=Some(line.to_owned()+"\n");
+            }
+            "-----END CERTIFICATE-----"=>{
+                let mut cert=current.take().ok_or("Malformed broker CA PEM")?;
+                cert.push_str(line);cert.push('\n');
+                count+=1;
+                if count>32{return Err("Too many broker CA certificates")}
+                builder.add_root_certificate(Certificate::from_pem(cert.as_bytes()).map_err(|_|"Invalid broker CA certificate")?);
+            }
+            "-----BEGIN CERTIFICATE-----"=>return Err("Malformed broker CA PEM"),
+            _=>{
+                let cert=current.as_mut().ok_or("Unexpected broker CA PEM data")?;
+                if !line.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'+'|b'/'|b'=')){
+                    return Err("Invalid broker CA PEM encoding")
+                }
+                cert.push_str(line);cert.push('\n');
+            }
+        }
+    }
+    if current.is_some()||count==0{return Err("Incomplete or empty broker CA PEM")}
+    let tls=builder.build().map_err(|_|"Cannot configure broker TLS")?;
+    Ok(Transport::tls_with_config(TlsConfiguration::NativeConnector(tls)))
+}
 impl Broker {
     pub fn valid(&self,protocol:&str,source_kind:&str)->bool {
         let bounded=|s:&str,n:usize|!s.is_empty()&&s.len()<=n&&!s.chars().any(char::is_control);
@@ -49,7 +84,7 @@ impl Broker {
     pub async fn read(&self,endpoint:SocketAddr,unit:&str)->Result<BrokerObservation,&'static str>{
         let mut options=MqttOptions::new(self.client_id.clone(),endpoint.ip().to_string(),endpoint.port());
         options.set_clean_session(true).set_keep_alive(Duration::from_secs(5)).set_max_packet_size(4096,4096);
-        if let Some(ca)=&self.ca_file {options.set_transport(Transport::tls(private_bytes(ca,65536)?,None,None));}
+        if let Some(ca)=&self.ca_file {options.set_transport(broker_tls(&private_bytes(ca,65536)?)?);}
         if let Some(path)=&self.credentials_file {
             if self.ca_file.is_none(){return Err("Broker credentials require TLS")}
             let c:Credentials=serde_json::from_slice(&private_bytes(path,4096)?).map_err(|_|"Invalid broker credential file")?;
@@ -75,6 +110,13 @@ mod tests {
     use super::*;
     fn broker(topic:&str)->Broker {
         Broker{topic:topic.into(),client_id:"fixture-01".into(),ca_file:None,credentials_file:None,gateway_reference:None}
+    }
+    #[test]
+    fn invalid_broker_ca_pem_is_rejected(){
+        for invalid in [b"".as_slice(),b"-----BEGIN CERTIFICATE-----\nAAAA\n".as_slice(),
+            b"-----END CERTIFICATE-----\n".as_slice(),b"-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n".as_slice()] {
+            assert!(broker_tls(invalid).is_err());
+        }
     }
     #[test]
     fn exact_fixture_topic_and_bridge_reference_required(){
