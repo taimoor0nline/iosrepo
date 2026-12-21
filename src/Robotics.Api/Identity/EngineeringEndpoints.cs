@@ -24,6 +24,10 @@ public static class EngineeringEndpoints
             var package=await records.HandoverPackageAsync(VerifiedSession(ctx).Scope,id,ct);
             return package is null?Results.NotFound():Results.Ok(package);
         });
+        group.MapGet("/{id:guid}/pilot-workflow",async(string kind,Guid id,HttpContext ctx,IPilotWorkflow pilots,CancellationToken ct)=>{
+            if(kind!="project")return Results.NotFound();
+            return Results.Ok(await pilots.ReadAsync(VerifiedSession(ctx),id,ct));
+        });
         group.MapGet("/{id:guid}/pilot-evidence",async(string kind,Guid id,HttpContext ctx,IEngineeringRecords records,CancellationToken ct)=>{
             if(kind!="project")return Results.NotFound();
             var report=await records.PilotReportAsync(VerifiedSession(ctx).Scope,id,ct);
@@ -32,6 +36,10 @@ public static class EngineeringEndpoints
         group.MapGet("/{id:guid}/artifact",async(string kind,Guid id,HttpContext ctx,IStoredEvidence evidence,CancellationToken ct)=>Results.Ok(await evidence.VerifyAsync(VerifiedSession(ctx).Scope,kind,id,ct)));
         group.MapGet("/{id:guid}/artifact/download",async(string kind,Guid id,HttpContext ctx,IStoredEvidence evidence,CancellationToken ct)=>Results.Ok(await evidence.DownloadAsync(VerifiedSession(ctx).Scope,kind,id,ct)));
         var admin=group.MapGroup("").RequireAuthorization(Permissions.IdentityManage);
+        admin.MapPost("/{id:guid}/pilot-workflow",async(string kind,Guid id,PilotChange request,HttpContext ctx,IPilotWorkflow pilots,CancellationToken ct)=>{
+            if(kind!="project")return Results.NotFound();
+            return Results.Ok(await pilots.ChangeAsync(VerifiedSession(ctx),id,request,ct));
+        });
         admin.MapPost("/{id:guid}/artifact",async(string kind,Guid id,AttachEvidence r,HttpContext ctx,IStoredEvidence evidence,CancellationToken ct)=>Results.Ok(await evidence.AttachAsync(VerifiedSession(ctx),kind,id,r,ct))).WithMetadata(new RequestSizeLimitAttribute(StoredEvidenceRules.MaxRequestBytes));
         admin.MapPost("/import-result",async(string kind,ImportResultManifest r,HttpContext ctx,IEngineeringRecords records,CancellationToken ct)=>{
             if(kind!="validation")return Results.NotFound();

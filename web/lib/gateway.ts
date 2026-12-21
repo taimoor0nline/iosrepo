@@ -25,10 +25,17 @@ const routes: [string, RegExp][] = [
   [
     "GET",
     new RegExp(
-      "^engineering/project/" + id + "/(pilot-evidence|handover-package)$",
+      "^engineering/project/" +
+        id +
+        "/(pilot-evidence|pilot-workflow|handover-package)$",
     ),
   ],
-  ["POST", new RegExp("^engineering/project/" + id + "/run-rehearsal$")],
+  [
+    "POST",
+    new RegExp(
+      "^engineering/project/" + id + "/(run-rehearsal|pilot-workflow)$",
+    ),
+  ],
   [
     "POST",
     new RegExp("^engineering/robot-model/" + id + "/record-calibration$"),

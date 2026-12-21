@@ -61,9 +61,12 @@ public static class RoboticsWebApp
                 options.AddPolicy(permission, policy => policy.RequireAuthenticatedUser()
                     .RequireClaim(SessionAuthenticationHandler.PermissionClaim, permission));
         });
+        builder.Services.AddSingleton(ActorRateLimits.Load(builder.Configuration));
+        builder.Services.AddSingleton<ActorRequestLimiter>();
         builder.Services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.OnRejected = (rejected, _) => ActorRequestLimiter.RejectAsync(rejected.HttpContext, rejected.Lease);
             options.AddPolicy("edge", context => RateLimitPartition.GetFixedWindowLimiter(
                 context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit=120, Window=TimeSpan.FromMinutes(1), QueueLimit=0 }));
@@ -90,6 +93,7 @@ public static class RoboticsWebApp
             builder.Services.AddScoped<IAssetManagement, PostgresAssetManagement>();
             builder.Services.AddScoped<IEquipmentProfiles, PostgresEquipmentProfiles>();
             builder.Services.AddScoped<IEngineeringRecords, PostgresEngineeringRecords>();
+            builder.Services.AddScoped<IPilotWorkflow, PostgresPilotWorkflow>();
             builder.Services.AddScoped<IAssetHandoff,PostgresAssetHandoff>();
             builder.Services.AddScoped<ICaptureUsage,PostgresCaptureUsage>();
             builder.Services.AddScoped<IRobotModels,PostgresRobotModels>();
@@ -220,6 +224,7 @@ public static class RoboticsWebApp
         app.UseRateLimiter();
         app.UseAuthentication();
         app.UseAuthorization();
+        app.UseMiddleware<ActorRequestLimiter>();
         app.MapGet("/health/live",()=>Results.Ok(new {status="live"})).AllowAnonymous();
         app.MapGet("/health/ready",async(HttpContext ctx,CancellationToken ct)=>{
             var source=ctx.RequestServices.GetService<NpgsqlDataSource>();

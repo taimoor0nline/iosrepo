@@ -55,6 +55,13 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
     {
         await using var connection=await source.OpenConnectionAsync(ct);
         await using var tx=await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead,ct);
+        var report=await ReadPilotReportAsync(connection,tx,scope,projectId,clock.GetUtcNow(),ct);
+        await tx.CommitAsync(ct);
+        return report;
+    }
+    internal static async Task<PilotEvidenceReport?> ReadPilotReportAsync(NpgsqlConnection connection,
+        NpgsqlTransaction tx,RecordScope scope,Guid projectId,DateTimeOffset generatedAt,CancellationToken ct)
+    {
         Guid profile,revision,asset;string code,projectLifecycle,profileLifecycle,industry;
         await using(var cmd=new NpgsqlCommand("""
           SELECT e.code,e.lifecycle,e.profile_id,e.profile_revision,p.lifecycle,p.asset_id,coalesce(e.category,'general')
@@ -119,8 +126,7 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
             while(await r.ReadAsync(ct))coverage.Add(new(r.GetString(0),r.GetInt64(1),r.GetInt64(2),r.GetInt64(3),r.GetInt64(4),r.GetInt64(5)));
         }
         var gates=PilotEvidenceRequirements.ForIndustry(industry).Concat(checkedGates.Keys.Order(StringComparer.Ordinal)).Distinct(StringComparer.Ordinal).Select(c=>checkedGates.GetValueOrDefault(c)??new(c,0,0,0,0)).ToArray();
-        await tx.CommitAsync(ct);
-        return new(1,"pilot-documentation-evidence",clock.GetUtcNow(),projectId,code,projectLifecycle,industry,profile,revision,profileLifecycle,asset,gates,validation.ToArray(),coverage.ToArray());
+        return new(1,"pilot-documentation-evidence",generatedAt,projectId,code,projectLifecycle,industry,profile,revision,profileLifecycle,asset,gates,validation.ToArray(),coverage.ToArray());
     }
     private static void BindData(NpgsqlCommand c,EngineeringInput r)
     {

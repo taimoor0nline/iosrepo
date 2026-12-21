@@ -11,19 +11,19 @@ This candidate extends the existing **read-only** software. No generic PLC/ECU, 
 | INT-10 | Existing TLS MQTT exact-topic ingestion and durable observations | Broker credentials, ACLs, sensor and receipt quality at site |
 | INT-11 | Scoped mounted Simvora settings, per-request capability check and fixture token rotation | Live catalog, token lifecycle and provider entitlements |
 | INT-12 | Scoped one-time Simvora Studio launch and existing offline external result exchange | Live linked users/entitlements; provider currently has no live results API |
-| INT-13 | ESP32-C3-DevKitM-1 reference ADC firmware, framed serial decoder; retained CPU fixture | ESP32-C3 local board cross-build passed; supervised flash/recovery/electrical validation |
-| INT-14 | Raspberry Pi Pico and Nucleo-F401RE reference ADC firmware and serial decoder; retained CPU fixtures | Actual board cross-build evidence, physical board compatibility/flash/recovery |
+| INT-13 | ESP32-C3-DevKitM-1 reference ADC firmware and serial decoder, local cross-build passed | Supervised flash, recovery and electrical validation |
+| INT-14 | Raspberry Pi Pico and Nucleo-F401RE reference ADC firmware and serial decoder, both local cross-builds passed | Physical compatibility, supervised flashing, calibration and recovery |
 | INT-15 | Optional ROS 2 Float64 read-only local observer and MQTT relay | Approved DDS/SROS2 setup, actual topic/type/timestamp mapping and site broker ACL |
 | INT-16 | Existing read-only PLC/SCADA path and current-revision evidence coverage | OEM-approved addresses, permissions and site verification |
 | INT-17 | Linux V4L2 local single-frame exposure provider using existing scoped result manifest | Actual camera, site consent/driver compatibility; external defect/vision provider selection |
 | INT-18 | OEM Modbus TCP identity verification, exact channel approval binding, existing equipment profiles and approved mappings | Selected OEM model/manual/register map and owner approval; physical validation |
 | INT-19 | Structured reported bench manifest import, calculated limit comparison, atomic exact-case evidence binding | Qualified stationary physical bench, approved limits, measured collection and review |
 | INT-20 | Structured reported HIL manifest import, current project/profile/case binding, retained original bytes | Qualified HIL rig, approved limits, independent verification and actual evidence |
-| INT-21 | Bounded concurrent cross-workspace report fixture | Production-like load, latency budgets/storage sizing and resiliency |
-| INT-22 | NuGet/npm/Rust CI inventories and advisory evidence; fail-closed candidate release gate | Remediate findings and warnings, transitive license review, security assessment |
-| INT-23 | Existing scoped pilot register, exact-version case coverage | Authorized customer, selected site, support and data policies |
-| INT-24 | Existing independent case/result review, retained artifacts, coverage | Qualified commissioning, actual measured evidence and independent sign-off |
-| INT-25 | Existing deployment, backup/restore and signed desktop package tooling | OS-trusted signing, live providers, commercial reconciliation, release authorization |
+| INT-21 | [Scoped indexes, multi-tenant workload and database recovery tests](int21-scoped-reporting.md) | Production load, sizing, failover and latency targets |
+| INT-22 | [Per-actor API budgets, scan checks and reproducible Cargo notice verification](int22-release-audit-gate.md) | Current advisory disposition, license review and security assessment |
+| INT-23 | [Project pilot registration, deployment records and support history](int23-int24-pilot-workflow.md) | Authorized customer, site selection and support and data policies |
+| INT-24 | [Independent commissioning document review and evidence version checks](int23-int24-pilot-workflow.md) | Qualified commissioning, actual measurements and independent site approval |
+| INT-25 | [Running deployment checks, image comparison and verified disposable restores](int25-release-recovery.md) | Target environment rehearsal, OS-trusted signing, live providers, commercial reconciliation and release authorization |
 
 ## Local desktop
 
@@ -35,7 +35,7 @@ Dependencies: hidapi 2.6.3 (upstream multi-license HIDAPI notices and Rust wrapp
 
 Add the existing Simvora section to the operator-mounted integrated config.json, with private token file references. See R10 configuration. A capability-gated one-time launch is available for explicitly linked users; live provider results remain unsupported.
 
-The three original cross-build targets produce non-flashable Rust diagnostic libraries. The additional PlatformIO reference firmware targets three named development boards and emits bounded raw ADC frames; its board builds and all physical acceptance remain separate gates.
+The three original cross-build targets produce non-flashable Rust diagnostic libraries. The additional PlatformIO reference firmware targets three named development boards and emits bounded raw ADC frames; all three local cross-builds passed. Physical acceptance remains open.
 
 The optional ROS 2 adapter is `python3 tools/integration/ros2_observe.py --topic /approved/scalar --unit m/s`, within an authorized ROS environment. It only subscribes to an exact std_msgs/msg/Float64 topic and writes normalized JSON lines locally. It never writes to ROS topics, equipment or MQTT. Float64 lacks a source timestamp and quality, so receipt time is recorded with uncertain quality. An approved site-owned relay must translate source provenance, enforce scope and publish the existing MQTT schema with exact topic, TLS, ACLs and non-retained delivery. Do not classify a simulated ROS source as measured. The disposable ROS fixture uses an isolated local software publisher, not hardware.
 

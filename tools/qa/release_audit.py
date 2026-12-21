@@ -4,11 +4,13 @@ A clear scan is only one prerequisite; it is not security or license approval.
 """
 import argparse
 import hashlib
+import io
 import json
 import re
 from pathlib import Path
 import sys
 import zipfile
+import zlib
 
 MAX_FILE = 16 * 1024 * 1024
 
@@ -20,8 +22,21 @@ def member(archive, name):
     return archive.read(matching[0])
 
 
+def unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate evidence property")
+        result[key] = value
+    return result
+
+
+def reject_constant(_):
+    raise ValueError("Invalid JSON number")
+
+
 def document(archive, name):
-    result = json.loads(member(archive, name))
+    result = json.loads(member(archive, name), object_pairs_hook=unique_fields, parse_constant=reject_constant)
     if not isinstance(result, dict):
         raise ValueError("Invalid evidence object")
     return result
@@ -38,6 +53,10 @@ def count(value):
     if type(value) is not int or value < 0:
         raise ValueError("Invalid reported finding count")
     return value
+
+
+def nonempty(value):
+    return isinstance(value, str) and bool(value.strip())
 
 
 def result(code, findings, warnings=0):
@@ -69,14 +88,21 @@ def rust_scan(archive, scope):
 
 def npm_scan(archive):
     scan = document(archive, "npm-vulnerabilities.json")
+    inventory = document(archive, "npm.json")
+    packages = inventory.get("dependencies")
+    if (not isinstance(packages, dict) or not packages or inventory.get("problems") or inventory.get("error")
+            or any(not nonempty(name) or not isinstance(data, dict) or not nonempty(data.get("version"))
+                   for name, data in packages.items())):
+        raise ValueError("Missing or incomplete npm inventory")
     code = exit_status(archive, "npm-audit.exit")
-    if member(archive, "npm-vulnerabilities.stderr").strip() or scan.get("error") or scan["auditReportVersion"] != 2:
+    if member(archive, "npm-vulnerabilities.stderr").strip() or scan.get("error") or count(scan["auditReportVersion"]) != 2:
         raise ValueError("npm scan unavailable or uncertain")
     counts = scan["metadata"]["vulnerabilities"]
     findings = count(counts["total"])
     if sum(count(counts[k]) for k in ("info", "low", "moderate", "high", "critical")) != findings:
         raise ValueError("npm counts inconsistent")
-    if not isinstance(scan["vulnerabilities"], dict) or len(scan["vulnerabilities"]) != findings or count(scan["metadata"]["dependencies"]["total"]) == 0:
+    if (not isinstance(scan["vulnerabilities"], dict) or len(scan["vulnerabilities"]) != findings
+            or count(scan["metadata"]["dependencies"]["total"]) < len(packages)):
         raise ValueError("npm findings or dependency count inconsistent")
     return result(code, findings)
 
@@ -85,16 +111,28 @@ def nuget_scan(archive):
     scan = document(archive, "nuget-vulnerabilities.json")
     inventory = document(archive, "nuget.json")
     code = exit_status(archive, "nuget-audit.exit")
-    if member(archive, "nuget-vulnerabilities.stderr").strip() or scan["version"] != 1 or inventory["version"] != 1:
+    if (member(archive, "nuget-vulnerabilities.stderr").strip()
+            or any(count(report["version"]) != 1 or report.get("problems") or report.get("error")
+                   for report in (scan, inventory))):
         raise ValueError("NuGet scan unavailable or uncertain")
-    if not {"--vulnerable", "--include-transitive"} <= set(scan["parameters"].split()) or not scan["sources"]:
+    if (not {"--vulnerable", "--include-transitive"} <= set(scan["parameters"].split())
+            or "--include-transitive" not in inventory["parameters"].split()
+            or not isinstance(scan["sources"], list) or not scan["sources"]
+            or not all(map(nonempty, scan["sources"]))):
         raise ValueError("NuGet scan did not include transitive packages and sources")
     projects = scan["projects"]
     inventoried = inventory["projects"]
     if len(projects) != 1 or len(inventoried) != 1 or projects[0]["path"] != inventoried[0]["path"] or not projects[0]["path"].replace("\\", "/").endswith("/src/Robotics.Api/Robotics.Api.csproj"):
         raise ValueError("NuGet project evidence mismatch")
-    if not any(frame.get("topLevelPackages") for frame in inventoried[0]["frameworks"]):
+    frameworks = inventoried[0]["frameworks"]
+    if not isinstance(frameworks, list) or not any(frame.get("topLevelPackages") for frame in frameworks):
         raise ValueError("NuGet inventory has no package entries")
+    for frame in frameworks:
+        for key in ("topLevelPackages", "transitivePackages"):
+            packages = frame.get(key, [])
+            if not isinstance(packages, list) or any(not nonempty(p.get("id")) or not nonempty(p.get("resolvedVersion"))
+                                                    for p in packages):
+                raise ValueError("NuGet inventory has unresolved packages")
     findings = 0
     for frame in projects[0].get("frameworks", []):
         for key in ("topLevelPackages", "transitivePackages"):
@@ -125,16 +163,23 @@ def inspect(rust_path, npm_path, nuget_path, candidate):
         ("npm", npm_path, {"npm": npm_scan}), ("nuget", nuget_path, {"nuget": nuget_scan})):
         try:
             path = Path(path)
-            if path.stat().st_size > MAX_FILE:
+            # Hash and scan the same bounded snapshot, even if the path is replaced.
+            with path.open("rb") as source:
+                bundle = source.read(MAX_FILE + 1)
+            if len(bundle) > MAX_FILE:
                 raise ValueError("Archive exceeds limit")
-            hashes[name] = hashlib.sha256(path.read_bytes()).hexdigest()
-            with zipfile.ZipFile(path) as archive:
-                if document(archive, "candidate.json") != {
+            hashes[name] = hashlib.sha256(bundle).hexdigest()
+            with zipfile.ZipFile(io.BytesIO(bundle)) as archive:
+                if len(archive.infolist()) > 64 or any(info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+                                                       for info in archive.infolist()):
+                    raise ValueError("Unsupported dependency archive")
+                stamp = document(archive, "candidate.json")
+                if count(stamp["schemaVersion"]) != 1 or stamp != {
                         "schemaVersion": 1, **candidate, "scope": name}:
                     raise ValueError("Evidence is not from the requested candidate run and scope")
                 for key, scan in scans.items():
                     checks[key] = scan(archive)
-        except (ValueError, TypeError, KeyError, IndexError, AttributeError, OSError, RuntimeError, zipfile.BadZipFile):
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError, OSError, RuntimeError, EOFError, zlib.error, zipfile.BadZipFile):
             for key in scans:
                 checks.setdefault(key, {"state": "missing-invalid-or-incomplete"})
     clear = all(check["state"] == "clear-scan-only" for check in checks.values())

@@ -9,6 +9,7 @@ import {
   FileUp,
   CopyPlus,
   Play,
+  ClipboardCheck,
 } from "lucide-react";
 import ValidationCaseLink from "./ValidationCaseLink";
 import PilotEvidence from "./PilotEvidence";
@@ -182,6 +183,7 @@ export default function Engineering({ module }: { module: Module }) {
     | "create"
     | "edit"
     | "view"
+    | "pilot"
     | "review"
     | "retire"
     | "urdf"
@@ -592,6 +594,18 @@ export default function Engineering({ module }: { module: Module }) {
     );
   if (action === "urdf" && row)
     return <UrdfAttach row={row} close={close} saved={saved} />;
+  if (action === "pilot" && row && manage && kind === "project")
+    return (
+      <>
+        <PageHeader title={row.name} />
+        <div className="panel p-5 max-w-4xl grid gap-4">
+          <IconButton label="Back to register" click={close}>
+            <ArrowLeft size={18} />
+          </IconButton>
+          <PilotEvidence key={row.id} id={row.id} manage />
+        </div>
+      </>
+    );
   if (action === "view" && row)
     return (
       <>
@@ -776,6 +790,15 @@ export default function Engineering({ module }: { module: Module }) {
                     onClick={() => open("urdf", r)}
                   >
                     <FileUp size={16} /> Import URDF
+                  </button>
+                )}
+                {kind === "project" && (
+                  <button
+                    type="button"
+                    className="btn justify-start"
+                    onClick={() => open("pilot", r)}
+                  >
+                    <ClipboardCheck size={16} /> Manage pilot
                   </button>
                 )}
                 {kind === "project" && (

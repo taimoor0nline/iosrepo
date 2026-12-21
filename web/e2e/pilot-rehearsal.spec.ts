@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
-test("pilot evidence and virtual rehearsal use scoped project and immutable fixture output", async ({
+test("project pilot records, evidence and virtual rehearsal stay scoped", async ({
   page,
 }) => {
   const path =
@@ -95,6 +95,10 @@ test("pilot evidence and virtual rehearsal use scoped project and immutable fixt
       { exact: true },
     ),
   ).toBeVisible();
+  await expect(page.getByText("Unregistered", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Register pilot" }),
+  ).toHaveCount(0);
   const exportPending = page.waitForEvent("download");
   await page.getByRole("button", { name: "Export handover package" }).click();
   const exported = await exportPending;
@@ -115,12 +119,80 @@ test("pilot evidence and virtual rehearsal use scoped project and immutable fixt
   await page
     .getByRole("button", { name: "Back to register", exact: true })
     .click();
-  await row
-    .getByRole("button", {
-      name: "More actions for Pilot exercise project",
-      exact: true,
-    })
-    .click();
+  const more = row.getByRole("button", {
+    name: "More actions for Pilot exercise project",
+    exact: true,
+  });
+  await more.click();
+  await page.getByRole("button", { name: "Manage pilot", exact: true }).click();
+  await expect(page.getByText("Project review required")).toBeVisible();
+  await page.getByRole("button", { name: "Register pilot" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Register pilot" }).click();
+  await expect(dialog.getByLabel("Customer reference")).toBeFocused();
+  await dialog.getByLabel("Customer reference").fill("CUSTOMER-01");
+  await dialog.getByLabel("Support reference").fill("SUPPORT-01");
+  await dialog.getByLabel("Record reference").fill("ONBOARD-01");
+  await dialog.getByRole("button", { name: "Register pilot" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("Onboarding", { exact: true })).toBeVisible();
+  await expect(page.getByText("CUSTOMER-01", { exact: true })).toBeVisible();
+  await expect(page.getByText("SUPPORT-01", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Register pilot" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Approve documentation" }),
+  ).toHaveCount(0);
+  await page.getByText("Recent pilot activity").click();
+  await expect(page.getByText("ONBOARD-01", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "العربية" }).click();
+  await expect(
+    page.getByRole("heading", { name: "توثيق المشروع التجريبي" }),
+  ).toBeVisible();
+  await expect(page.getByText("يلزم مراجعة المشروع")).toBeVisible();
+  for (const width of [360, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBeTruthy();
+  }
+  await expect(page.getByRole("button", { name: "تسجيل النشر" })).toHaveCount(
+    0,
+  );
+  await post("engineering/project/" + project.id + "/review", {
+    version: project.version,
+    reviewReference: "PROJECT-REVIEW",
+  });
+  await page.getByRole("button", { name: "تحديث" }).click();
+  await expect(page.getByText(/project: reviewed\./)).toBeVisible();
+  await page.getByRole("button", { name: "تسجيل النشر" }).click();
+  await expect(dialog.getByRole("button", { name: "إلغاء" })).toBeVisible();
+  await dialog.getByLabel("مرجع السجل").fill("DEPLOY-01");
+  await dialog.getByRole("button", { name: "تسجيل النشر" }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole("button", { name: "English" }).click();
+  await expect(
+    page.getByText("Deployment recorded", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Submit for review" }),
+  ).toHaveCount(0);
+  for (const [action, reference, status] of [
+    ["Open support case", "CASE-01", "Support case open"],
+    ["Record resolution", "RESOLUTION-01", "Deployment recorded"],
+  ]) {
+    await page.getByRole("button", { name: action }).click();
+    await expect(dialog.getByLabel("Customer reference")).toHaveCount(0);
+    await dialog.getByLabel("Record reference").fill(reference);
+    await dialog.getByRole("button", { name: action }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByText(status, { exact: true })).toBeVisible();
+  }
+  await page.getByRole("button", { name: "Back to register" }).click();
+  await more.click();
   await page
     .getByRole("button", { name: "Run virtual rehearsal", exact: true })
     .click();
