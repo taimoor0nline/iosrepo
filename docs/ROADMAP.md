@@ -96,3 +96,5 @@ Integration fixtures are not certification of a production service or physical e
 [INT-06–INT-25 software preparation and external acceptance matrix](planning/int06-int25-integration.md) documents the remaining integration gates; fixture results are not physical or commercial approval.
 
 [QA-01–QA-05 acceptance plan and evidence locations](planning/qa01-qa05-acceptance.md). External hardware and production acceptance remain separate gates.
+
+[INT-15 site-local ROS 2 MQTT relay](planning/int15-ros2-mqtt-relay.md) extends the existing scalar observer and approved gateway path; live DDS/broker/device acceptance remains gated.
