@@ -84,19 +84,31 @@ class CameraTests(unittest.TestCase):
     def test_camera_capture_uses_exact_local_device_and_no_image_file(self):
         config = self.config()
         camera = "/dev/video3"
-        with patch("camera_inspect.os.path.realpath", return_value=camera), \
-                patch("camera_inspect.os.stat", return_value=Mock(st_mode=0o020600, st_rdev=os.makedev(81, 3))), \
+        info = Mock(st_mode=0o020600, st_rdev=os.makedev(81, 3), st_dev=4, st_ino=8)
+        with patch("camera_inspect.now_utc", return_value=NOW), \
+                patch("camera_inspect.os.path.realpath", return_value=camera), \
+                patch("camera_inspect.os.open", return_value=17) as opened, \
+                patch("camera_inspect.os.close") as closed, \
+                patch("camera_inspect.os.fstat", return_value=info), \
+                patch("camera_inspect.os.stat", return_value=info) as current, \
                 patch("camera_inspect.subprocess.run", return_value=Mock(stdout=bytes(PIXELS))) as run:
             self.assertEqual(len(capture(config)), PIXELS)
             command = run.call_args.args[0]
             self.assertEqual("/usr/bin/ffmpeg", command[0])
-            self.assertEqual(camera, command[command.index("-i") + 1])
+            opened.assert_called_once_with(camera, os.O_PATH | os.O_NOFOLLOW)
+            closed.assert_called_once_with(17)
+            self.assertEqual("/proc/self/fd/17", command[command.index("-i") + 1])
+            self.assertEqual((17,), run.call_args.kwargs["pass_fds"])
             self.assertEqual("1", command[command.index("-frames:v") + 1])
             self.assertEqual("pipe:1", command[-1])
             self.assertEqual(10, run.call_args.kwargs["timeout"])
             run.return_value = Mock(stdout=b"short")
             with self.assertRaises(ValueError):
                 capture(config)
+            current.return_value = Mock(st_dev=4, st_ino=9)
+            with self.assertRaises(ValueError):
+                capture(config)
+            self.assertEqual(run.call_count, 2)
 
     def test_consent_device_and_scope_fail_closed(self):
         for changes in ({"captureAllowed": False}, {"device": "/dev/video0"},

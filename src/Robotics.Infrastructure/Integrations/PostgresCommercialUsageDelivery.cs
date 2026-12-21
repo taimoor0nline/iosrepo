@@ -70,7 +70,10 @@ public sealed class PostgresCommercialUsageDelivery(NpgsqlDataSource source,Comm
                 AND u.generated_at>=@start AND u.generated_at>=@now-interval '7 days'+interval '1 minute'
                 AND d.tenant_id=@tenant AND d.metric_code=@metric AND d.accepted_at IS NULL
                 AND (d.last_attempt_at IS NULL OR d.last_attempt_at<=@now-interval '30 seconds')
-              ORDER BY u.generated_at,u.id LIMIT 5 FOR UPDATE OF d SKIP LOCKED
+              -- A failed receipt rejoins the queue at its last attempt. Five
+              -- persistent failures must not occupy every scheduled batch.
+              ORDER BY coalesce(d.last_attempt_at,u.generated_at),u.generated_at,u.id
+              LIMIT 5 FOR UPDATE OF d SKIP LOCKED
             ), claimed AS (
               UPDATE capture_usage_delivery d SET attempts=attempts+1,last_attempt_at=@now
               FROM candidates c WHERE d.event_id=c.event_id RETURNING d.event_id

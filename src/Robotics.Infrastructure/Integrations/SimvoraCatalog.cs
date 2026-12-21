@@ -10,7 +10,12 @@ namespace Robotics.Infrastructure.Integrations;
 public sealed class SimvoraCatalog(HttpClient client, SimvoraSettings settings) : ISimvoraCatalog
 {
     private const string Root = "/api/integration/v1/provider/";
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { MaxDepth = 16 };
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        MaxDepth = 16,
+        AllowDuplicateProperties = false,
+        NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.Strict
+    };
 
     public async Task<SimvoraStatus> CapabilitiesAsync(RecordScope scope, CancellationToken ct)
     {
@@ -28,17 +33,20 @@ public sealed class SimvoraCatalog(HttpClient client, SimvoraSettings settings) 
         // A direct client request cannot skip the provider's capability decision.
         // Keep the same mounted token for both calls, even during rotation.
         var token = await ReadTokenAsync(mapping.TokenFile, ct);
-        if ((await CapabilitiesForAsync(mapping, token, ct)).Catalog != true) throw new SimvoraUnavailableException();
+        var capability = await CapabilitiesForAsync(mapping, token, ct);
+        if (capability.Catalog != true) throw new SimvoraUnavailableException();
+        var launchable = settings.LaunchEnabled && capability.Launch == true;
         var path = Root + "catalog?page=" + query.Page + "&size=" + query.PageSize;
         if (!string.IsNullOrEmpty(query.Search)) path += "&search=" + Uri.EscapeDataString(query.Search);
         var result = await GetAsync<Catalog>(token, path, ct);
         Verify(result.SchemaVersion, result.WorkspaceId, mapping);
+        var offset = (long)(query.Page - 1) * query.PageSize;
         if (result.Page != query.Page || result.PageSize != query.PageSize || result.Total is null or < 0 || result.Total > (long)query.PageSize * 10000 ||
-            result.Items is null || result.Items.Length > query.PageSize || result.Items.Length > result.Total ||
-            result.Items.Any(i => i is null || !Valid(i.ReferenceId, 200) || !Valid(i.Kind, 64) ||
+            result.Items is null || result.Items.Length != Math.Clamp(result.Total.Value - offset, 0L, query.PageSize) ||
+            result.Items.Any(i => i is null || !ValidReference(i.ReferenceId, launchable) || !Valid(i.Kind, 64) ||
                 !Valid(i.SourceId, 200) || !Valid(i.Title, 500) || !Valid(i.Description, 8000, true) ||
                 !ValidList(i.DomainIds) || !ValidList(i.Tags)) ||
-            result.Items.Select(i => i!.ReferenceId).Distinct(StringComparer.Ordinal).Count() != result.Items.Length)
+            result.Items.Select(i => i!.ReferenceId).Distinct(launchable ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal).Count() != result.Items.Length)
             throw new SimvoraProtocolException();
         return new(result.Items.Select(i => new SimvoraCatalogItem(i!.ReferenceId!, i.Kind!, i.SourceId!,
             i.Title!, i.Description!, i.DomainIds!, i.Tags!)).ToArray(), query.Page, query.PageSize,
@@ -80,6 +88,10 @@ public sealed class SimvoraCatalog(HttpClient client, SimvoraSettings settings) 
         if (envelope.Catalog is null) throw new SimvoraProtocolException();
         return envelope;
     }
+
+    private static bool ValidReference(string? value, bool launchable) => launchable
+        ? value is { Length: 36 } && Guid.TryParseExact(value, "D", out var id) && id != Guid.Empty
+        : Valid(value, 200);
 
     private static bool Valid(string? value, int max, bool allowEmpty = false) =>
         value is not null && value.Length <= max && (allowEmpty || !string.IsNullOrWhiteSpace(value)) &&
@@ -125,6 +137,18 @@ public sealed class SimvoraCatalog(HttpClient client, SimvoraSettings settings) 
             if (payload is not null) request.Content = new StringContent(payload, Encoding.UTF8, "application/json");
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseContentRead, ct);
+            if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            {
+                // Studio limits outstanding one-time launch tickets for their five-minute lifetime.
+                // Never replay a launch or pass an arbitrary provider header to the browser.
+                var retry = response.Headers.RetryAfter;
+                var seconds = (retry?.Delta ?? (retry?.Date - DateTimeOffset.UtcNow))?.TotalSeconds;
+                var wait = seconds is > 0 and <= 999999 ? (int)Math.Ceiling(seconds.Value) :
+                    method == HttpMethod.Post ? 300 : 60;
+                throw new SimvoraThrottledException(wait);
+            }
+            if (method == HttpMethod.Post && response.StatusCode == HttpStatusCode.Forbidden)
+                throw new SimvoraLaunchDeniedException();
             if (response.StatusCode != HttpStatusCode.OK) throw new SimvoraUnavailableException();
             var body = await response.Content.ReadAsByteArrayAsync(ct);
             return JsonSerializer.Deserialize<T>(body, Json) ?? throw new SimvoraProtocolException();

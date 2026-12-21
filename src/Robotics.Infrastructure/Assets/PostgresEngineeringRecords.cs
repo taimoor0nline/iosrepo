@@ -19,7 +19,7 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
       SELECT e.id AS "Id",e.kind AS "Kind",e.project_id AS "ProjectId",p.code AS "ProjectCode",e.profile_id AS "ProfileId",e.profile_revision AS "ProfileRevision",
       e.code AS "Code",e.name AS "Name",e.reference AS "Reference",e.detail AS "Detail",e.category AS "Category",e.quantity AS "Quantity",
       e.unit AS "Unit",e.outcome AS "Outcome",e.digest AS "Digest",e.occurred_at AS "OccurredAt",
-      e.evidence_source AS "EvidenceSource",EXISTS(SELECT 1 FROM stored_evidence_artifacts a WHERE a.record_id=e.id AND a.filename IN ('simulation-result.json','inspection-result.json','virtual-authority-rehearsal.json','joint-calibration.json','bench-result.json','hil-result.json')) AS "ImportedResult",e.copied_from_id AS "CopiedFromId",e.copy_reference AS "CopyReference",e.lifecycle AS "Lifecycle",e.review_reference AS "ReviewReference",e.reviewed_by AS "ReviewedBy",e.reviewed_at AS "ReviewedAt",
+      e.evidence_source AS "EvidenceSource",EXISTS(SELECT 1 FROM stored_evidence_artifacts a WHERE a.record_id=e.id AND a.filename IN ('simulation-result.json','inspection-result.json','virtual-authority-rehearsal.json','joint-calibration.json','bench-result.json','hil-result.json','site-result.json')) AS "ImportedResult",e.copied_from_id AS "CopiedFromId",e.copy_reference AS "CopyReference",e.lifecycle AS "Lifecycle",e.review_reference AS "ReviewReference",e.reviewed_by AS "ReviewedBy",e.reviewed_at AS "ReviewedAt",
       e.created_by AS "CreatedBy",e.created_at AS "CreatedAt",e.updated_by AS "UpdatedBy",e.updated_at AS "UpdatedAt",e.version AS "Version",e.test_case_id AS "TestCaseId",e.test_case_version AS "TestCaseVersion",c.code AS "TestCaseCode",e.rollback_reference AS "RollbackReference"
       FROM engineering_records e LEFT JOIN engineering_records p ON (p.organization_id,p.workspace_id,p.id)=(e.organization_id,e.workspace_id,e.project_id)
       LEFT JOIN engineering_records c ON (c.organization_id,c.workspace_id,c.id)=(e.organization_id,e.workspace_id,e.test_case_id)
@@ -212,6 +212,22 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
             if(await cmd.ExecuteNonQueryAsync(ct)!=1)throw new KeyNotFoundException();
             if(manifest is not null)
             {
+                if(manifest.SiteId is Guid siteId)
+                {
+                    // Resolve the project asset within the same transaction as the case and evidence.
+                    await using var site=new NpgsqlCommand("""
+                      SELECT 1 FROM engineering_records e
+                      JOIN equipment_profiles p ON (p.organization_id,p.workspace_id,p.id)=(e.organization_id,e.workspace_id,e.profile_id)
+                      JOIN assets a ON (a.organization_id,a.workspace_id,a.id)=(p.organization_id,p.workspace_id,p.asset_id)
+                      WHERE e.organization_id=@org AND e.workspace_id=@work AND e.id=@id
+                        AND a.site_id=@site AND a.status<>@inactive
+                      """,c,tx);
+                    Scope(site,actor.Scope);
+                    site.Parameters.AddWithValue("id",id);
+                    site.Parameters.AddWithValue("site",siteId);
+                    site.Parameters.AddWithValue("inactive",(int)Robotics.Domain.Assets.AssetStatus.Inactive);
+                    if(await site.ExecuteScalarAsync(ct) is null)throw new RecordVersionConflictException();
+                }
                 if(manifest.CaseBinding is { } binding)
                     await BindTestCaseAsync(c,tx,actor,id,now,next,new(next,binding.TestCaseId,binding.TestCaseVersion,binding.RollbackReference),ct);
                 await using var quota=new NpgsqlCommand("SELECT coalesce(sum(octet_length(payload)),0) FROM stored_evidence_artifacts WHERE organization_id=@org AND workspace_id=@work",c,tx);
@@ -333,7 +349,7 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
               AND (e.project_id IS NULL OR EXISTS(SELECT 1 FROM engineering_records p WHERE (p.organization_id,p.workspace_id,p.id)=(e.organization_id,e.workspace_id,e.project_id) AND p.lifecycle<>'retired'))
               """;
             if(action=="edited"&&data?.Digest is not null)condition+=" AND (e.digest=@digest OR NOT EXISTS(SELECT 1 FROM stored_evidence_artifacts a WHERE a.record_id=e.id))";
-            if(kind=="validation"&&action=="edited")condition+=" AND e.test_case_id IS NULL AND NOT EXISTS(SELECT 1 FROM stored_evidence_artifacts a WHERE a.record_id=e.id AND a.filename IN ('simulation-result.json','inspection-result.json','virtual-authority-rehearsal.json','joint-calibration.json','bench-result.json','hil-result.json'))";
+            if(kind=="validation"&&action=="edited")condition+=" AND e.test_case_id IS NULL AND NOT EXISTS(SELECT 1 FROM stored_evidence_artifacts a WHERE a.record_id=e.id AND a.filename IN ('simulation-result.json','inspection-result.json','virtual-authority-rehearsal.json','joint-calibration.json','bench-result.json','hil-result.json','site-result.json'))";
             var independentReview=kind=="checklist"&&action=="reviewed";
             if(independentReview)condition+=" AND (e.category IS NULL OR NOT(e.category=ANY(@independent)) OR (e.created_by<>@actor AND e.updated_by<>@actor))";
             if(kind=="test-case"&&action=="reviewed")condition+=" AND e.created_by<>@actor AND e.updated_by<>@actor";

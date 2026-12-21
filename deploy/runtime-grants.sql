@@ -1,0 +1,38 @@
+-- Apply as the schema owner after migration. Provision the dedicated login and
+-- its credentials separately. No password or global default grants belong here.
+BEGIN;
+SET LOCAL search_path = pg_catalog, public;
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_roles r WHERE r.rolname='axonforge_runtime' AND r.rolcanlogin
+        AND NOT (r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls)
+        AND NOT EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member=r.oid)
+        AND NOT has_schema_privilege(r.oid, 'public', 'CREATE')
+        AND NOT has_database_privilege(r.oid,current_database(),'CREATE')
+        AND NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.relowner=r.oid)
+    ) THEN RAISE EXCEPTION 'Provision a dedicated unprivileged axonforge_runtime login first';
+    END IF;
+    IF has_table_privilege('axonforge_runtime','public."__EFMigrationsHistory"','INSERT,UPDATE,DELETE,TRUNCATE')
+       OR EXISTS (SELECT 1 FROM unnest(ARRAY['stored_evidence_artifacts','identity_events',
+            'registry_audit_events','pilot_transitions']) AS t(name)
+            WHERE has_table_privilege('axonforge_runtime','public.'||t.name,'UPDATE,DELETE,TRUNCATE'))
+    THEN RAISE EXCEPTION 'Runtime role has excessive existing privileges';
+    END IF;
+END $$;
+
+GRANT USAGE ON SCHEMA public TO axonforge_runtime;
+GRANT SELECT ON public."__EFMigrationsHistory" TO axonforge_runtime;
+GRANT SELECT, INSERT ON public.identity_events, public.registry_audit_events, public.pilot_transitions,
+    public.stored_evidence_artifacts, public.purged_observation_keys, public.retention_schedule_runs,
+    public.simulation_capture_usage, public.organization_catalog TO axonforge_runtime;
+GRANT SELECT, INSERT, DELETE ON public.federated_redemptions, public.observations TO axonforge_runtime;
+GRANT SELECT, INSERT, UPDATE ON public.actors, public.advisory_events, public.advisory_rules, public.assets,
+    public.capture_usage_delivery, public.edge_credentials, public.edges, public.email_outbox,
+    public.engineering_records, public.equipment_profiles, public.external_asset_references,
+    public.identity_accounts, public.identity_sessions, public.observation_channels, public.partner_accounts,
+    public.telemetry_retention, public.workspace_catalog, public.workspace_scopes TO axonforge_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.asset_locations, public.core_bindings, public.customers,
+    public.identity_roles, public.partner_sites, public.robot_model_structures, public.service_partners,
+    public.sites, public.team_members, public.teams TO axonforge_runtime;
+COMMIT;

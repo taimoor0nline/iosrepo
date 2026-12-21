@@ -226,14 +226,7 @@ public static class RoboticsWebApp
         app.UseAuthorization();
         app.UseMiddleware<ActorRequestLimiter>();
         app.MapGet("/health/live",()=>Results.Ok(new {status="live"})).AllowAnonymous();
-        app.MapGet("/health/ready",async(HttpContext ctx,CancellationToken ct)=>{
-            var source=ctx.RequestServices.GetService<NpgsqlDataSource>();
-            if(source is null)return Results.StatusCode(503);
-            try{
-                await using var command=source.CreateCommand("SELECT 1");command.CommandTimeout=3;
-                return await command.ExecuteScalarAsync(ct) is int value&&value==1 ? Results.Ok(new{status="ready"}):Results.StatusCode(503);
-            }catch(NpgsqlException){return Results.StatusCode(503);}
-        }).AllowAnonymous();
+        app.MapGet("/health/ready", ReadinessAsync).AllowAnonymous();
         if (app.Environment.IsDevelopment()) app.MapOpenApi().RequireAuthorization();
         if (!string.IsNullOrWhiteSpace(registryConnection))
         {
@@ -271,5 +264,36 @@ public static class RoboticsWebApp
             catch (System.Text.Json.JsonException) { return Results.StatusCode(502); }
         }).RequireAuthorization(Permissions.KinematicsUse);
         return app;
+    }
+
+    private static async Task<IResult> ReadinessAsync(HttpContext context, CancellationToken ct)
+    {
+        var source = context.RequestServices.GetService<NpgsqlDataSource>();
+        if (source is null) return Results.StatusCode(503);
+
+        // Check the migrations required by this binary, including during rolling upgrades.
+        // Bound connection acquisition as well as the command, and never expose schema details.
+        var db = context.RequestServices.GetRequiredService<RegistryDbContext>();
+        var required = db.Database.GetMigrations().ToArray();
+        if (required.Length == 0) return Results.StatusCode(503);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(3));
+        try
+        {
+            await using var command = source.CreateCommand("""
+                SELECT count(*) = cardinality(@required)
+                FROM "__EFMigrationsHistory" WHERE "MigrationId" = ANY(@required)
+                """);
+            command.CommandTimeout = 3;
+            command.Parameters.AddWithValue("required", required);
+            if (await command.ExecuteScalarAsync(deadline.Token) is true)
+                return Results.Ok(new { status = "ready" });
+        }
+        catch (Exception e) when (e is NpgsqlException or TimeoutException ||
+                                  e is OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            return Results.StatusCode(503);
+        }
+        return Results.StatusCode(503);
     }
 }

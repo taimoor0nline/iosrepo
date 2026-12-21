@@ -15,15 +15,20 @@ This candidate extends the existing **read-only** software. No generic PLC/ECU, 
 | INT-14 | Raspberry Pi Pico and Nucleo-F401RE reference ADC firmware and serial decoder, both local cross-builds passed | Physical compatibility, supervised flashing, calibration and recovery |
 | INT-15 | Optional ROS 2 Float64 read-only local observer and MQTT relay | Approved DDS/SROS2 setup, actual topic/type/timestamp mapping and site broker ACL |
 | INT-16 | Existing read-only PLC/SCADA path and current-revision evidence coverage | OEM-approved addresses, permissions and site verification |
-| INT-17 | Linux V4L2 local single-frame exposure provider using existing scoped result manifest | Actual camera, site consent/driver compatibility; external defect/vision provider selection |
-| INT-18 | OEM Modbus TCP identity verification, exact channel approval binding, existing equipment profiles and approved mappings | Selected OEM model/manual/register map and owner approval; physical validation |
+| INT-17 | V4L2 exposure check and model-bound external inspection metadata import | Actual camera, site consent/driver compatibility; external defect/vision provider selection |
+| INT-18 | OEM Modbus TCP identity verification, unambiguous channel approval and template profile revision enforcement | Selected OEM model/manual/register map and owner approval; physical validation |
 | INT-19 | Structured reported bench manifest import, calculated limit comparison, atomic exact-case evidence binding | Qualified stationary physical bench, approved limits, measured collection and review |
 | INT-20 | Structured reported HIL manifest import, current project/profile/case binding, retained original bytes | Qualified HIL rig, approved limits, independent verification and actual evidence |
 | INT-21 | [Scoped indexes, multi-tenant workload and database recovery tests](int21-scoped-reporting.md) | Production load, sizing, failover and latency targets |
 | INT-22 | [Per-actor API budgets, scan checks and reproducible Cargo notice verification](int22-release-audit-gate.md) | Current advisory disposition, license review and security assessment |
 | INT-23 | [Project pilot registration, deployment records and support history](int23-int24-pilot-workflow.md) | Authorized customer, site selection and support and data policies |
-| INT-24 | [Independent commissioning document review and evidence version checks](int23-int24-pilot-workflow.md) | Qualified commissioning, actual measurements and independent site approval |
+| INT-24 | [Site-bound report import, independent review and asset, site and evidence version checks](int23-int24-pilot-workflow.md) | Qualified commissioning, actual measurements and independent site approval |
 | INT-25 | [Running deployment checks, image comparison and verified disposable restores](int25-release-recovery.md) | Target environment rehearsal, OS-trusted signing, live providers, commercial reconciliation and release authorization |
+
+## Code review and upgrade notes
+
+The [implementation review](int01-int25-code-review.md) records the source
+paths checked, fixes, deployment compatibility and local regression evidence.
 
 ## Local desktop
 

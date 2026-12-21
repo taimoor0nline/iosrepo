@@ -34,10 +34,11 @@ public sealed class PostgresObservationStore(NpgsqlDataSource source,RegistryDbC
         {
             // Lock in deterministic channel order. Parallel batches and approval retirement
             // cannot race deduplication, time spacing, revision validation or inserts.
-            await using var mapping=new NpgsqlCommand("""
-                SELECT min_interval_seconds FROM observation_channels
+            await using var mapping=new NpgsqlCommand($"""
+                SELECT min_interval_seconds FROM observation_channels ch
                 WHERE organization_id=@org AND workspace_id=@work AND gateway_id=@gateway AND site_id=@site
-                AND id=@channel AND lifecycle='approved' AND approved_revision=@revision FOR UPDATE
+                AND id=@channel AND lifecycle='approved' AND approved_revision=@revision
+                AND {DeviceAccess.EligibleMapping} FOR UPDATE OF ch
                 """,c,tx);
             DeviceAccess.Bind(mapping,identity);
             mapping.Parameters.AddWithValue("channel",s.ChannelId); mapping.Parameters.AddWithValue("revision",s.ApprovedRevision);

@@ -18,6 +18,7 @@ from mqtt_relay import private_bytes, strict_json
 
 WIDTH, HEIGHT = 320, 240
 PIXELS = WIDTH * HEIGHT
+CAPTURE_SECONDS = 10
 KEYS = {"device", "projectId", "profileRevision", "cameraId", "consentReference",
         "consentUntil", "maxDarkPercent", "maxBrightPercent", "captureAllowed"}
 
@@ -26,7 +27,13 @@ def now_utc():
     return dt.datetime.now(dt.timezone.utc)
 
 
-def validate(config, now):
+def utc_timestamp(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]{1,6})?Z", value):
+        raise ValueError("An explicit UTC instant is required")
+    return dt.datetime.fromisoformat(value[:-1] + "+00:00")
+
+
+def validate(config, now, minimum_remaining=0):
     if not isinstance(config, dict) or config.keys() != KEYS or config["captureAllowed"] is not True:
         raise ValueError("Explicit capture approval required")
     if not isinstance(config["device"], str) or not re.fullmatch(r"/dev/v4l/by-id/[A-Za-z0-9_.:+-]{1,160}", config["device"]):
@@ -40,29 +47,36 @@ def validate(config, now):
     for key in ("maxDarkPercent", "maxBrightPercent"):
         if type(config[key]) is not int or not 0 <= config[key] <= 100:
             raise ValueError("Explicit exposure tolerance required")
-    expiry = config["consentUntil"]
-    if not isinstance(expiry, str) or not expiry.endswith("Z"):
-        raise ValueError("Consent expiry must use UTC")
-    expires = dt.datetime.fromisoformat(expiry[:-1] + "+00:00")
-    if expires <= now or expires > now + dt.timedelta(days=30):
+    expires = utc_timestamp(config["consentUntil"])
+    if expires <= now + dt.timedelta(seconds=minimum_remaining) or expires > now + dt.timedelta(days=30):
         raise ValueError("Consent expired or outside the 30-day approval window")
     return config
 
 
 def capture(config):
+    validate(config, now_utc(), CAPTURE_SECONDS)
     device = os.path.realpath(config["device"])
     if not re.fullmatch(r"/dev/video[0-9]{1,3}", device):
         raise ValueError("Unexpected camera device target")
-    info = os.stat(device, follow_symlinks=False)
-    if not stat.S_ISCHR(info.st_mode) or os.major(info.st_rdev) != 81:
-        raise ValueError("Not a V4L2 character device")
-    # Fixed executable/arguments; no URL, network transport, shell, image file or continuous video.
-    cmd = ["/usr/bin/ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error",
-           "-f", "video4linux2", "-video_size", "640x480", "-framerate", "5", "-i",
-           device, "-frames:v", "1", "-an", "-vf", "scale=320:240",
-           "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1"]
-    result = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, timeout=10, check=True)
+    # Pin the inspected device node across exec. A later path replacement
+    # cannot redirect ffmpeg to a different local file.
+    fd = os.open(device, os.O_PATH | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISCHR(info.st_mode) or os.major(info.st_rdev) != 81
+                or not os.path.samestat(info, os.stat(config["device"]))):
+            raise ValueError("Approved V4L2 device changed or unavailable")
+        cmd = ["/usr/bin/ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error",
+               "-f", "video4linux2", "-video_size", "640x480", "-framerate", "5", "-i",
+               f"/proc/self/fd/{fd}", "-frames:v", "1", "-an", "-vf", "scale=320:240",
+               "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1"]
+        validate(config, now_utc(), CAPTURE_SECONDS)
+        result = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, timeout=CAPTURE_SECONDS, check=True,
+                                pass_fds=(fd,), env={"LC_ALL": "C"})
+    finally:
+        os.close(fd)
+    validate(config, now_utc())
     if len(result.stdout) != PIXELS:
         raise ValueError("Invalid camera frame")
     return result.stdout

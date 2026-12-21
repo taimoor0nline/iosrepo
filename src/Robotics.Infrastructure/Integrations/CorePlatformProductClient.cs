@@ -8,7 +8,6 @@ namespace Robotics.Infrastructure.Integrations;
 
 public sealed class CorePlatformProductClient(HttpClient client,CommercialSettings settings,TimeProvider clock):ICommercialDirectory
 {
-    private static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web){MaxDepth=8};
     private sealed record Entry(Guid Subject,string? DisplayName,bool? Active);
     private sealed record Snapshot(Guid TenantId,string? Provider,string? Revision,DateTimeOffset IssuedAt,Entry[]? Entries);
     private sealed record Receipt(Guid TenantId,string? ProductCode,Guid EventId,bool? Accepted,bool? Duplicate);
@@ -46,7 +45,7 @@ public sealed class CorePlatformProductClient(HttpClient client,CommercialSettin
             if(body is not null)request.Content=JsonContent.Create(body);
             using var response=await client.SendAsync(request,HttpCompletionOption.ResponseContentRead,ct);
             if(response.StatusCode!=HttpStatusCode.OK)return default;
-            return JsonSerializer.Deserialize<T>(await response.Content.ReadAsByteArrayAsync(ct),Json);
+            return JsonSerializer.Deserialize<T>(await response.Content.ReadAsByteArrayAsync(ct),CorePlatformJson.Options);
         }
         catch(Exception e) when(e is IOException or UnauthorizedAccessException or HttpRequestException or JsonException or NotSupportedException){return default;}
         catch(OperationCanceledException) when(!ct.IsCancellationRequested){return default;}

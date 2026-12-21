@@ -11,6 +11,17 @@ namespace Robotics.Tests;
 public sealed class INT22RateLimitTests
 {
     [Fact]
+    public async Task Fleet_capacity_and_preview_share_the_report_budget_without_blocking_ordinary_reads()
+    {
+        await using var h = await IdentityHarness.CreateAsync(false, "--ApiRateLimits:ReportsPerMinute=1");
+        Assert.Equal(HttpStatusCode.OK, (await h.Client.GetAsync("/api/v1/fleet")).StatusCode);
+        foreach (var path in new[] { "fleet/", "telemetry-retention/capacity",
+                     $"telemetry-retention/{Guid.NewGuid()}/preview" })
+            Assert.Equal(HttpStatusCode.TooManyRequests, (await h.Client.GetAsync("/api/v1/" + path)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await h.Client.GetAsync("/api/v1/identity/me")).StatusCode);
+    }
+
+    [Fact]
     public async Task Actor_budgets_span_sessions_keep_operations_separate_and_preserve_logout()
     {
         await using var h = await IdentityHarness.CreateAsync(false,

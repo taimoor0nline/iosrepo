@@ -141,3 +141,40 @@ class AuditTests(unittest.TestCase):
         self.write()
         self.assertEqual(inspect(*self.paths, self.candidate)["checks"]["nuget"]["state"],
                          "missing-invalid-or-incomplete")
+
+    def test_npm_inventory_calculates_distinct_resolved_transitive_dependencies(self):
+        linked = {"child": {"version": "2.0.0", "dependencies": {
+            "optional-unsupported-platform": {}, "example": {"version": "1.0.0"}}}}
+        self.npm_inventory["dependencies"]["example"]["dependencies"] = linked
+        self.write()
+        self.assertEqual(inspect(*self.paths, self.candidate)["dependencyScanGate"], "clear-scan-only")
+        self.npm["metadata"]["dependencies"]["total"] = 1
+        self.write()
+        self.assertEqual(inspect(*self.paths, self.candidate)["dependencyScanGate"], "blocked")
+
+    def test_missing_or_broken_nested_packages_cannot_pass(self):
+        for dependencies in ([], {"x": {"missing": True}}, {"x": {"version": "2", "invalid": True}},
+                             {"x": {"version": "2", "problems": ["unresolved"]}}, {"x": {"version": 2}}):
+            with self.subTest(dependencies=dependencies):
+                self.npm_inventory["dependencies"]["example"]["dependencies"] = dependencies
+                self.write()
+                self.assertEqual(inspect(*self.paths, self.candidate)["checks"]["npm"]["state"],
+                                 "missing-invalid-or-incomplete")
+
+    def test_malformed_or_inconclusive_nuget_frameworks_cannot_pass(self):
+        for frameworks in ({}, "", [{"problems": ["failed"]}], [{"transitivePackages": {}}],
+                           [{"topLevelPackages": ""}]):
+            with self.subTest(frameworks=frameworks):
+                self.nuget["projects"][0]["frameworks"] = frameworks
+                self.write()
+                self.assertEqual(inspect(*self.paths, self.candidate)["checks"]["nuget"]["state"],
+                                 "missing-invalid-or-incomplete")
+
+    def test_rust_scan_with_errors_and_non_array_warnings_block(self):
+        self.rust["error"] = "Unavailable"
+        self.write()
+        self.assertEqual(inspect(*self.paths, self.candidate)["dependencyScanGate"], "blocked")
+        del self.rust["error"]
+        self.rust["settings"]["informational_warnings"] = {"unmaintained": False, "unsound": False, "notice": False}
+        self.write()
+        self.assertEqual(inspect(*self.paths, self.candidate)["dependencyScanGate"], "blocked")

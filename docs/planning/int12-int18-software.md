@@ -64,9 +64,13 @@ On an approved, isolated Linux test bench, an operator can run:
 python3 tools/integration/embedded_observe.py --device /dev/serial/by-id/APPROVED_DEVICE --board pico --samples 60
 ```
 
-It validates the board identity label, CRC, monotonic sequence and counts,
-fails closed on gaps/restarts/invalid frames, and outputs local receipt-time
-uncertain `count` JSONL. A board label and CRC do not authenticate hardware.
+The reader accepts Linux CDC ACM or USB serial devices on a dedicated port.
+It clears queued input at startup, validates the board label, CRC, monotonic
+sequence and counts, and stops on gaps, restarts and invalid frames. The output
+is local receipt-time, uncertain-quality `count` JSONL. A board label and CRC
+do not authenticate hardware. The default source kind is `fixture`. For a
+site-approved physical device, pass `--source-kind measured` and use the
+matching measured relay. This flag does not establish calibration or accuracy.
 Use the existing MQTT relay with an approved exact topic, matching count unit,
 TLS and dedicated credentials; only an approved gateway may ingest.
 Opening serial devices may affect modem lines at OS/USB-driver level; never
@@ -79,7 +83,10 @@ electrical safety remain supervised hardware tasks.
 `tools/integration/camera_inspect.py` uses a fixed Linux V4L2/ffmpeg capture
 (640x480 input, one 320x240 8-bit grayscale frame). It requires a service-owner-only
 configuration file, explicit consent with a UTC expiry, exact project and equipment
-profile revision, stable camera by-id path and explicit exposure limits. It emits
+profile revision, stable camera by-id path and explicit exposure limits.
+The adapter pins the inspected device node through Linux procfs and requires
+more than ten seconds of remaining consent before starting the bounded capture.
+It rechecks expiry before returning the frame for analysis. It emits
 the existing v1 inspection result manifest for manual import and independent
 review. A pass/fail is exposure only, not recognition, defect detection or
 equipment acceptance. No frame is written to disk, transmitted or retained by
@@ -106,6 +113,60 @@ mode 0600. Use `python3 tools/integration/camera_inspect.py --config /absolute/p
 Import the explicitly retained JSON through the existing inspection result
 workflow. Site camera driver/format compatibility, physical privacy, consent,
 and any third-party machine-vision/defect model remain approval-dependent.
+
+### Site-selected vision provider
+
+Use `tools/integration/vision_report.py` for a provider that acquires images and
+runs inference under its own approvals. This separate offline path reads only
+metadata. It never opens a camera, loads a model, transfers an image or contacts
+the provider. It preserves the provider's reported outcome in the existing
+v1 inspection import format.
+
+Create two private JSON files owned by the local service account. Use absolute
+paths, mode 0600 and at most 8192 bytes per file. The following example uses
+illustrative identifiers and a placeholder digest. Obtain all real values from
+the authorized project, equipment profile and approved provider release.
+
+```json
+{
+  "projectId": "11111111-1111-1111-1111-111111111111",
+  "profileRevision": "22222222-2222-2222-2222-222222222222",
+  "cameraId": "camera01",
+  "consentReference": "approval01",
+  "providerId": "provider01",
+  "modelId": "model01",
+  "modelVersion": "v2",
+  "modelSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+  "approvedFrom": "2026-12-21T00:00:00Z",
+  "consentUntil": "2027-01-01T00:00:00Z"
+}
+```
+
+The report must repeat the first eight fields exactly. Replace the final two
+approval timestamps with these five fields.
+
+| Report field | Value |
+| --- | --- |
+| `externalResultId` | Provider result reference, 1–120 characters |
+| `findingReference` | Reference to the finding retained at the provider |
+| `frameSha256` | Provider-reported lowercase SHA-256 of the source frame |
+| `occurredAt` | UTC instant ending in Z, within the approval window and no later than conversion time |
+| `outcome` | `pass`, `fail` or `blocked` |
+
+References and model labels use ASCII letters, digits, dots, underscores, colons
+and hyphens, up to 32 characters unless specified. Both observation and conversion
+must fall inside the same approval interval of at most 30 days. The adapter
+requires exact fields and rejects duplicate JSON keys.
+
+```sh
+python3 tools/integration/vision_report.py --config /private/approval.json --report /private/result.json
+```
+
+Import the returned JSON through the existing inspection workflow. Retain the
+original report and approvals separately. The adapter compares declarations.
+Independent review must verify provider identity, model and frame provenance,
+consent, license, performance and applicability. This workflow grants no
+hardware, safety or release approval.
 
 ## INT-18: exact OEM Modbus identity and revision binding
 

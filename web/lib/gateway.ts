@@ -163,3 +163,55 @@ export function requestLimit(method: string, path: string) {
     ? 1536 * 1024
     : 32768;
 }
+
+// Count decoded bytes, even when the upstream uses compression or no length header.
+export async function gatewayBody(response: Response, limit: number) {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  const parts: string[] = [];
+  try {
+    const length = Number(response.headers.get("content-length") ?? "0");
+    if (!Number.isSafeInteger(length) || length < 0 || length > limit)
+      throw Error("Invalid response size");
+    let received = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > limit) throw Error("Response too large");
+      parts.push(decoder.decode(value, { stream: true }));
+    }
+    if (!received) return "";
+    const type = response.headers
+      .get("content-type")
+      ?.split(";")[0]
+      .trim()
+      .toLowerCase();
+    if (type !== "application/json" && type !== "application/problem+json")
+      throw Error("Unexpected response type");
+    parts.push(decoder.decode());
+    const raw = parts.join("");
+    JSON.parse(raw); // Keep the original numeric and timestamp representation for exports.
+    return raw;
+  } catch (error) {
+    await reader.cancel().catch(() => {});
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+export function sessionFromBody(raw: string) {
+  const session = JSON.parse(raw);
+  if (
+    typeof session?.token !== "string" ||
+    !/^[0-9a-f]{64}$/.test(session.token) ||
+    typeof session.expiresAt !== "string"
+  )
+    throw Error("Invalid session response");
+  const expires = new Date(session.expiresAt);
+  if (!Number.isFinite(expires.valueOf()) || expires <= new Date())
+    throw Error("Invalid session expiration");
+  return { token: session.token as string, expires };
+}

@@ -42,7 +42,7 @@ public sealed class R10SimvoraTests
                 if(reject)return Results.Unauthorized();
                 search=ctx.Request.Query["search"];
                 return Results.Ok(new {schemaVersion=badVersion?2:1,workspaceId=wrongScope?"foreign":workspace,mode="standalone",
-                    page=int.Parse(ctx.Request.Query["page"]!),pageSize=int.Parse(ctx.Request.Query["size"]!),total=41,
+                    page=int.Parse(ctx.Request.Query["page"]!),pageSize=int.Parse(ctx.Request.Query["size"]!),total=string.IsNullOrEmpty(search)?1:26,
                     items=new[]{new {referenceId="ref-1",kind="science",sourceId="virtual-motor",title="Virtual motor study",
                         description="External simulated study",domainIds=new[]{"engineering"},tags=new[]{"fixture"}}},
                     groups=Array.Empty<object>(),domains=Array.Empty<object>()});
@@ -64,7 +64,7 @@ public sealed class R10SimvoraTests
             Assert.False(caps.GetProperty("launchEnabled").GetBoolean());
             var page=await Read(await h.Client.GetAsync(Root+"/catalog?page=2&pageSize=25&search="+Uri.EscapeDataString("motor & rotor")));
             Assert.Equal("motor & rotor",search);
-            Assert.Equal(41,page.GetProperty("totalCount").GetInt64());
+            Assert.Equal(26,page.GetProperty("totalCount").GetInt64());
             Assert.Equal(2,page.GetProperty("page").GetInt32());
             Assert.Equal(JsonValueKind.Null,page.GetProperty("unfilteredCount").ValueKind);
             var item=page.GetProperty("items")[0];

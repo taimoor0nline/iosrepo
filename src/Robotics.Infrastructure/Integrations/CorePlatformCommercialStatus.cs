@@ -9,7 +9,6 @@ namespace Robotics.Infrastructure.Integrations;
 // Read-only status adapter; the product key never leaves the trusted server origin.
 public sealed class CorePlatformCommercialStatus(HttpClient client,CommercialSettings settings,TimeProvider clock):ICommercialStatus
 {
-    private static readonly JsonSerializerOptions Json=new(JsonSerializerDefaults.Web){MaxDepth=8};
     private sealed record Lifecycle(Guid? TenantId,string? ProductCode,string? Status,string? SubscriptionStatus,bool? Active,DateTimeOffset? IssuedAt,DateTimeOffset? ExpiresAt,string? Revision);
     private sealed record Entitlement(Guid? TenantId,string? ProductCode,string? FeatureCode,bool? Enabled,int? Ceiling,DateTimeOffset? ExpiresAt);
     public async Task<CommercialStatus> ReadAsync(RecordScope scope,CancellationToken ct)
@@ -61,6 +60,6 @@ public sealed class CorePlatformCommercialStatus(HttpClient client,CommercialSet
         request.Headers.Add("X-API-Key",key);
         using var response=await client.SendAsync(request,HttpCompletionOption.ResponseContentRead,ct);
         if(response.StatusCode!=HttpStatusCode.OK)return default;
-        return JsonSerializer.Deserialize<T>(await response.Content.ReadAsByteArrayAsync(ct),Json);
+        return JsonSerializer.Deserialize<T>(await response.Content.ReadAsByteArrayAsync(ct),CorePlatformJson.Options);
     }
 }

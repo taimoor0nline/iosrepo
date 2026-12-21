@@ -56,6 +56,13 @@ public sealed class EmailDispatcher(NpgsqlDataSource source, EmailPayloadProtect
                 status = "sent"; // SMTP accepted the message, not proof of inbox delivery.
             }
             catch (Exception ex) when (!ct.IsCancellationRequested &&
+                ex is InvalidDataException or System.Text.Json.JsonException or FormatException)
+            {
+                // A malformed envelope or address cannot be repaired by retrying.
+                // Retire only this message so the next due recipient can proceed.
+                status = "failed";
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested &&
                 ex is System.Net.Mail.SmtpException or OperationCanceledException or System.Security.Cryptography.CryptographicException)
             {
                 status = attempts >= 5 ? "failed" : "queued";

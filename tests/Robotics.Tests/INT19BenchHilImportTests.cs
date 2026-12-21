@@ -42,12 +42,29 @@ public sealed class INT19BenchHilImportTests
     }
 
     [Theory]
+    [InlineData("bench","10.00000000000000000000000000001")]
+    [InlineData("hil","-1e-40")]
+    [InlineData("hil","7.92281625142643375935439503351")]
+    public void Physical_values_that_round_during_conversion_cannot_be_accepted(string kind,string value)
+    {
+        var m=Manifest(kind,Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),"EXACT");
+        var json=Encoding.UTF8.GetString(Bytes(m));
+        ImportResultManifest Report(string number)=>new(Convert.ToBase64String(Encoding.UTF8.GetBytes(
+            json.Replace("\"observed\":5","\"observed\":"+number))));
+        Assert.Throws<ArgumentException>(()=>ExternalResultRules.Parse(Report(value),DateTimeOffset.UtcNow));
+        Assert.Equal("pass",ExternalResultRules.Parse(Report("5.00e-1"),DateTimeOffset.UtcNow).Record.Data.Outcome);
+        Assert.Equal("pass",ExternalResultRules.Parse(Report("1e-28"),DateTimeOffset.UtcNow).Record.Data.Outcome);
+    }
+
+    [Theory]
+    [InlineData("site")]
     [InlineData("bench")]
     [InlineData("hil")]
     public async Task Import_retains_bytes_binds_reviewed_exact_case_atomically_and_requires_independent_review(string kind)
     {
         await using var f=await Fixture.CreateAsync();
-        var asset=await f.Asset(await f.Site("PHYSICAL"),"PHYSICAL");
+        var site=await f.Site("PHYSICAL");
+        var asset=await f.Asset(site,"PHYSICAL");
         var profile=await Read(await f.H.Client.PostAsJsonAsync("/api/v1/equipment-profiles",new{assetId=asset,revision=1,name="Fixture",manufacturer="Maker",model="Model",documentReference="DOC"}));
         var profileId=profile.GetProperty("id").GetGuid();
         var approved=await Read(await f.H.Client.PostAsJsonAsync("/api/v1/equipment-profiles/"+profileId+"/approve",new{version=profile.GetProperty("version").GetGuid(),approvalReference="REFERENCE"}));
@@ -63,10 +80,16 @@ public sealed class INT19BenchHilImportTests
         var reviewed=await Read(await reviewer.PostAsJsonAsync("/api/v1/engineering/test-case/"+caseId+"/review",new{version=draft.GetProperty("version").GetGuid(),reviewReference="CASE-REVIEW"}));
         var m=Manifest(kind,projectId,project.GetProperty("version").GetGuid(),revision,caseId,reviewed.GetProperty("version").GetGuid(),"RUN");
         const string import="/api/v1/engineering/validation/import-result";
+        if(kind=="site")
+        {
+            Assert.Equal(HttpStatusCode.BadRequest,(await f.H.Client.PostAsJsonAsync(import,Request(m))).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict,(await f.H.Client.PostAsJsonAsync(import,Request(m with{SiteId=Guid.NewGuid()}))).StatusCode);
+            m=m with {SiteId=site};
+        }
         Assert.Equal(HttpStatusCode.Unauthorized,(await f.H.Anonymous.PostAsJsonAsync(import,Request(m))).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict,(await f.H.Client.PostAsJsonAsync(import,Request(m with{TestCaseVersion=Guid.NewGuid()}))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound,(await f.H.Client.PostAsJsonAsync(import,Request(m with{ProjectVersion=Guid.NewGuid()}))).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict,(await f.H.Client.PostAsJsonAsync(import,Request(m with{ResultKind=kind=="bench"?"hil":"bench"}))).StatusCode);
+        if(kind!="site")Assert.Equal(HttpStatusCode.Conflict,(await f.H.Client.PostAsJsonAsync(import,Request(m with{ResultKind=kind=="bench"?"hil":"bench"}))).StatusCode);
         // Same code succeeds after failed imports, demonstrating transactional rollback.
         var saved=await Read(await f.H.Client.PostAsJsonAsync(import,Request(m)));
         var path="/api/v1/engineering/validation/"+saved.GetProperty("id").GetGuid();

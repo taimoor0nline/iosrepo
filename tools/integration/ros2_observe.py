@@ -5,15 +5,44 @@ import argparse
 import datetime as dt
 import re
 import sys
+import time
 
 from observation import envelope
+
+
+def watch(process, unit, source_kind, timeout, clock=time.monotonic):
+    last = clock()
+
+    def observed(message):
+        nonlocal last
+        try:
+            # Float64 does not carry source timestamps or quality.
+            sample = envelope(message.data, unit, "uncertain",
+                              dt.datetime.now(dt.timezone.utc), source_kind)
+        except ValueError:
+            print("Rejected invalid observation", file=sys.stderr)
+            return
+        last = clock()
+        print(sample, flush=True)
+
+    while True:
+        remaining = last + timeout - clock()
+        if remaining <= 0:
+            raise TimeoutError("No valid ROS scalar within the approved interval")
+        process(observed, remaining)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--topic", required=True, help="Exact approved absolute ROS topic")
     parser.add_argument("--unit", required=True, help="Unit from the approved mapping")
+    parser.add_argument("--source-kind", choices=("fixture", "measured"), default="fixture",
+                        help="Use measured only on an approved physical source")
+    parser.add_argument("--timeout", type=int, default=30,
+                        help="Stop after this many seconds without valid data (1-3600)")
     args = parser.parse_args()
+    if not 1 <= args.timeout <= 3600:
+        parser.error("Use a bounded observation timeout")
     if len(args.topic) > 256 or not re.fullmatch(r"/[A-Za-z_][A-Za-z0-9_]*(/[A-Za-z_][A-Za-z0-9_]*)*", args.topic):
         parser.error("Use an exact absolute topic name")
     # Validate configuration before starting the subscriber.
@@ -27,20 +56,21 @@ def main():
     node = Node("axonforge_scalar_observer", enable_rosout=False,
                 start_parameter_services=False)
 
-    def observed(message):
-        try:
-            # Float64 has no source timestamp or quality; receipt time and
-            # uncertain are explicit, never upgraded to a verified good sample.
-            print(envelope(message.data, args.unit, "uncertain",
-                           dt.datetime.now(dt.timezone.utc)), flush=True)
-        except ValueError:
-            print("Rejected non-finite observation", file=sys.stderr)
+    subscription = None
+
+    def process(receive, remaining):
+        nonlocal subscription
+        if subscription is None:
+            subscription = node.create_subscription(Float64, args.topic, receive, QoSProfile(
+                depth=1, reliability=ReliabilityPolicy.BEST_EFFORT,
+                durability=DurabilityPolicy.VOLATILE))
+        rclpy.spin_once(node, timeout_sec=remaining)
 
     try:
-        node.create_subscription(Float64, args.topic, observed, QoSProfile(
-            depth=1, reliability=ReliabilityPolicy.BEST_EFFORT,
-            durability=DurabilityPolicy.VOLATILE))
-        rclpy.spin(node)
+        watch(process, args.unit, args.source_kind, args.timeout)
+    except TimeoutError as error:
+        print(str(error), file=sys.stderr)
+        return 1
     except KeyboardInterrupt:
         pass
     finally:
@@ -50,4 +80,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

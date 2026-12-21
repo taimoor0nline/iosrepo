@@ -23,8 +23,8 @@ public sealed class CorePlatformIdentity(HttpClient client,NpgsqlDataSource sour
             using var request=new HttpRequestMessage(HttpMethod.Post,"api/v1/service-identity/introspect");
             request.Headers.Add("X-API-Key",key);
             using var response=await client.SendAsync(request,HttpCompletionOption.ResponseContentRead,ct);
-            if(!response.IsSuccessStatusCode) return null;
-            verified=await response.Content.ReadFromJsonAsync<Verification>(cancellationToken:ct);
+            if(response.StatusCode!=System.Net.HttpStatusCode.OK) return null;
+            verified=await response.Content.ReadFromJsonAsync<Verification>(CorePlatformJson.Options,ct);
         }
         catch(HttpRequestException){return null;}
         catch(JsonException){return null;}

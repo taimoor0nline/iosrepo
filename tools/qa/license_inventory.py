@@ -25,19 +25,29 @@ def inventory(metadata, emit):
         labels.add(label.casefold())
         # Only license/notice filenames and explicit package license_file.
         paths = {f for f in root.rglob("*") if NOTICE.fullmatch(f.name) and f.is_file() and not f.is_symlink()}
+        declared = None
         if p.get("license_file"):
-            paths.add(root / p["license_file"])
+            path = root / p["license_file"]
+            declared = path.resolve()
+            if not declared.is_relative_to(root) or path.is_symlink() or not declared.is_file():
+                raise ValueError("Declared Cargo license file is unavailable or unsafe")
+            paths.add(declared)
         entries = []
+        names = set()
         for path in sorted(paths):
             real = path.resolve()
             if not real.is_relative_to(root) or path.is_symlink() or not real.is_file():
                 continue
             relative = real.relative_to(root).as_posix()
-            if "\\" in relative or ":" in relative or not relative.isprintable():
+            if ("\\" in relative or ":" in relative or not relative.isprintable()
+                    or relative.casefold() in names):
                 raise ValueError("Unsafe notice path")
+            names.add(relative.casefold())
             with real.open("rb") as notice:
                 content = notice.read(MAX_FILE + 1)
             if not content:
+                if real == declared:
+                    raise ValueError("Declared Cargo license file is empty")
                 continue
             if len(content) > MAX_FILE:
                 raise ValueError("Notice file exceeds collection limit")

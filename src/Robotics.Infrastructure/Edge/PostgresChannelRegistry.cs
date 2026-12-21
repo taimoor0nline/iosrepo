@@ -88,7 +88,7 @@ public sealed class PostgresChannelRegistry(NpgsqlDataSource source, RegistryDbC
             Scope(count,actor.Scope);count.Parameters.AddWithValue("gateway",r.GatewayId);
             if(Convert.ToInt64(await count.ExecuteScalarAsync(ct))>=200)throw new ArgumentException("Gateway channel limit reached.");
             // Explicit profile compatibility and source revision, not copied OEM register addresses or authorization.
-            await using var cmd=new NpgsqlCommand("""
+            await using var cmd=new NpgsqlCommand($"""
               INSERT INTO observation_channels(id,organization_id,workspace_id,site_id,asset_id,gateway_id,code,name,protocol,source_ref,unit,source_kind,min_interval_seconds,lifecycle,
                 created_by,created_at,updated_by,updated_at,version,template_channel_id,template_channel_revision,
                 template_source_profile_id,template_source_profile_revision,template_target_profile_id,template_target_profile_revision,template_compatibility_reference)
@@ -100,6 +100,8 @@ public sealed class PostgresChannelRegistry(NpgsqlDataSource source, RegistryDbC
               JOIN assets a ON (tp.organization_id,tp.workspace_id,tp.asset_id)=(a.organization_id,a.workspace_id,a.id)
               JOIN edges g ON (a.organization_id,a.workspace_id,a.site_id)=(g.organization_id,g.workspace_id,g.site_id)
               WHERE ch.organization_id=@org AND ch.workspace_id=@work AND ch.id=@source AND ch.lifecycle='approved' AND ch.version=@expected
+                AND {DeviceAccess.EligibleMapping}
+                AND (ch.template_target_profile_id IS NULL OR (sp.id,sp.approved_revision)=(ch.template_target_profile_id,ch.template_target_profile_revision))
                 AND sp.id=@sp AND sp.lifecycle='approved' AND tp.id=@tp AND tp.lifecycle='approved' AND a.id<>ch.asset_id AND a.status<>2 AND g.id=@gateway
               """,c,tx);
             IdentityWrite.Bind(cmd,actor,id,now,next);cmd.Parameters.AddWithValue("source",sourceId);cmd.Parameters.AddWithValue("expected",r.Version);
@@ -122,13 +124,21 @@ public sealed class PostgresChannelRegistry(NpgsqlDataSource source, RegistryDbC
             await using var cmd=new NpgsqlCommand(approval is null ? """
                 UPDATE observation_channels SET lifecycle='retired',updated_by=@actor,updated_at=@now,version=@next
                 WHERE organization_id=@org AND workspace_id=@work AND id=@id AND version=@expected AND lifecycle<>'retired'
-                """ : """
-                UPDATE observation_channels SET lifecycle='approved',approved_revision=@next,approval_reference=@approval,
+                """ : $"""
+                UPDATE observation_channels ch SET lifecycle='approved',approved_revision=@next,approval_reference=@approval,
                     updated_by=@actor,updated_at=@now,version=@next
                 WHERE organization_id=@org AND workspace_id=@work AND id=@id AND version=@expected AND lifecycle='draft'
-                  AND (template_target_profile_id IS NULL OR EXISTS(SELECT 1 FROM equipment_profiles p
-                    WHERE (p.organization_id,p.workspace_id,p.id,p.approved_revision)=(observation_channels.organization_id,observation_channels.workspace_id,template_target_profile_id,template_target_profile_revision)
-                    AND p.lifecycle='approved'))
+                  AND {DeviceAccess.EligibleMapping}
+                  AND (ch.template_channel_id IS NULL OR EXISTS (
+                    SELECT 1 FROM observation_channels original JOIN equipment_profiles sp
+                      ON (sp.organization_id,sp.workspace_id,sp.asset_id)=(original.organization_id,original.workspace_id,original.asset_id)
+                    WHERE (original.organization_id,original.workspace_id,original.id,original.approved_revision)
+                      = (ch.organization_id,ch.workspace_id,ch.template_channel_id,ch.template_channel_revision)
+                      AND original.lifecycle='approved' AND sp.lifecycle='approved'
+                      AND (sp.id,sp.approved_revision)=(ch.template_source_profile_id,ch.template_source_profile_revision)
+                      AND (original.template_target_profile_id IS NULL OR
+                        (original.template_target_profile_id,original.template_target_profile_revision)=(sp.id,sp.approved_revision))
+                  ))
                 """,c,tx);
             IdentityWrite.Bind(cmd,actor,id,now,next); cmd.Parameters.AddWithValue("expected",expected);
             if(approval is not null) cmd.Parameters.AddWithValue("approval",approval);
@@ -148,10 +158,10 @@ public sealed class PostgresChannelRegistry(NpgsqlDataSource source, RegistryDbC
         await using var tx=await conn.BeginTransactionAsync(ct);
         var identity=await DeviceAccess.AuthenticateAsync(conn,tx,token,ct);
         if(identity is null) return null;
-        await using var cmd=new NpgsqlCommand("""
+        await using var cmd=new NpgsqlCommand($"""
             SELECT id,asset_id,code,protocol,source_ref,unit,source_kind,min_interval_seconds,approved_revision
-            FROM observation_channels WHERE organization_id=@org AND workspace_id=@work AND gateway_id=@gateway AND site_id=@site
-            AND lifecycle='approved' ORDER BY code,id
+            FROM observation_channels ch WHERE organization_id=@org AND workspace_id=@work AND gateway_id=@gateway AND site_id=@site
+            AND lifecycle='approved' AND {DeviceAccess.EligibleMapping} ORDER BY code,id
             """,conn,tx);
         DeviceAccess.Bind(cmd,identity);
         var result=new List<DeviceChannel>();

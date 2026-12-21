@@ -41,7 +41,8 @@ def validate_config(config):
             or parsed.port is None or parsed.port < 1):
         raise ValueError("Use an explicit OPC UA IP and port without credentials")
     ip = ipaddress.ip_address(parsed.hostname)
-    if ip.is_unspecified or ip.is_multicast or ip == ipaddress.ip_address("255.255.255.255"):
+    if (ip.is_unspecified or ip.is_multicast or getattr(ip, "ipv4_mapped", None) is not None
+            or ip == ipaddress.ip_address("255.255.255.255")):
         raise ValueError("Invalid equipment address")
     if config["sourceKind"] == "fixture":
         if not ip.is_loopback:
@@ -80,7 +81,7 @@ def namespace_index(namespaces, expected):
     return matches[0]
 
 
-def normalize_value(data, config, received):
+def normalize_value(data, config, received, previous_source=None):
     # Only explicit scalar numerical variants with a good OPC UA status are
     # usable. Do not relabel good status as verified measurement quality.
     if (data is None or data.StatusCode is None or not data.StatusCode.is_good()
@@ -91,12 +92,19 @@ def normalize_value(data, config, received):
     if (type(raw) not in (int, float) or (type(raw) is int and abs(raw) > 2**53) or not math.isfinite(raw)):
         raise ValueError("Non-finite or lossy numerical value")
     source = data.SourceTimestamp
+    if source is None and config["sourceKind"] == "measured":
+        raise ValueError("A measured node requires a source timestamp")
     if source is not None:
         if (not isinstance(source, dt.datetime) or source.utcoffset() != dt.timedelta(0)
                 or source > received + dt.timedelta(seconds=1)
                 or source < received - dt.timedelta(seconds=config["maxSourceAgeSeconds"])):
             raise ValueError("Stale or invalid source timestamp")
-    return envelope(raw, config["unit"], "uncertain", received)
+        if previous_source is not None:
+            if source < previous_source:
+                raise ValueError("Source timestamp moved backwards")
+            if source == previous_source:
+                return None
+    return envelope(raw, config["unit"], "uncertain", received, config["sourceKind"])
 
 
 def check_certificate(certificate, application_uri, ip=None):
@@ -179,11 +187,15 @@ async def observe(config, emit, continuous=False):
         namespaces = await asyncio.wait_for(client.get_namespace_array(), 5)
         index = namespace_index(namespaces, config["namespaceUri"])
         node = client.get_node(ua.NodeId(config["identifier"], index))
+        previous_source = None
         while True:
             # The documented node's Value attribute is the only equipment read.
             # No browse/scan, writes, method calls, or subscriptions are exposed.
             data = await asyncio.wait_for(node.read_data_value(raise_on_bad_status=False), 5)
-            emit(normalize_value(data, config, dt.datetime.now(dt.timezone.utc)))
+            payload = normalize_value(data, config, dt.datetime.now(dt.timezone.utc), previous_source)
+            if payload is not None:
+                emit(payload)
+                previous_source = data.SourceTimestamp
             if not continuous:
                 break
             await asyncio.sleep(config["minIntervalSeconds"])

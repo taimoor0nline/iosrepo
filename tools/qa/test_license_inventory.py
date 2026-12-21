@@ -57,3 +57,23 @@ class NoticeTests(unittest.TestCase):
         with zipfile.ZipFile(self.output) as z:
             self.assertEqual(z.namelist(), ["inventory.json"])
             self.assertEqual(json.loads(z.read("inventory.json"))["missingNoticeFiles"], 1)
+
+    def test_declared_license_file_cannot_be_silently_omitted(self):
+        (self.root.parent / "outside").write_bytes(b"External bytes")
+        (self.root / "empty").touch()
+        (self.root / "linked").symlink_to(self.root / "LICENSE-MIT")
+        for path in ["empty", "missing", "../outside", "linked"]:
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                collect({"packages": [dict(self.package, license_file=path)]}, self.output)
+            self.assertFalse(self.output.exists())
+        self.package["license_file"] = "LICENSE-MIT"
+        self.assertEqual(collect(self.metadata, self.output), 1)
+        self.assertEqual(verify(self.metadata, self.output), 1)
+
+    def test_reject_case_collisions_for_portable_bundles(self):
+        (self.root / "license-mit").write_bytes(b"Other text")
+        if len(list(self.root.iterdir())) < 2:
+            self.skipTest("case-insensitive filesystem")
+        with self.assertRaises(ValueError):
+            collect(self.metadata, self.output)
+        self.assertFalse(self.output.exists())

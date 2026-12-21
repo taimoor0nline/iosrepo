@@ -29,7 +29,12 @@ One workspace has ten synthetic readings including one good sample. The other
 has none. A separate test temporarily disables new connections to its own
 disposable database. It checks that liveness stays available, readiness returns
 503, protected reads return no rows and the original session can read again
-when the database accepts connections.
+when the database accepts connections. A separate upgrade test rolls back
+one migration and verifies the readiness endpoint returns 503 until the
+migration is restored. The API checks the migration IDs required by the
+running binary within a three-second database deadline. This permits a
+rolling upgrade when the database already has additional migrations.
+Readiness alone cannot detect every form of schema or data damage.
 
 The disposable Compose smoke harness runs `tests/deploy/qa_load.py` against
 two synthetic organizations with 120 and 40 assets. Each has one project and a

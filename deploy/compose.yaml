@@ -55,13 +55,13 @@ services:
       dockerfile: deploy/Dockerfile.api
     environment:
       ASPNETCORE_ENVIRONMENT: Production
-      AXONFORGE_REGISTRY_CONNECTION_FILE: /run/secrets/registry_connection
+      AXONFORGE_REGISTRY_CONNECTION_FILE: /run/secrets/runtime_registry_connection
       ROBOTICS_ENGINE_URL: http://engine:5081
       AXONFORGE_TRUSTED_PROXY_IP: ${AXONFORGE_TRUSTED_PROXY_IP:-}
       Edge__Enabled: "false"
       Email__Enabled: "false"
     secrets:
-      - registry_connection
+      - runtime_registry_connection
     networks: [registry, engine, application]
     ports:
       - "127.0.0.1:5080:8080"
@@ -105,3 +105,6 @@ secrets:
     file: ${AXONFORGE_DB_PASSWORD_FILE:?Set the private database password file path}
   registry_connection:
     file: ${AXONFORGE_REGISTRY_CONNECTION_HOST_FILE:?Set the private database connection file path}
+  runtime_registry_connection:
+    # Existing deployments can migrate to a separate login without renaming their owner secret.
+    file: ${AXONFORGE_RUNTIME_CONNECTION_HOST_FILE:-${AXONFORGE_REGISTRY_CONNECTION_HOST_FILE:?Set the private database connection file path}}
