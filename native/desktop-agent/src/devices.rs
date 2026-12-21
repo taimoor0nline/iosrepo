@@ -36,7 +36,7 @@ fn interface_key(prefix: &str, components: &[u16]) -> String {
     value
 }
 
-fn controller_kind(page: u16, usage: u16) -> Option<&'static str> {
+pub(crate) fn controller_kind(page: u16, usage: u16) -> Option<&'static str> {
     match (page, usage) {
         (1, 4) => Some("joystick"),
         (1, 5) => Some("gamepad"),
@@ -45,7 +45,7 @@ fn controller_kind(page: u16, usage: u16) -> Option<&'static str> {
     }
 }
 
-fn hid_transport(bus: BusType) -> &'static str {
+pub(crate) fn hid_transport(bus: BusType) -> &'static str {
     match bus {
         BusType::Usb => "USB",
         BusType::Bluetooth => "Bluetooth",
