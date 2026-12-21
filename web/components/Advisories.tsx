@@ -99,7 +99,7 @@ const initial = {
   severity: "notice",
 };
 export default function Advisories({ events = false }: { events?: boolean }) {
-  const manage = useIdentity().permissions.includes("identity.manage");
+  const manage = useIdentity().permissions.includes("advisory.manage");
   const [action, setAction] = useState<
       "create" | "view" | "retire" | "acknowledge" | "notify-self" | null
     >(null),
@@ -238,7 +238,7 @@ export default function Advisories({ events = false }: { events?: boolean }) {
           />
         </Field>
         <Lookup
-          endpoint="channels"
+          endpoint="advisories/approved-channels"
           status="approved"
           showUnit
           label="Approved observation channel"

@@ -30,7 +30,7 @@ public static class EquipmentProfileEndpoints
             Results.Ok(await registry.ReadAsync(VerifiedSession(ctx),id,ct)));
         group.MapGet("/{id:guid}/oem/export",async(Guid id,HttpContext ctx,IOemRegistry registry,CancellationToken ct)=>
             Results.Ok(await registry.ExportAsync(VerifiedSession(ctx),id,ct)));
-        var admin=group.MapGroup("").RequireAuthorization(Permissions.IdentityManage);
+        var admin=group.MapGroup("").RequireAuthorization(Permissions.EngineeringManage);
         admin.MapPost("/{id:guid}/oem",async(Guid id,OemChange change,HttpContext ctx,IOemRegistry registry,CancellationToken ct)=>
             Results.Ok(await registry.ChangeAsync(VerifiedSession(ctx),id,change,ct)))
             .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(256*1024));

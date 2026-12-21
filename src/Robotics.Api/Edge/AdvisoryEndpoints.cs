@@ -16,7 +16,17 @@ public static class AdvisoryEndpoints
         }
         group.MapGet("/rules",async(HttpContext ctx,IAdvisoryMonitoring records,CancellationToken ct)=>Results.Ok(await records.RulesAsync(VerifiedSession(ctx).Scope,Filters(ctx),ct)));
         group.MapGet("/events",async(HttpContext ctx,IAdvisoryMonitoring records,CancellationToken ct)=>Results.Ok(await records.EventsAsync(VerifiedSession(ctx).Scope,Filters(ctx),ct)));
-        var admin=group.MapGroup("").RequireAuthorization(Permissions.IdentityManage);
+        var admin=group.MapGroup("").RequireAuthorization(Permissions.AdvisoryManage);
+        admin.MapGet("/approved-channels", async (HttpContext ctx, IChannelRegistry channels, CancellationToken ct) =>
+        {
+            // Only approved choices are needed here. Gateway configuration stays in channel administration.
+            var query = ProtectedRegistryEndpoints.RequestFrom(ctx.Request.Query).ParseCommon();
+            var page = await channels.ListAsync(VerifiedSession(ctx).Scope, new(query, "code", "approved"), ct);
+            return Results.Ok(new {
+                Items = page.Items.Select(x => new { x.Id, x.Code, x.Name, x.Unit }),
+                page.Page, page.PageSize, page.TotalCount, UnfilteredCount = page.TotalCount
+            });
+        });
         admin.MapPost("/rules",async(CreateAdvisoryRule r,HttpContext ctx,IAdvisoryMonitoring records,CancellationToken ct)=>{
             var row=await records.CreateAsync(VerifiedSession(ctx),r,ct);return Results.Ok(row);
         });

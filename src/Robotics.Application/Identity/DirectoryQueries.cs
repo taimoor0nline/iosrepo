@@ -20,7 +20,7 @@ public interface IDirectoryEntry
 
 public sealed record UserDirectoryEntry(Guid Id, string Username, string DisplayName, bool Enabled,
     Guid RoleId, string RoleName, Guid CreatedBy, DateTimeOffset CreatedAt, Guid UpdatedBy,
-    DateTimeOffset UpdatedAt, Guid Version) : IDirectoryEntry;
+    DateTimeOffset UpdatedAt, Guid Version, Guid[] AdditionalRoleIds, string[] AdditionalRoleNames) : IDirectoryEntry;
 
 public sealed record RoleDirectoryEntry(Guid Id, string Name, string[] Permissions, Guid CreatedBy,
     DateTimeOffset CreatedAt, Guid UpdatedBy, DateTimeOffset UpdatedAt, Guid Version) : IDirectoryEntry;
@@ -37,7 +37,7 @@ public interface IDirectoryQueries
     Task<RoleDirectoryEntry?> RoleAsync(RecordScope scope, Guid id, CancellationToken ct);
 }
 
-public sealed record DirectoryFilters(ListQuery Query, string? SortBy, string? Status)
+public sealed partial record DirectoryFilters(ListQuery Query, string? SortBy, string? Status)
 {
     public IOrderedQueryable<UserDirectoryEntry> Accounts(IQueryable<UserDirectoryEntry> scoped)
     {
@@ -54,7 +54,8 @@ public sealed record DirectoryFilters(ListQuery Query, string? SortBy, string? S
         }
         if (Query.Search?.ToLowerInvariant() is { } search)
             rows = rows.Where(x => x.Username.ToLower().Contains(search) ||
-                x.DisplayName.ToLower().Contains(search) || x.RoleName.ToLower().Contains(search));
+                x.DisplayName.ToLower().Contains(search) || x.RoleName.ToLower().Contains(search) ||
+                x.AdditionalRoleNames.Any(role => role.ToLower().Contains(search)));
         return SortBy switch
         {
             null or "username" => Sort(rows, x => x.Username),

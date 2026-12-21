@@ -13,7 +13,8 @@ import {
   ErrorState,
   IconButton,
 } from "./Ui";
-import { MutationForm, RecordDetails } from "./Forms";
+import { MutationForm, PageMutationForm, RecordDetails } from "./Forms";
+import { SiteAssetPicker } from "./SiteAssetPicker";
 
 export const catalog = {
   teams: { title: "Teams" },
@@ -32,16 +33,16 @@ export const catalog = {
     account: true,
   },
   "partner-accounts": {
-    title: "Partner accounts",
+    title: "Restricted accounts",
     parent: "partners",
     parentLabel: "Service partner",
     account: true,
     permanent: true,
   },
   "partner-sites": {
-    title: "Partner site grants",
+    title: "Site and asset grants",
     parent: "partner-accounts",
-    parentLabel: "Partner account",
+    parentLabel: "Restricted account",
     site: true,
   },
   "core-bindings": {
@@ -67,6 +68,7 @@ type Row = Audited & {
   parentName?: string | null;
   accountId?: string | null;
   siteId?: string | null;
+  assetIds?: string[] | null;
 };
 type Context = {
   organizationId: string;
@@ -282,6 +284,7 @@ export function Lookup({
         id: string;
         name?: string;
         displayName?: string;
+        username?: string;
         code?: string;
         parentName?: string | null;
         unit?: string;
@@ -339,6 +342,12 @@ export function Lookup({
           {rows.map((r) => (
             <option key={r.id} value={r.id}>
               {r.displayName || r.name || r.id}
+              {endpoint === "identity/users" && r.username
+                ? " (" + r.username + ")"
+                : ""}
+              {endpoint === "workspace/partner-accounts" && r.code
+                ? " (" + r.code + ")"
+                : ""}
               {r.parentName
                 ? " — " + r.parentName
                 : r.code
@@ -353,6 +362,107 @@ export function Lookup({
     </div>
   );
 }
+function grantSummary(row: Row) {
+  if (!row.assetIds) return "All current and future assets";
+  if (!row.assetIds.length) return "No assets";
+  return row.assetIds.length === 1
+    ? "1 selected asset"
+    : row.assetIds.length + " selected assets";
+}
+
+function SiteGrantEditor({
+  row,
+  close,
+  done,
+}: {
+  row?: Row;
+  close: () => void;
+  done: () => void;
+}) {
+  const [parentId, setParent] = useState(row?.parentId || "");
+  const [siteId, setSite] = useState(row?.siteId || "");
+  const [restricted, setRestricted] = useState(!row || row.assetIds != null);
+  const [assets, setAssets] = useState<string[]>(row?.assetIds || []);
+  return (
+    <PageMutationForm
+      title={row ? "Edit site and asset grant" : "Create site and asset grant"}
+      close={close}
+      save={async () => {
+        await api(
+          "workspace/partner-sites" + (row ? "/" + row.id : ""),
+          row ? "PUT" : "POST",
+          {
+            parentId,
+            siteId,
+            version: row?.version,
+            restrictAssets: restricted,
+            assetIds: restricted ? assets : null,
+          },
+        );
+        done();
+      }}
+    >
+      {row ? (
+        <div className="md:col-span-2">
+          <Details
+            values={[
+              ["Restricted account", row.parentName || "—"],
+              ["Site", row.name + " (" + row.code + ")"],
+            ]}
+          />
+        </div>
+      ) : (
+        <>
+          <Lookup
+            endpoint="workspace/partner-accounts"
+            label="Restricted account"
+            value={parentId}
+            change={setParent}
+          />
+          <Lookup
+            endpoint="workspace/sites"
+            label="Site"
+            value={siteId}
+            change={(id) => {
+              setSite(id);
+              setAssets([]);
+              setRestricted(true);
+            }}
+          />
+        </>
+      )}
+      <div className="md:col-span-2">
+        <Field label="Asset access">
+          <select
+            aria-label="Asset access"
+            value={restricted ? "selected" : "all"}
+            onChange={(e) => setRestricted(e.target.value === "selected")}
+          >
+            <option value="selected">Only selected assets</option>
+            <option value="all">
+              All current and future assets at this site
+            </option>
+          </select>
+        </Field>
+      </div>
+      {restricted && siteId && (
+        <SiteAssetPicker
+          key={siteId}
+          site={siteId}
+          selected={assets}
+          change={setAssets}
+        />
+      )}
+      {!restricted && (
+        <p className="text-sm md:col-span-2">
+          This grants read access to every asset at the site, including any
+          added later.
+        </p>
+      )}
+    </PageMutationForm>
+  );
+}
+
 export function WorkspaceCatalog({ resource }: { resource: CatalogResource }) {
   const config: CatalogConfig = catalog[resource],
     endpoint = "workspace/" + resource;
@@ -378,13 +488,13 @@ export function WorkspaceCatalog({ resource }: { resource: CatalogResource }) {
     [name, setName] = useState(""),
     [parentId, setParent] = useState(""),
     [accountId, setAccount] = useState(""),
-    [siteId, setSite] = useState("");
+    [internal, setInternal] = useState(false);
   function open(kind: "create" | "edit" | "view" | "delete", row?: Row) {
     setCode(row?.code || "");
     setName(row?.name || "");
     setParent(row?.parentId || "");
     setAccount(row?.accountId || "");
-    setSite(row?.siteId || "");
+    setInternal(false);
     select({ kind, row });
   }
   function done() {
@@ -392,11 +502,15 @@ export function WorkspaceCatalog({ resource }: { resource: CatalogResource }) {
     setRevision((x) => x + 1);
   }
   const cols: Column<Row>[] = [
-    ...(!association || config.core
+    ...(!association || config.core || config.permanent || config.site
       ? [
           {
             key: "code",
-            label: config.core ? "Tenant public ID" : "Code",
+            label: config.core
+              ? "Tenant public ID"
+              : config.permanent
+                ? "Username"
+                : "Code",
             sort: true,
             cell: (x: Row) => x.code,
           },
@@ -420,15 +534,25 @@ export function WorkspaceCatalog({ resource }: { resource: CatalogResource }) {
             key: "parentName",
             label: config.core
               ? "Service account"
-              : config.parentLabel!.replace(" (optional)", ""),
+              : config.permanent
+                ? "Affiliation"
+                : config.parentLabel!.replace(" (optional)", ""),
             sort: true,
             cell: (x: Row) => x.parentName || "—",
           },
         ]
       : []),
+    ...(config.site
+      ? [{ key: "assetIds", label: "Asset access", cell: grantSummary }]
+      : []),
     ...auditColumns<Row>(),
   ];
   const row = selection?.row;
+  if (
+    config.site &&
+    (selection?.kind === "create" || selection?.kind === "edit")
+  )
+    return <SiteGrantEditor row={row} close={() => select(null)} done={done} />;
   return (
     <>
       <PageHeader
@@ -450,9 +574,9 @@ export function WorkspaceCatalog({ resource }: { resource: CatalogResource }) {
       )}
       {config.permanent && (
         <p className="text-sm text-muted mb-3">
-          Classifying a human account as a service partner permanently restricts
-          its access to explicitly granted sites. Disable or retire the user in
-          Users to stop access.
+          Internal staff and service partners listed here have read-only access
+          to assigned assets. Manage their access in Site and asset grants.
+          Disable or retire the user in Users to stop access.
         </p>
       )}
       <DataTable
@@ -465,7 +589,7 @@ export function WorkspaceCatalog({ resource }: { resource: CatalogResource }) {
             <IconButton label={"View " + x.name} click={() => open("view", x)}>
               <Eye size={16} />
             </IconButton>
-            {!association && (
+            {(!association || config.site) && (
               <IconButton
                 label={"Edit " + x.name}
                 click={() => open("edit", x)}
@@ -489,19 +613,30 @@ export function WorkspaceCatalog({ resource }: { resource: CatalogResource }) {
           <RecordDetails
             record={row}
             fields={[
-              ...(!association || config.core
+              ...(!association || config.core || config.permanent || config.site
                 ? [
-                    [config.core ? "Tenant public ID" : "Code", row.code] as [
-                      string,
-                      string,
-                    ],
+                    [
+                      config.core
+                        ? "Tenant public ID"
+                        : config.permanent
+                          ? "Username"
+                          : "Code",
+                      row.code,
+                    ] as [string, string],
                   ]
                 : []),
               [config.core ? "Key public ID" : "Name", row.name],
+              ...(config.site
+                ? [["Asset access", grantSummary(row)] as [string, string]]
+                : []),
               ...(config.parent || config.core
                 ? [
                     [
-                      config.core ? "Service account" : config.parentLabel!,
+                      config.core
+                        ? "Service account"
+                        : config.permanent
+                          ? "Affiliation"
+                          : config.parentLabel!,
                       row.parentName || "—",
                     ] as [string, string],
                   ]
@@ -523,7 +658,7 @@ export function WorkspaceCatalog({ resource }: { resource: CatalogResource }) {
               name: association ? undefined : name,
               parentId: parentId || null,
               accountId: accountId || null,
-              siteId: siteId || null,
+              internalAccount: config.permanent ? internal : undefined,
               version: row?.version,
               tenantPublicId: config.core ? code : undefined,
               keyPublicId: config.core ? name : undefined,
@@ -556,7 +691,29 @@ export function WorkspaceCatalog({ resource }: { resource: CatalogResource }) {
               </Field>
             </>
           )}
-          {config.parent && (
+          {config.permanent && (
+            <>
+              <p className="text-sm">
+                This permanently limits the user to read-only asset access and
+                removes other role privileges. Until you add a site grant, they
+                will see no assets.
+              </p>
+              <Field label="Account type">
+                <select
+                  aria-label="Account type"
+                  value={internal ? "staff" : "partner"}
+                  onChange={(e) => {
+                    setInternal(e.target.value === "staff");
+                    setParent("");
+                  }}
+                >
+                  <option value="partner">Service partner</option>
+                  <option value="staff">Internal staff</option>
+                </select>
+              </Field>
+            </>
+          )}
+          {config.parent && !internal && (
             <Lookup
               endpoint={"workspace/" + config.parent}
               label={config.parentLabel!}
@@ -572,14 +729,6 @@ export function WorkspaceCatalog({ resource }: { resource: CatalogResource }) {
               label={config.core ? "Service account" : "User"}
               value={accountId}
               change={setAccount}
-            />
-          )}
-          {config.site && (
-            <Lookup
-              endpoint="workspace/sites"
-              label="Site"
-              value={siteId}
-              change={setSite}
             />
           )}
         </MutationForm>

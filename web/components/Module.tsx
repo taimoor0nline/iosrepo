@@ -1,5 +1,7 @@
 "use client";
 import { useIdentity } from "./Shell";
+import OrganizationAdmin from "./OrganizationAdmin";
+import Invitations from "./Invitations";
 import Profile from "./Profile";
 import {
   WorkspaceContext,
@@ -34,6 +36,14 @@ export default function Module({
         Service credentials cannot access the administration interface.
       </p>
     );
+  if (module === "organizations" && me.platform)
+    return <OrganizationAdmin commercial={me.platform.commercial} />;
+  if (
+    module === "invitations" &&
+    !me.isPartner &&
+    me.permissions.includes("invitations.manage")
+  )
+    return <Invitations />;
   if (module === "profile") return <Profile />;
   if (
     module === "sessions" &&

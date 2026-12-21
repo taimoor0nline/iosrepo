@@ -7,9 +7,13 @@ public static class Permissions
     public const string RegistryRead = "registry.read";
     public const string IdentityManage = "identity.manage";
     public const string KinematicsUse = "kinematics.use";
+    public const string EngineeringManage = "engineering.manage";
+    public const string AdvisoryManage = "advisory.manage";
+    public const string InvitationManage = "invitations.manage";
 
     public static IReadOnlyList<string> All { get; } =
-        Array.AsReadOnly(new[] { RegistryRead, IdentityManage, KinematicsUse });
+        Array.AsReadOnly(new[] { RegistryRead, IdentityManage, KinematicsUse, EngineeringManage,
+            AdvisoryManage, InvitationManage });
 }
 
 public sealed record SessionPrincipal(Guid ActorId, Guid SessionId, RecordScope Scope, string DisplayName,

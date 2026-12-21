@@ -34,7 +34,7 @@ public sealed class PostgresRoleAdministration(NpgsqlDataSource source, TimeProv
         return writes.ExecuteAsync(actor, id, async (connection, tx, now, next) =>
         {
             var previous = await RequireRole(connection, tx, actor, id, request.Version, ct);
-            if (grants.Contains(Permissions.IdentityManage))
+            if (grants.Any(p => p is not (Permissions.RegistryRead or Permissions.KinematicsUse)))
             {
                 await using var service = new NpgsqlCommand("""
                     SELECT 1 FROM identity_accounts a JOIN actors p USING(organization_id,workspace_id,id)
@@ -52,15 +52,19 @@ public sealed class PostgresRoleAdministration(NpgsqlDataSource source, TimeProv
             update.Parameters.AddWithValue("name", name);
             update.Parameters.AddWithValue("grants", grants);
             await update.ExecuteNonQueryAsync(ct);
-            // Re-authenticate after a grant increase. An old reset token must not acquire new privileges.
-            if (grants.Except(previous).Any())
+            // Revoke credentials for both primary and supplemental assignments on permission changes.
+            if (!grants.ToHashSet(StringComparer.Ordinal).SetEquals(previous))
             {
                 await using var revoke = new NpgsqlCommand("""
-                    UPDATE identity_accounts SET recovery_hash=NULL,recovery_expires_at=NULL
-                        WHERE organization_id=@org AND workspace_id=@work AND role_id=@id;
-                    UPDATE identity_sessions s SET revoked_at=@now FROM identity_accounts a
-                        WHERE a.organization_id=@org AND a.workspace_id=@work AND a.role_id=@id
-                          AND (s.organization_id,s.workspace_id,s.account_id)=(a.organization_id,a.workspace_id,a.id)
+                    WITH affected AS (
+                        UPDATE identity_accounts a SET recovery_hash=NULL,recovery_expires_at=NULL
+                        WHERE a.organization_id=@org AND a.workspace_id=@work AND (a.role_id=@id OR EXISTS (
+                            SELECT 1 FROM identity_account_roles ar WHERE ar.role_id=@id AND
+                            (ar.organization_id,ar.workspace_id,ar.account_id)=(a.organization_id,a.workspace_id,a.id)))
+                        RETURNING a.organization_id,a.workspace_id,a.id
+                    )
+                    UPDATE identity_sessions s SET revoked_at=@now FROM affected a
+                        WHERE (s.organization_id,s.workspace_id,s.account_id)=(a.organization_id,a.workspace_id,a.id)
                           AND s.revoked_at IS NULL
                     """, connection, tx);
                 IdentityWrite.Bind(revoke, actor, id, now, next);

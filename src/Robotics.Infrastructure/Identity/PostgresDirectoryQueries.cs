@@ -55,10 +55,18 @@ public sealed class PostgresDirectoryQueries(RegistryDbContext db) : IDirectoryQ
             SELECT a.id AS "Id", a.username AS "Username", p.display_name AS "DisplayName",
                    a.enabled AS "Enabled", a.role_id AS "RoleId", r.name AS "RoleName",
                    a.created_by AS "CreatedBy", a.created_at AS "CreatedAt", a.updated_by AS "UpdatedBy",
-                   a.updated_at AS "UpdatedAt", a.version AS "Version"
+                   a.updated_at AS "UpdatedAt", a.version AS "Version",
+                   COALESCE(extra.ids, ARRAY[]::uuid[]) AS "AdditionalRoleIds",
+                   COALESCE(extra.names, ARRAY[]::text[]) AS "AdditionalRoleNames"
             FROM identity_accounts a
             JOIN actors p ON (p.organization_id, p.workspace_id, p.id) = (a.organization_id, a.workspace_id, a.id)
             JOIN identity_roles r ON (r.organization_id, r.workspace_id, r.id) = (a.organization_id, a.workspace_id, a.role_id)
+            LEFT JOIN LATERAL (
+                SELECT array_agg(er.id ORDER BY er.name) ids, array_agg(er.name::text ORDER BY er.name) names
+                FROM identity_account_roles ar JOIN identity_roles er
+                  ON (er.organization_id,er.workspace_id,er.id)=(ar.organization_id,ar.workspace_id,ar.role_id)
+                WHERE (ar.organization_id,ar.workspace_id,ar.account_id)=(a.organization_id,a.workspace_id,a.id)
+            ) extra ON true
             WHERE a.organization_id = @directory_org AND a.workspace_id = @directory_work
               AND p.kind = @directory_kind AND a.deleted_at IS NULL
             """, new NpgsqlParameter("directory_org", scope.OrganizationId),

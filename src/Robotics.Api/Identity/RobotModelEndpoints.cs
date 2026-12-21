@@ -14,6 +14,6 @@ public static class RobotModelEndpoints
         group.MapGet("/{id:guid}/structure",async(Guid id,HttpContext ctx,IRobotModels models,CancellationToken ct)=>{
             var row=await models.FindAsync(VerifiedSession(ctx).Scope,id,ct);return row is null?Results.NotFound():Results.Ok(row);
         });
-        group.MapPost("/{id:guid}/structure",async(Guid id,AttachUrdf r,HttpContext ctx,IRobotModels models,CancellationToken ct)=>Results.Ok(await models.AttachAsync(VerifiedSession(ctx),id,r,ct))).RequireAuthorization(Permissions.IdentityManage);
+        group.MapPost("/{id:guid}/structure",async(Guid id,AttachUrdf r,HttpContext ctx,IRobotModels models,CancellationToken ct)=>Results.Ok(await models.AttachAsync(VerifiedSession(ctx),id,r,ct))).RequireAuthorization(Permissions.EngineeringManage);
     }
 }

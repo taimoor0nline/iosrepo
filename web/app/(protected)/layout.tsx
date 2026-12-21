@@ -10,19 +10,21 @@ export default async function ProtectedLayout({
 }) {
   const token = (await cookies()).get("axonforge_session")?.value;
   if (!token) redirect("/login");
+  const base =
+    (process.env.AXONFORGE_API_URL || "http://127.0.0.1:5080").replace(
+      /\/$/,
+      "",
+    ) + "/api/v1/";
+  const request = (path: string) =>
+    fetch(base + path, {
+      headers: { Authorization: "Bearer " + token },
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(10000),
+    });
   let response: Response;
   try {
-    response = await fetch(
-      (process.env.AXONFORGE_API_URL || "http://127.0.0.1:5080").replace(
-        /\/$/,
-        "",
-      ) + "/api/v1/identity/me",
-      {
-        headers: { Authorization: "Bearer " + token },
-        cache: "no-store",
-        signal: AbortSignal.timeout(10000),
-      },
-    );
+    response = await request("identity/me");
   } catch {
     return (
       <main className="p-5" role="alert">
@@ -44,5 +46,20 @@ export default async function ProtectedLayout({
       </main>
     );
   const me: Me = await response.json();
-  return <Shell me={me}>{children}</Shell>;
+  let platform;
+  if (
+    !me.isService &&
+    !me.isPartner &&
+    me.permissions.includes("identity.manage")
+  ) {
+    try {
+      const access = await request("platform/access");
+      const flags = access.ok ? await access.json() : null;
+      if (flags?.canManage === true)
+        platform = { commercial: flags.commercial === true };
+    } catch {
+      // Only expose host controls on a positive decision from the API.
+    }
+  }
+  return <Shell me={{ ...me, platform }}>{children}</Shell>;
 }

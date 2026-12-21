@@ -119,9 +119,24 @@ test("connected administration workflows, grid filters, authorization and respon
   await page.getByRole("button", { name: "Apply", exact: true }).click();
   await expect(page.getByText("1 of 13 records")).toBeVisible();
   await page.getByRole("button", { name: /Filters/ }).click();
-  const today = new Date().toISOString().slice(0, 10);
-  await page.getByLabel("Created from").fill(today);
-  await page.getByLabel("Created to").fill(today);
+  // Match the grid's calendar day, including when the browser and UTC dates differ.
+  const fixture = await page.request.get(
+    "/api/backend/identity/users?search=fixture-user",
+  );
+  const createdDay = await page.evaluate(
+    (timestamp: string) => {
+      const date = new Date(timestamp);
+      const pad = (n: number) => String(n).padStart(2, "0");
+      return [
+        date.getFullYear(),
+        pad(date.getMonth() + 1),
+        pad(date.getDate()),
+      ].join("-");
+    },
+    (await fixture.json()).items[0].createdAt,
+  );
+  await page.getByLabel("Created from").fill(createdDay);
+  await page.getByLabel("Created to").fill(createdDay);
   await page.getByLabel("Search created by").fill("E2E");
   const administrator = await (
     await page.request.get("/api/backend/identity/me")
@@ -132,7 +147,16 @@ test("connected administration workflows, grid filters, authorization and respon
   });
   await creator.selectOption(administrator.actorId);
   await expect(creator).toHaveValue(administrator.actorId);
+  const filtered = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return (
+      url.pathname === "/api/backend/identity/users" &&
+      url.searchParams.has("createdFrom") &&
+      url.searchParams.get("createdBy") === administrator.actorId
+    );
+  });
   await page.getByRole("button", { name: "Apply", exact: true }).click();
+  expect((await filtered).status()).toBe(200);
   await expect(page.getByText("1 of 13 records")).toBeVisible();
   await page.getByRole("button", { name: "Edit Fixture User" }).click();
   await page

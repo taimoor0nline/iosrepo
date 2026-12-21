@@ -1,6 +1,6 @@
 # R05 organization and workspace delivery
 
-R05 retains workspace-local identity accounts, roles, and audit principals. Host administrators explicitly provision organization/workspace scopes and an initial administrator; an application administrator cannot grant itself access to another scope or create a tenant from an HTTP request. Workspaces sharing an organization still have separate accounts and credentials. This is deliberately not a cross-workspace SSO implementation.
+Local accounts, roles and audit principals belong to one workspace. Operators can provision scopes on the host or enable the [organization directory and workspace switcher](organization-access.md). Signing into another workspace requires an account there. Team membership alone grants no permissions.
 
 Workspace catalog: customers, sites, asset locations, teams, team memberships, service partners, permanently classified partner accounts and explicit partner site grants. Membership is organizational metadata; role assignment remains in the existing role/user administration. Partner accounts must have their effective rights clamped to registry reading and site grants scoped before counting/pagination. Removing the last grant gives an empty asset view, not broad workspace access.
 
@@ -28,16 +28,15 @@ values through the deployment's protected configuration:
 Remove bootstrap credentials from the running application's environment after provisioning.
 A previously provisioned organization retains its existing name. Migrated organizations
 and workspaces receive generated labels; administrators can rename their current workspace.
-There is currently no end-user workspace switcher, organization-name editor or federated
-human account. Team membership does not itself convey role permissions.
+See [local account linking](organization-access.md#int-27-switch-workspaces) and
+[federated session exchange](r05-federated-session-exchange.md) for other login paths.
 
 Use the Workspace administration area to manage customers, sites, site location definitions,
 teams, memberships, service partners and partner grants. Catalog changes use optimistic
 versions and audit records; cross-workspace relational references are rejected. A partner
 account is a permanently restricted account: it has read-only asset access to explicitly
 granted sites, no directory access, and no asset access once all grants are removed.
-Site location definitions are not yet assigned to individual assets; that linkage belongs
-to R09 asset lifecycle work.
+See [asset location assignment](r05-asset-location-assignment.md) for site location controls.
 
 ## Optional CorePlatform integration
 
@@ -83,3 +82,38 @@ acceptance.
 - Final full backend regression: 69/69 passed against disposable PostgreSQL (no skips).
 - SMTP regression: actual API and durable queue delivered both test and password recovery messages to a disposable STARTTLS fixture; delivery status committed and recovery token consumed once. No external SMTP provider or production credentials used.
 - GitHub CI subsequently passed and [PR #9](https://github.com/taimoor0nline/iosrepo/pull/9) merged into main as `75f880a75e23acafad73ea9f82119f446fb2c154`. Live external provider validation remains pending.
+
+## INT-29 restricted accounts and site access
+
+In **Restricted accounts**, choose a service partner or internal staff member.
+This permanently limits an existing human account to asset reads. The account
+must also have `registry.read` through its roles. The account starts with no
+visible assets. Classifying it invalidates workspace links and limits existing
+sessions, including sessions with supplemental administrator roles. Disable
+or retire a restricted account in **Users** when access ends.
+
+Use **Site and asset grants** to add one grant per account and site. New grants
+in the UI default to selected assets. Select at most 256 assets per grant, or
+explicitly allow every current and future asset at that site. Saving an empty
+selection hides all its assets. Deleting a grant revokes access to that site.
+Other site grants continue to apply. Asset list counts, filters, pagination
+and direct detail requests share the same restrictions. Equipment profiles,
+OEM data, observations, integrations and registry changes remain unavailable.
+
+The existing workspace API paths remain available under `/api/v1/workspace`.
+For a staff member, post `accountId` and `internalAccount: true` to
+`partner-accounts` without a service partner. For a partner, supply `accountId`
+and the partner's `parentId`. Both account types use the existing `isPartner`
+session flag for the read-only restriction.
+
+| Request | Behavior |
+| --- | --- |
+| `GET site-assets?siteId=…` | Search and page the site's asset choices. Requires both identity management and registry read permission. |
+| `POST partner-sites` | Send the restricted account record as `parentId`, the `siteId`, and `restrictAssets: true` with `assetIds`. Legacy requests omitting both asset fields retain whole-site access. |
+| `PUT partner-sites/{id}` | Send the unchanged parent and site, the current `version` and an explicit mode. Use `restrictAssets: false` without an asset list to restore whole-site access. |
+| `DELETE partner-sites/{id}?version=…` | Revoke this grant. The account remains restricted. |
+
+Apply migration `20261222000400_ScopedAssetAccess` before using these controls.
+Do not serve older API builds alongside restricted grants. Older readers only
+understand whole sites. The database downgrade refuses to discard active
+asset restrictions or internal staff classifications.

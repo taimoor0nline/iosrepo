@@ -57,6 +57,25 @@ start_api() {
   cat /tmp/axonforge-e2e-api.log >&2
   return 1
 }
+platform_spec=e2e/platform-admin.spec.ts
+switch_spec=e2e/workspace-switch.spec.ts
+configure_platform_fixture() {
+  # A separate home workspace keeps seat accounting independent of the other cohorts.
+  export AXONFORGE_BOOTSTRAP_ORG=55555555-5555-4555-8555-555555555555
+  export AXONFORGE_BOOTSTRAP_WORKSPACE=66666666-6666-4666-8666-666666666666
+  export AXONFORGE_BOOTSTRAP_USERNAME=host-admin
+  export AXONFORGE_BOOTSTRAP_DISPLAY_NAME="Host Administrator"
+  AXONFORGE_ORGANIZATION_NAME="Platform Host" AXONFORGE_WORKSPACE_NAME="Operations" \
+    AXONFORGE_BOOTSTRAP_PASSWORD="$AXONFORGE_E2E_PASSWORD" "${api[@]}" --provision-workspace || return 1
+  local pin
+  pin=$("${api[@]}" --platform-admin-pin) || return 1
+  [[ "$pin" =~ ^[a-f0-9-]{36}:[a-f0-9]{64}$ ]] || return 1
+  export PlatformAdministration__Administrators__0__OrganizationId="$AXONFORGE_BOOTSTRAP_ORG"
+  export PlatformAdministration__Administrators__0__WorkspaceId="$AXONFORGE_BOOTSTRAP_WORKSPACE"
+  export PlatformAdministration__Administrators__0__ActorId="${pin%:*}"
+  export PlatformAdministration__Administrators__0__CredentialStamp="${pin#*:}"
+  export Seats__DefaultLimit=3 AXONFORGE_E2E_PLATFORM=1
+}
 studio_spec=e2e/simvora-provider.spec.ts
 core_spec=e2e/coreplatform-provider.spec.ts
 configure_core_fixture() {
@@ -95,11 +114,12 @@ run_provider() (
 if (( $# )); then
   if [[ "$*" == *simvora-provider.spec.ts* ]]; then configure_studio_fixture
   elif [[ "$*" == *coreplatform-provider.spec.ts* ]]; then configure_core_fixture
+  elif [[ "$*" == *platform-admin.spec.ts* || "$*" == *workspace-switch.spec.ts* ]]; then configure_platform_fixture
   fi
   start_api
   npx playwright test "$@"
 else
-  mapfile -t specs < <(find e2e -maxdepth 1 -name '*.spec.ts' ! -path "$studio_spec" ! -path "$core_spec" -print | sort)
+  mapfile -t specs < <(find e2e -maxdepth 1 -name '*.spec.ts' ! -path "$studio_spec" ! -path "$core_spec" ! -path "$platform_spec" ! -path "$switch_spec" -print | sort)
   result=0
   for ((i=0; i<${#specs[@]}; i+=6)); do
     start_api
@@ -108,5 +128,6 @@ else
   done
   run_provider configure_studio_fixture --output=test-results/studio "$studio_spec" || result=1
   run_provider configure_core_fixture --output=test-results/core "$core_spec" || result=1
+  run_provider configure_platform_fixture --output=test-results/platform "$platform_spec" "$switch_spec" || result=1
   exit "$result"
 fi

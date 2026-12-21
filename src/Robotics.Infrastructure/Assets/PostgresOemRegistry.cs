@@ -13,7 +13,7 @@ namespace Robotics.Infrastructure.Assets;
 
 public sealed class PostgresOemRegistry(NpgsqlDataSource source,TimeProvider clock):IOemRegistry
 {
-    private readonly IdentityWrite writes=new(source,clock);
+    private readonly IdentityWrite writes=new(source,clock,Permissions.EngineeringManage);
     private sealed record Snapshot(OemRegistry Registry,long Change,int Revision);
 
     public async Task<OemRegistry> ReadAsync(SessionPrincipal actor,Guid profile,CancellationToken ct)
@@ -138,7 +138,7 @@ public sealed class PostgresOemRegistry(NpgsqlDataSource source,TimeProvider clo
                 default:if(history.Count<10)history.Add(item);break;
             }
         }
-        var actions=OemRules.Actions(available&&actor.HasPermission(Permissions.IdentityManage),actor.ActorId,draft,active);
+        var actions=OemRules.Actions(available&&actor.HasPermission(Permissions.EngineeringManage),actor.ActorId,draft,active);
         return new(new(profile,approval,manufacturer,model,version,active,draft,history.ToArray(),actions,
             available&&active is not null),change,revision);
     }

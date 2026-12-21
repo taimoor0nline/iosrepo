@@ -6,6 +6,18 @@ const namedCatalog = "(teams|customers|sites|locations|partners)";
 const engineering =
   "(project|component|bom|checklist|robot-model|firmware|validation|handover|test-case)";
 const routes: [string, RegExp][] = [
+  ["GET", /^platform\/(access|workspaces)$/],
+  ["POST", /^platform\/organizations$/],
+  ["POST", new RegExp("^platform/organizations/" + id + "/workspaces$")],
+  ["PUT", new RegExp("^platform/organizations/" + id + "$")],
+  ["GET", /^identity\/workspaces$/],
+  ["POST", /^identity\/workspaces\/(link|switch)$/],
+  ["DELETE", new RegExp("^identity/workspaces/" + id + "$")],
+  ["GET", /^identity\/invitations(\/options)?$/],
+  ["POST", /^identity\/invitations(\/accept)?$/],
+  ["POST", new RegExp("^identity/invitations/" + id + "/revoke$")],
+  ["GET", /^workspace\/site-assets$/],
+  ["PUT", new RegExp("^workspace/partner-sites/" + id + "$")],
   [
     "GET",
     new RegExp(
@@ -56,7 +68,7 @@ const routes: [string, RegExp][] = [
   ],
   ["POST", new RegExp("^telemetry-retention(/" + id + "/purge)?$")],
   ["PUT", new RegExp("^telemetry-retention/" + id + "(/schedule)?$")],
-  ["GET", /^advisories\/(rules|events)$/],
+  ["GET", /^advisories\/(rules|events|approved-channels)$/],
   [
     "POST",
     new RegExp(

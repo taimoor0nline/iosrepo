@@ -71,7 +71,7 @@ public static class RoboticsWebApp
                 context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit=120, Window=TimeSpan.FromMinutes(1), QueueLimit=0 }));
             // Anonymous entry points have separate budgets; recovery requests cannot exhaust the login bucket.
-            foreach(var lane in new[]{"public-recovery","federated-exchange","commercial-sync"})
+            foreach(var lane in new[]{"public-recovery","invitation-accept","federated-exchange","commercial-sync"})
                 options.AddPolicy(lane,context=>RateLimitPartition.GetFixedWindowLimiter(
                     context.Connection.RemoteIpAddress?.ToString()??"unknown",
                     _=>new FixedWindowRateLimiterOptions{PermitLimit=20,Window=TimeSpan.FromMinutes(1),QueueLimit=0}));
@@ -102,6 +102,10 @@ public static class RoboticsWebApp
             builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(registryConnection));
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddScoped<PostgresLocalIdentity>();
+            builder.Services.AddPlatformAdministration(builder.Configuration);
+            builder.Services.AddScoped<IWorkspaceAccess, PostgresWorkspaceAccess>();
+            builder.Services.AddScoped<IWorkspaceInvitations, PostgresWorkspaceInvitations>();
+            builder.Services.AddScoped<WorkspaceSeats>();
             builder.Services.AddScoped<IDirectoryQueries, PostgresDirectoryQueries>();
             builder.Services.AddScoped<IUserAdministration, PostgresUserAdministration>();
             builder.Services.AddScoped<IRoleAdministration, PostgresRoleAdministration>();
@@ -165,6 +169,8 @@ public static class RoboticsWebApp
             var commercial=builder.Configuration.GetSection("Commercial").Get<CommercialSettings>()??new CommercialSettings();
             var commercialOrigin=commercial.Validate(builder.Environment.IsDevelopment());
             builder.Services.AddSingleton(commercial);
+            builder.Services.AddSingleton((builder.Configuration.GetSection("Seats").Get<SeatSettings>()
+                ?? new SeatSettings()).Validated(commercial));
             builder.Services.AddScoped<CommercialCapturePolicy>();
             builder.Services.AddHttpClient<ICommercialStatus,CorePlatformCommercialStatus>(client=>
             {
@@ -232,6 +238,8 @@ public static class RoboticsWebApp
         if (!string.IsNullOrWhiteSpace(registryConnection))
         {
             app.MapLocalIdentity();
+            app.MapPlatformAdministration();
+            app.MapInvitationEndpoints();
             app.MapEmail();
             app.MapProtectedRegistry();
             app.MapAssetManagement();

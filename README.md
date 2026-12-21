@@ -27,6 +27,8 @@ cargo run --manifest-path native/Cargo.toml --bin robotics-engine
 dotnet run --project src/Robotics.Api --urls http://localhost:5080
 ~~~
 
+For multiple organizations, see [workspace provisioning, linked logins, roles, asset restrictions and seats](docs/planning/organization-access.md). Platform privileges require explicit operator configuration.
+
 First complete [database setup and local identity bootstrap](docs/api/local-identity.md), then obtain a session token through the documented login route.
 
 ~~~sh

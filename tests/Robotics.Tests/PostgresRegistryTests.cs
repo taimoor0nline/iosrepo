@@ -64,7 +64,7 @@ public sealed class PostgresRegistryTests
         {
             legacy.Parameters.AddWithValue("org",scope.OrganizationId);legacy.Parameters.AddWithValue("work",scope.WorkspaceId);
             legacy.Parameters.AddWithValue("actor",actorId);legacy.Parameters.AddWithValue("role",Guid.NewGuid());
-            legacy.Parameters.AddWithValue("permissions",Permissions.All.ToArray());legacy.Parameters.AddWithValue("now",Now);
+            legacy.Parameters.AddWithValue("permissions",new[] { Permissions.RegistryRead, Permissions.IdentityManage, Permissions.KinematicsUse });legacy.Parameters.AddWithValue("now",Now);
             legacy.Parameters.AddWithValue("hash",hash);legacy.Parameters.AddWithValue("salt",salt);
             await legacy.ExecuteNonQueryAsync();
         }
@@ -75,6 +75,9 @@ public sealed class PostgresRegistryTests
         Assert.Equal(scope, actor.Scope);
         Assert.Equal(actorId, actor.ActorId);
         Assert.True(actor.HasPermission(Permissions.IdentityManage));
+        Assert.True(actor.HasPermission(Permissions.EngineeringManage));
+        Assert.True(actor.HasPermission(Permissions.AdvisoryManage));
+        Assert.True(actor.HasPermission(Permissions.InvitationManage));
         Assert.False(actor.IsService);
         await using var audit = source.CreateCommand("SELECT actor_id FROM identity_events WHERE action='bootstrap'");
         Assert.Equal(actorId, (Guid)(await audit.ExecuteScalarAsync())!);

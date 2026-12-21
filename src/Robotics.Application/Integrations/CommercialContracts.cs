@@ -31,8 +31,7 @@ public sealed class CommercialSettings
             !(uri.Scheme==Uri.UriSchemeHttps||development&&AllowLoopbackFixture&&uri.IsLoopback&&uri.Scheme==Uri.UriSchemeHttp)||
             uri.AbsolutePath!="/"||uri.UserInfo.Length!=0||uri.Query.Length!=0||uri.Fragment.Length!=0)
             throw new InvalidOperationException("Commercial integration requires a trusted HTTPS origin.");
-        if(FeatureCode is null||FeatureCode.Length>120||!FeatureCode.StartsWith("axonforge.",StringComparison.Ordinal)||
-            FeatureCode.Length<11||FeatureCode.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c is not ('.' or '-' or '_')))
+        if(!ValidFeatureCode(FeatureCode))
             throw new InvalidOperationException("Configure an explicit AxonForge package feature.");
         if(UsageDeliveryEnabled&&(UsageStartUtc is not {} cutoff||cutoff.Offset!=TimeSpan.Zero||
             UsageMetricCode is not {Length:>=11 and <=100} metric||!metric.StartsWith("axonforge.",StringComparison.Ordinal)||
@@ -45,6 +44,10 @@ public sealed class CommercialSettings
             throw new InvalidOperationException("Configure unique tenant/workspace mappings and absolute key file paths.");
         return uri;
     }
+    public static bool ValidFeatureCode(string? code) =>
+        code is { Length: >= 11 and <= 120 } && code.StartsWith("axonforge.", StringComparison.Ordinal) &&
+        code.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_');
+
     public CommercialMapping? For(RecordScope scope)=>Enabled?Mappings.SingleOrDefault(m=>m.OrganizationId==scope.OrganizationId&&m.WorkspaceId==scope.WorkspaceId):null;
 }
 public sealed class CommercialMapping
@@ -59,6 +62,8 @@ public sealed record CommercialStatus(string State,string? FeatureCode,string? S
 public interface ICommercialStatus
 {
     Task<CommercialStatus> ReadAsync(RecordScope scope,CancellationToken ct);
+    Task<CommercialStatus> ReadSeatStatusAsync(RecordScope scope, CancellationToken ct) =>
+        Task.FromResult(new CommercialStatus("unavailable", null, null, null, null, null));
 }
 
 
