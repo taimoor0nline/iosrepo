@@ -221,10 +221,10 @@ export function ResultManifestImport({
       <PageHeader title="Import external result" />
       <form className="panel p-5 max-w-4xl grid gap-4" onSubmit={submit}>
         <p>
-          Import a version 1 simulation, inspection, bench or HIL JSON manifest.
-          Bench and HIL results must reference the exact reviewed test case and
-          project revision. Original bytes are retained as draft evidence for
-          independent review, not physical acceptance.
+          Import a version 1 simulation, inspection, bench, HIL or site JSON manifest.
+          Bench, HIL and site results require the reviewed test case and project
+          revision. Site results also require the asset’s site ID. The original
+          file is retained for independent review.
         </p>
         <Field label="Result manifest (JSON, up to 16 KiB)">
           <input

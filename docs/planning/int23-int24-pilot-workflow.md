@@ -25,8 +25,9 @@ source system. Recording a deployment has no effect on equipment or services.
 The server recomputes the payload digests of active bench, HIL and site results
 on submission and approval. These results must be reviewed, marked measured
 and bound to current reviewed cases and retained evidence. The server also
-compares the submitted project version and ordered child record versions at
-approval. A new or changed record invalidates that submission. Ordinary reads
+compares the submitted asset, site, project and ordered child record versions
+at approval. Archiving the asset blocks registration, deployment, submission
+and approval. Reactivating it does not restore an earlier submission. A new or changed record invalidates that submission. Ordinary reads
 show metadata checks and flag changes since submission or approval. A previous
 documentation decision remains in the history even if evidence later changes.
 
@@ -34,6 +35,12 @@ A reported source and matching digest cannot establish the authenticity of
 measurements. Qualified engineers must independently assess the site, equipment,
 original evidence and protective functions. No action grants control authority
 or establishes physical acceptance.
+
+When upgrading from the original pilot workflow, earlier snapshots omit asset
+and site versions. Return a pending submission or reopen documented records
+and submit them again after reviewing the current evidence. The original
+events remain intact. [Site report import](int19-int20-bench-hil.md) accepts
+an explicit site ID tied to the project asset.
 
 ## API and storage
 

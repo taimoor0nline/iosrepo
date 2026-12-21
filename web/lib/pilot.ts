@@ -43,6 +43,10 @@ export type Workflow = {
 };
 
 const blockers: Record<string, string[]> = {
+  "asset-inactive": [
+    "The project asset is archived",
+    "أصل المشروع مؤرشف",
+  ],
   "project-review": ["Project review required", "يلزم مراجعة المشروع"],
   "profile-approval": [
     "Current approved equipment profile required",

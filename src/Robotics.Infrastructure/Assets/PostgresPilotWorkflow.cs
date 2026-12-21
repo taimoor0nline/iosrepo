@@ -87,16 +87,18 @@ public sealed class PostgresPilotWorkflow(NpgsqlDataSource source, TimeProvider 
         // digests at both decision points, keeping normal page reads metadata-only.
         await using var query = new NpgsqlCommand("""
             SELECT p.version,coalesce(q.approved_revision=p.profile_revision AND q.lifecycle='approved',false),
-                encode(sha256(convert_to(p.version::text || ':' || coalesce(string_agg(
+                encode(sha256(convert_to(asset.version::text || ':' || site.version::text || ':' || p.version::text || ':' || coalesce(string_agg(
                     e.id::text || ':' || e.version::text,',' ORDER BY e.id),''),'UTF8')),'hex'),
                 NOT coalesce(bool_or(CASE
                     WHEN e.kind='validation' AND e.lifecycle<>'retired' AND e.category IN ('bench','hil','site')
                     THEN e.lifecycle<>'reviewed' OR e.evidence_source IS DISTINCT FROM 'measured'
                         OR c.id IS NULL OR a.digest IS DISTINCT FROM e.digest OR a.record_id IS NULL
                         OR CASE WHEN @rehash THEN encode(sha256(a.payload),'hex') IS DISTINCT FROM e.digest ELSE false END
-                    ELSE false END),false)
+                    ELSE false END),false), asset.status<>@inactive
             FROM engineering_records p
             JOIN equipment_profiles q ON (q.organization_id,q.workspace_id,q.id)=(p.organization_id,p.workspace_id,p.profile_id)
+            JOIN assets asset ON (asset.organization_id,asset.workspace_id,asset.id)=(q.organization_id,q.workspace_id,q.asset_id)
+            JOIN sites site ON (site.organization_id,site.workspace_id,site.id)=(asset.organization_id,asset.workspace_id,asset.site_id)
             LEFT JOIN engineering_records e ON (e.organization_id,e.workspace_id,e.project_id,e.profile_id,e.profile_revision)
                 =(p.organization_id,p.workspace_id,p.id,p.profile_id,p.profile_revision)
             LEFT JOIN engineering_records c ON (c.organization_id,c.workspace_id,c.project_id,c.profile_id,c.profile_revision,c.id,c.version,c.category)
@@ -105,11 +107,12 @@ public sealed class PostgresPilotWorkflow(NpgsqlDataSource source, TimeProvider 
             LEFT JOIN stored_evidence_artifacts a ON (a.organization_id,a.workspace_id,a.record_id)
                 =(e.organization_id,e.workspace_id,e.id) AND e.kind='validation' AND e.category IN ('bench','hil','site')
             WHERE p.organization_id=@org AND p.workspace_id=@work AND p.id=@id AND p.kind='project'
-            GROUP BY p.id,q.id
+            GROUP BY p.id,q.id,asset.id,site.id
             """,connection,tx);
         Scope(query,actor.Scope);
         query.Parameters.AddWithValue("id", projectId);
         query.Parameters.AddWithValue("rehash", rehash);
+        query.Parameters.AddWithValue("inactive",(int)Robotics.Domain.Assets.AssetStatus.Inactive);
         await using var row = await query.ExecuteReaderAsync(ct);
         if (!await row.ReadAsync(ct)) throw new KeyNotFoundException();
         var projectVersion = row.GetGuid(0);
@@ -118,7 +121,7 @@ public sealed class PostgresPilotWorkflow(NpgsqlDataSource source, TimeProvider 
         var last = history.FirstOrDefault();
         var state = last?.State ?? "unregistered";
         var changed = (state is "submitted" or "documented") && snapshot != priorSnapshot;
-        var blockers = PilotRules.Blockers(report,currentProfile,row.GetBoolean(3),changed);
+        var blockers = PilotRules.Blockers(report,currentProfile,row.GetBoolean(3),changed,row.GetBoolean(4));
         var active = currentProfile && report.ProjectLifecycle!="retired" && actor.HasPermission(Permissions.IdentityManage);
         var actions = PilotRules.Allowed(state,active,report.ProjectLifecycle=="reviewed",last?.ActorId!=actor.ActorId,blockers);
         return (new PilotWorkflow(projectId,projectVersion,report.ProfileRevision,last?.Version,state,customer,

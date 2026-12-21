@@ -34,9 +34,10 @@ public static class PilotRules
         return request with { Reference = reference };
     }
 
-    public static string[] Blockers(PilotEvidenceReport report, bool currentProfile, bool verified, bool changed)
+    public static string[] Blockers(PilotEvidenceReport report, bool currentProfile, bool verified, bool changed, bool assetAvailable=true)
     {
         var blockers = new List<string>();
+        if (!assetAvailable) blockers.Add("asset-inactive");
         if (report.ProjectLifecycle != "reviewed") blockers.Add("project-review");
         if (!currentProfile || report.ProfileLifecycle != "approved") blockers.Add("profile-approval");
         foreach (var category in PilotEvidenceRequirements.ForIndustry(report.Industry))
@@ -58,8 +59,8 @@ public static class PilotRules
         if (!active) return [];
         return state switch
         {
-            "unregistered" => ["register"],
-            "onboarding" when reviewed => ["deploy"],
+            "unregistered" when !blockers.Contains("asset-inactive") => ["register"],
+            "onboarding" when reviewed && !blockers.Contains("asset-inactive") => ["deploy"],
             "deployed" or "returned" => blockers.Length==0 ? ["support","submit"] : ["support"],
             "support" => ["resolve"],
             "submitted" when independent && blockers.Length==0 => ["return","approve"],

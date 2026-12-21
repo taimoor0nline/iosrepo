@@ -70,6 +70,17 @@ public sealed class INT24CommissioningTests
         Assert.Contains(stale.GetProperty("blockers").EnumerateArray(),x=>x.GetString()=="evidence-changed");
         var returned=await Read(await reviewer.PostAsJsonAsync(path,approve with {Action="return",Reference="REVISION"}));
         var fresh=await Read(await author.PostAsJsonAsync(path,submit with {Version=Version(returned)}));
+        await using var assetRead=f.H.Source.CreateCommand("SELECT version FROM assets WHERE id=@asset");
+        assetRead.Parameters.AddWithValue("asset",asset);
+        var assetVersion=(Guid)(await assetRead.ExecuteScalarAsync())!;
+        var archived=await Read(await author.PostAsJsonAsync($"/api/v1/assets/{asset}/archive",new {version=assetVersion}));
+        var frozen=await Read(await author.GetAsync(path));
+        Assert.Contains(frozen.GetProperty("blockers").EnumerateArray(),x=>x.GetString()=="asset-inactive");
+        Assert.Equal(HttpStatusCode.Conflict,(await reviewer.PostAsJsonAsync(path,approve with {Version=Version(fresh)})).StatusCode);
+        await Read(await author.PutAsJsonAsync($"/api/v1/assets/{asset}",new {name="Pump",status="active",version=Version(archived)}));
+        Assert.Equal(HttpStatusCode.Conflict,(await reviewer.PostAsJsonAsync(path,approve with {Version=Version(fresh)})).StatusCode);
+        var recheck=await Read(await reviewer.PostAsJsonAsync(path,approve with {Version=Version(fresh),Action="return"}));
+        fresh=await Read(await author.PostAsJsonAsync(path,submit with {Version=Version(recheck)}));
         var approved=await Read(await reviewer.PostAsJsonAsync(path,approve with {Version=Version(fresh)}));
         var detail=await Read(await author.GetAsync(path));
         Assert.Equal("documented",detail.GetProperty("state").GetString());
