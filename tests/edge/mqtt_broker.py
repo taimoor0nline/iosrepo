@@ -3,7 +3,6 @@ import datetime
 import json
 import os
 from pathlib import Path
-import pwd
 import secrets
 import socket
 import shutil
@@ -11,14 +10,15 @@ import ssl
 import subprocess
 import tempfile
 import time
+import uuid
 
 
 def tls_broker_roundtrip(root, ca_cert, tls_cert, tls_key, config_path,
                          client_env, rust, run, refuse, api, api_origin,
                          session, asset, gateway):
     """Only loopback data labeled fixture is used; no equipment connection."""
-    # Separate the broker's disposable files from the private edge state/API
-    # credentials. When CI runs as root, explicitly drop to the broker user.
+    # The broker runs in a disposable container with private files separate
+    # from the edge agent's API credentials and state.
     with tempfile.TemporaryDirectory(prefix="axonforge-broker-") as directory:
         _run_broker(Path(directory), root, ca_cert, tls_cert, tls_key, config_path,
                     client_env, rust, run, refuse, api, api_origin, session, asset, gateway)
@@ -40,7 +40,7 @@ def _run_broker(broker_root, root, ca_cert, tls_cert, tls_key, config_path,
     # Disposable credentials only. Never send deployment secrets to CLI args.
     for flags, user, password in [(["-b", "-c"], reader, reader_pass),
                                   (["-b"], writer, writer_pass)]:
-        result = subprocess.run(["mosquitto_passwd", *flags, str(passwords), user, password],
+        result = subprocess.run(["mosquitto_passwd", "-H", "sha512-pbkdf2", *flags, str(passwords), user, password],
                                 capture_output=True, timeout=5, text=True)
         assert result.returncode == 0, ("Password fixture setup failed", result.stderr)
     passwords.chmod(0o600)
@@ -56,8 +56,10 @@ def _run_broker(broker_root, root, ca_cert, tls_cert, tls_key, config_path,
         destination.chmod(0o600)
     config = broker_root / "mosquitto.conf"
     config.write_text(f"listener {port} 127.0.0.1\n"
-                      f"cafile {broker_ca}\ncertfile {broker_cert}\nkeyfile {broker_key}\n"
-                      f"allow_anonymous false\npassword_file {passwords}\nacl_file {acl}\n"
+                      "cafile /mosquitto/config/ca.pem\ncertfile /mosquitto/config/server.pem\n"
+                      "keyfile /mosquitto/config/server-key.pem\n"
+                      "allow_anonymous false\npassword_file /mosquitto/config/passwords\n"
+                      "acl_file /mosquitto/config/acl\n"
                       "persistence false\n")
     credentials = folder / "reader.json"
     credentials.write_text(json.dumps({"username": reader, "password": reader_pass}))
@@ -65,19 +67,27 @@ def _run_broker(broker_root, root, ca_cert, tls_cert, tls_key, config_path,
     ca_cert.chmod(0o600)
     config.chmod(0o600)
     acl.chmod(0o600)
-    launch = {}
-    if os.geteuid() == 0:
-        account = pwd.getpwnam("mosquitto")
+    uid, gid = os.geteuid(), os.getegid()
+    if uid == 0:
+        uid = gid = 1883
         for entry in [broker_root, *broker_root.iterdir()]:
-            os.chown(entry, account.pw_uid, account.pw_gid)
-        launch = {"user": account.pw_uid, "group": account.pw_gid, "extra_groups": []}
+            os.chown(entry, uid, gid)
+    image = "eclipse-mosquitto:2.0.22"
+    pulled = subprocess.run(["docker", "pull", image], capture_output=True, text=True, timeout=120)
+    assert pulled.returncode == 0, ("Disposable broker image unavailable", pulled.stderr)
+    name = "axonforge-mqtt-fixture-" + uuid.uuid4().hex
     log = folder / "broker.log"
     with log.open("wb") as output:
-        broker = subprocess.Popen(["mosquitto", "-c", str(config)],
-                                  stdout=output, stderr=subprocess.STDOUT, **launch)
+        broker = subprocess.Popen(["docker", "run", "--rm", "--network", "host",
+                                  "--name", name, "--user", f"{uid}:{gid}",
+                                  "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+                                  "--read-only", "-v", f"{broker_root}:/mosquitto/config:ro",
+                                  "--entrypoint", "/usr/sbin/mosquitto", image,
+                                  "-c", "/mosquitto/config/mosquitto.conf"],
+                                  stdout=output, stderr=subprocess.STDOUT)
         try:
             context = ssl.create_default_context(cafile=str(ca_cert))
-            deadline = time.monotonic() + 8
+            deadline = time.monotonic() + 20
             while True:
                 assert broker.poll() is None, ("TLS fixture broker failed to start", log.read_text(errors="replace"))
                 try:
@@ -189,7 +199,9 @@ def _run_broker(broker_root, root, ca_cert, tls_cert, tls_key, config_path,
                   "retained replay rejection, approved unit, interval and upload passed")
         finally:
             client_env.pop("AXONFORGE_EDGE_CONNECTORS", None)
-            broker.terminate()
+            subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=15)
+            if broker.poll() is None:
+                broker.terminate()
             try:
                 broker.wait(5)
             except subprocess.TimeoutExpired:
