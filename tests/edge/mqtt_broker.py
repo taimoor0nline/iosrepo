@@ -24,10 +24,11 @@ def tls_broker_roundtrip(root, ca_cert, tls_cert, tls_key, config_path,
     passwords = folder / "passwords"
     reader_pass, writer_pass = secrets.token_hex(24), secrets.token_hex(24)
     # Disposable credentials only. Never send deployment secrets to CLI args.
-    for flags, user, password in [("-bc", reader, reader_pass),
-                                  ("-b", writer, writer_pass)]:
-        subprocess.run(["mosquitto_passwd", flags, str(passwords), user, password],
-                       check=True, capture_output=True, timeout=5)
+    for flags, user, password in [(["-b", "-c"], reader, reader_pass),
+                                  (["-b"], writer, writer_pass)]:
+        result = subprocess.run(["mosquitto_passwd", *flags, str(passwords), user, password],
+                                capture_output=True, timeout=5, text=True)
+        assert result.returncode == 0, ("Password fixture setup failed", result.stderr)
     passwords.chmod(0o600)
     acl = folder / "acl"
     acl.write_text(f"user {reader}\ntopic read {topic}\n"
@@ -49,13 +50,13 @@ def tls_broker_roundtrip(root, ca_cert, tls_cert, tls_key, config_path,
             context = ssl.create_default_context(cafile=str(ca_cert))
             deadline = time.monotonic() + 8
             while True:
-                assert broker.poll() is None, "TLS fixture broker failed to start"
+                assert broker.poll() is None, ("TLS fixture broker failed to start", log.read_text(errors="replace"))
                 try:
                     with socket.create_connection(("127.0.0.1", port), timeout=.5) as conn:
                         with context.wrap_socket(conn, server_hostname="127.0.0.1"):
                             break
                 except (OSError, ssl.SSLError):
-                    assert time.monotonic() < deadline, "TLS fixture broker not ready"
+                    assert time.monotonic() < deadline, ("TLS fixture broker not ready", log.read_text(errors="replace"))
                     time.sleep(.1)
 
             mapping = api(api_origin, "channels", "POST", {
@@ -89,7 +90,8 @@ def tls_broker_roundtrip(root, ca_cert, tls_cert, tls_key, config_path,
                         "-t", name, "-q", "1", "-m", json.dumps(payload)]
                 if retained:
                     args.append("-r")
-                subprocess.run(args, check=True, capture_output=True, timeout=4)
+                result = subprocess.run(args, capture_output=True, timeout=4, text=True)
+                assert result.returncode == 0, ("Disposable MQTT publish failed", result.stderr)
             def exchange(name, payload, accepted):
                 child = subprocess.Popen([rust, "collect"], env=client_env,
                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE,
