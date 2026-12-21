@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql;
 using Robotics.Domain.Records;
 using Robotics.Infrastructure.Identity;
+using Robotics.Infrastructure.Persistence;
 using Xunit;
 using static Robotics.Tests.R07ChannelTests;
 
@@ -13,6 +14,24 @@ namespace Robotics.Tests;
 
 public sealed class INT21ScopedReportingTests
 {
+    [Fact]
+    public async Task Readiness_requires_the_application_migrations_and_recovers_after_upgrade()
+    {
+        await using var h = await IdentityHarness.CreateAsync();
+        await using var context = new RegistryDbContext(
+            new DbContextOptionsBuilder<RegistryDbContext>()
+                .UseNpgsql(h.ConnectionString).Options);
+        var migrator = context.GetService<IMigrator>();
+        var versions = context.Database.GetMigrations().ToArray();
+        await migrator.MigrateAsync(versions[^2]);
+        Assert.Equal(HttpStatusCode.OK, (await h.Anonymous.GetAsync("/health/live")).StatusCode);
+        using var pending = await h.Anonymous.GetAsync("/health/ready");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, pending.StatusCode);
+        Assert.DoesNotContain(versions[^1], await pending.Content.ReadAsStringAsync());
+        await migrator.MigrateAsync();
+        Assert.Equal(HttpStatusCode.OK, (await h.Anonymous.GetAsync("/health/ready")).StatusCode);
+    }
+
     [Fact]
     public async Task Readiness_and_fleet_recover_after_disposable_database_refuses_connections()
     {

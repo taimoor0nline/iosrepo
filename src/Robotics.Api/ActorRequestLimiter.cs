@@ -85,7 +85,9 @@ internal sealed class ActorRequestLimiter : IMiddleware, IDisposable
                 or "/api/v1/workspace/usage-delivery" or "/kinematics/forward")
             return Operation.Provider;
         if (!HttpMethods.IsGet(method) && !HttpMethods.IsHead(method)) return Operation.Write;
-        if (route.EndsWith("/artifact/download", StringComparison.Ordinal) ||
+        if (route is "/api/v1/fleet" or "/api/v1/telemetry-retention/capacity"
+                or "/api/v1/telemetry-retention/{id:guid}/preview" ||
+            route.EndsWith("/artifact/download", StringComparison.Ordinal) ||
             route[(route.LastIndexOf('/') + 1)..] is "artifact" or "handover-package" or "pilot-evidence"
                 or "pilot-workflow" or "export" or "recording" or "trend" or "capture-usage")
             return Operation.Report;

@@ -8,10 +8,15 @@ The API applies fixed one-minute budgets after authorization. Each replica count
 | --- | ---: | --- |
 | `ApiRateLimits__ReadsPerMinute` | 600 | Ordinary reads |
 | `ApiRateLimits__WritesPerMinute` | 240 | Ordinary writes, including pilot transitions |
-| `ApiRateLimits__ReportsPerMinute` | 180 | GET pilot workflow, evidence, handover, artifacts, recordings, exports, trends and capture usage |
+| `ApiRateLimits__ReportsPerMinute` | 180 | GET fleet, retention capacity and previews, pilot workflow, evidence, handover, artifacts, recordings, exports, trends and capture usage |
 | `ApiRateLimits__ProviderCallsPerMinute` | 60 | Integration routes, commercial and usage delivery status, forward kinematics |
 
 All values must be integers from 1 through 100000. Separate IP limits still protect sign-in, recovery, federation, edge and commercial sync. Health, logout and session revocation remain available when actor budgets are exhausted. On HTTP 429 wait at least the `Retry-After` seconds returned by the API or web gateway. Each replica keeps its own in-memory counters. Plan aggregate ingress limits separately when scaling out.
+
+The web gateway accepts UTF-8 JSON or problem details from the API. It limits
+the decoded response to 16 KiB for login and 32 MiB for other routes,
+including telemetry exports. It checks the local token format and expiration
+before setting the session cookie. Unexpected upstream content is withheld.
 
 ## Dependency scan release gate
 
@@ -32,7 +37,7 @@ The INT-08 candidate workflow on 2026-12-21 reports eight RustSec findings in ea
 
 The maintained-runtime candidate replaces Chrono with Jiff UTC timestamps and upgrades the existing eframe desktop GUI to 0.38.1. It preserves the prior serialized observation timestamp precision for queue and archive recovery, and does not add physical control. Candidate lockfiles no longer contain the previously flagged versions; confirm current full RustSec output before release.
 
-The gate scans and hashes one snapshot of each archive. It rejects duplicate JSON properties, inconclusive diagnostics, incomplete npm or NuGet inventories, missing version data and mismatched scan counts. The archive limit is 16 MiB with at most 64 stored or deflated entries.
+The gate scans and hashes one snapshot of each archive. It rejects duplicate JSON properties, inconclusive diagnostics, incomplete npm or NuGet inventories, missing version data and mismatched scan counts. The npm inventory check counts distinct resolved name and version pairs throughout the dependency tree, allowing empty nested entries for unsupported optional platforms. The archive limit is 16 MiB with at most 64 stored or deflated entries.
 
 ## Verify Cargo notice bundles
 
@@ -45,4 +50,4 @@ cargo metadata --locked --manifest-path native/desktop-agent/Cargo.toml --featur
 python3 tools/qa/license_inventory.py --metadata desktop-dependencies.json --verify desktop-third-party-notices.zip
 ```
 
-Verification compares every notice byte and the inventory, including package source, version, license expression and SHA-256. Missing, extra, duplicate or modified entries fail verification. Review `missingNoticeFiles` and `missingLicenseExpression` in each inventory even after a match. Matching bundles establish reproducibility only. Distribution still requires license review.
+Verification compares every notice byte and the inventory, including package source, version, license expression and SHA-256. Missing, extra, duplicate or modified entries fail verification. Explicitly declared Cargo license files must be readable, nonempty and contained in the package. Case-colliding notice paths are rejected for portability. Review `missingNoticeFiles` and `missingLicenseExpression` in each inventory even after a match. Matching bundles establish reproducibility only. Distribution still requires license review.

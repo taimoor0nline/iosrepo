@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { permitted, safeOrigin, requestLimit } from "../../../../lib/gateway";
+import {
+  gatewayBody,
+  sessionFromBody,
+  permitted,
+  safeOrigin,
+  requestLimit,
+} from "../../../../lib/gateway";
 
 const cookie = "axonforge_session";
 const json = (message: string, status: number) =>
@@ -83,35 +89,39 @@ async function handler(
         body,
         cache: "no-store",
         redirect: "error",
-        signal: AbortSignal.timeout(25000),
+        signal: AbortSignal.any([req.signal, AbortSignal.timeout(25000)]),
       },
     );
   } catch {
     return json("Application API unavailable", 503);
   }
-  if (login && upstream.ok) {
-    const data = (await upstream.json()) as {
-      token: string;
-      expiresAt: string;
-    };
-    const expires = new Date(data.expiresAt);
-    if (
-      typeof data.token !== "string" ||
-      !Number.isFinite(expires.valueOf()) ||
-      expires <= new Date()
-    )
-      return json("Invalid session response", 502);
-    const response = json("Signed in", 200);
-    response.cookies.set(cookie, data.token, { ...options, expires });
-    return response;
+  let raw: string;
+  try {
+    // Leave room for a full 10,000-entry export. Session responses are much smaller.
+    raw = await gatewayBody(upstream, login ? 16 * 1024 : 32 * 1024 * 1024);
+    if (login && upstream.ok) {
+      const { token, expires } = sessionFromBody(raw);
+      const response = json("Signed in", 200);
+      response.cookies.set(cookie, token, { ...options, expires });
+      return response;
+    }
+  } catch {
+    // Never pass an intermediary's HTML or a partial response through the application origin.
+    if (upstream.ok) return json("Invalid application API response", 502);
+    raw = JSON.stringify({ title: "Application API request failed" });
   }
-  const raw = await upstream.text();
   const response = new NextResponse(raw || null, {
     status: upstream.status,
     headers: {
       "Cache-Control": "no-store",
       "Content-Type":
-        upstream.headers.get("content-type") || "application/json",
+        upstream.headers
+          .get("content-type")
+          ?.split(";")[0]
+          .trim()
+          .toLowerCase() === "application/problem+json"
+          ? "application/problem+json"
+          : "application/json",
     },
   });
   const retryAfter = upstream.headers.get("retry-after");

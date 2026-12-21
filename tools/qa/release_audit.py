@@ -69,12 +69,15 @@ def result(code, findings, warnings=0):
 def rust_scan(archive, scope):
     scan = document(archive, scope + ".json")
     code = exit_status(archive, scope + ".exit")
-    if member(archive, scope + ".stderr").strip():
+    if member(archive, scope + ".stderr").strip() or scan.get("error") or scan.get("errors"):
         raise ValueError("Review Rust audit diagnostic output")
     if count(scan["database"]["advisory-count"]) == 0 or count(scan["lockfile"]["dependency-count"]) == 0:
         raise ValueError("Rust advisory database or lockfile empty")
     settings = scan["settings"]
-    if any(settings[k] != [] for k in ("ignore", "target_arch", "target_os")) or settings["severity"] is not None or set(settings["informational_warnings"]) != {"unmaintained", "unsound", "notice"}:
+    warnings = settings["informational_warnings"]
+    if (any(settings[k] != [] for k in ("ignore", "target_arch", "target_os"))
+            or settings["severity"] is not None or not isinstance(warnings, list)
+            or sorted(warnings) != ["notice", "unmaintained", "unsound"]):
         raise ValueError("Rust audit excluded advisories or targets")
     vulnerable = scan["vulnerabilities"]
     findings = count(vulnerable["count"])
@@ -86,14 +89,34 @@ def rust_scan(archive, scope):
     return result(code, findings, sum(map(len, warnings.values())))
 
 
+def npm_inventory_size(inventory):
+    dependencies = inventory.get("dependencies")
+    if not dependencies or inventory.get("problems") or inventory.get("error"):
+        raise ValueError("Missing npm inventory")
+    resolved = set()
+    pending = [dependencies]
+    while pending:
+        group = pending.pop()
+        if not isinstance(group, dict):
+            raise ValueError("Invalid npm dependency group")
+        for name, data in group.items():
+            if not nonempty(name) or not isinstance(data, dict):
+                raise ValueError("Invalid npm dependency")
+            # npm ls --all emits empty nested entries for unsupported optional platforms.
+            if not data and group is not dependencies:
+                continue
+            if (not nonempty(data.get("version")) or any(data.get(k) for k in
+                    ("missing", "invalid", "extraneous", "problems", "error"))):
+                raise ValueError("Incomplete npm dependency")
+            resolved.add((name, data["version"]))
+            if "dependencies" in data:
+                pending.append(data["dependencies"])
+    return len(resolved)
+
+
 def npm_scan(archive):
     scan = document(archive, "npm-vulnerabilities.json")
-    inventory = document(archive, "npm.json")
-    packages = inventory.get("dependencies")
-    if (not isinstance(packages, dict) or not packages or inventory.get("problems") or inventory.get("error")
-            or any(not nonempty(name) or not isinstance(data, dict) or not nonempty(data.get("version"))
-                   for name, data in packages.items())):
-        raise ValueError("Missing or incomplete npm inventory")
+    package_count = npm_inventory_size(document(archive, "npm.json"))
     code = exit_status(archive, "npm-audit.exit")
     if member(archive, "npm-vulnerabilities.stderr").strip() or scan.get("error") or count(scan["auditReportVersion"]) != 2:
         raise ValueError("npm scan unavailable or uncertain")
@@ -102,7 +125,7 @@ def npm_scan(archive):
     if sum(count(counts[k]) for k in ("info", "low", "moderate", "high", "critical")) != findings:
         raise ValueError("npm counts inconsistent")
     if (not isinstance(scan["vulnerabilities"], dict) or len(scan["vulnerabilities"]) != findings
-            or count(scan["metadata"]["dependencies"]["total"]) < len(packages)):
+            or count(scan["metadata"]["dependencies"]["total"]) < package_count):
         raise ValueError("npm findings or dependency count inconsistent")
     return result(code, findings)
 
@@ -122,21 +145,36 @@ def nuget_scan(archive):
         raise ValueError("NuGet scan did not include transitive packages and sources")
     projects = scan["projects"]
     inventoried = inventory["projects"]
-    if len(projects) != 1 or len(inventoried) != 1 or projects[0]["path"] != inventoried[0]["path"] or not projects[0]["path"].replace("\\", "/").endswith("/src/Robotics.Api/Robotics.Api.csproj"):
+    if (any(not isinstance(group, list) or len(group) != 1 or group[0].get("problems")
+            or group[0].get("error") for group in (projects, inventoried))
+            or projects[0]["path"] != inventoried[0]["path"]
+            or not projects[0]["path"].replace("\\", "/").endswith("/src/Robotics.Api/Robotics.Api.csproj")):
         raise ValueError("NuGet project evidence mismatch")
     frameworks = inventoried[0]["frameworks"]
     if not isinstance(frameworks, list) or not any(frame.get("topLevelPackages") for frame in frameworks):
         raise ValueError("NuGet inventory has no package entries")
     for frame in frameworks:
+        if frame.get("error") or frame.get("problems"):
+            raise ValueError("Incomplete NuGet framework inventory")
         for key in ("topLevelPackages", "transitivePackages"):
             packages = frame.get(key, [])
             if not isinstance(packages, list) or any(not nonempty(p.get("id")) or not nonempty(p.get("resolvedVersion"))
                                                     for p in packages):
                 raise ValueError("NuGet inventory has unresolved packages")
     findings = 0
-    for frame in projects[0].get("frameworks", []):
+    # dotnet omits frameworks for a clean vulnerability scan. Present sections
+    # must match the scanner's array format, even when empty.
+    scanned = projects[0].get("frameworks", [])
+    if not isinstance(scanned, list):
+        raise ValueError("Invalid NuGet framework scan")
+    for frame in scanned:
+        if frame.get("error") or frame.get("problems"):
+            raise ValueError("Incomplete NuGet framework scan")
         for key in ("topLevelPackages", "transitivePackages"):
-            for package in frame.get(key, []):
+            packages = frame.get(key, [])
+            if not isinstance(packages, list):
+                raise ValueError("Invalid NuGet package scan")
+            for package in packages:
                 vulnerabilities = package["vulnerabilities"]
                 if not isinstance(vulnerabilities, list) or not vulnerabilities:
                     raise ValueError("Incomplete NuGet vulnerability entry")
