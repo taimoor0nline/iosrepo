@@ -24,18 +24,36 @@ retrieval requires a provider-owned contract, not a guessed endpoint.
 
 ## INT-13/14: named firmware references
 
-`firmware/observer/platformio.ini` defines pinned PlatformIO Arduino toolchains for
+`firmware/observer/platformio.ini` pins PlatformIO platforms for
 Espressif ESP32-C3-DevKitM-1 (GPIO0), Raspberry Pi Pico (A0), and ST Nucleo-F401RE
 (A0). These are reference choices, not a customer device selection. Firmware
 samples one raw 10-bit ADC input per second, transmits versioned frames with
 sequence and CRC, and has no input command handler or actuator outputs.
 The Rust CPU diagnostic fixture is retained separately.
 
-Build on an isolated approved development machine with PlatformIO Core 6.1.18:
-`pio run -d firmware/observer`. CI must compile all three before treating this as
-a board-build-verified candidate. Do not use an upload target during software
-verification. Arduino core and toolchains are external dependencies, not
-redistributed here; review their licenses before distributing firmware artifacts.
+On an isolated development machine with PlatformIO Core 6.1.18, run
+`pio run -d firmware/observer` from the repository root. Append `-e pico`,
+`-e nucleo_f401re` or `-e esp32c3` to build one target. Record the resolved
+dependencies with `pio pkg list -d firmware/observer`. The registry no longer
+lists Raspberry Pi platform 1.16.0 or the Arduino STM32 4.20900.x framework
+required by ST STM32 platform 19.0.0.
+
+All three builds compiled and linked locally on Linux x86-64 with PlatformIO
+Core 6.1.18 on 2026-12-21. These are the resolved package versions for that run.
+
+| Environment | Platform | Arduino framework package | Compiler package |
+| --- | --- | --- | --- |
+| `esp32c3` | `espressif32@6.10.0` | `framework-arduinoespressif32@3.20017.241212+sha.dcc1105b` | `toolchain-riscv32-esp@8.4.0+2021r2-patch5` |
+| `pico` | `raspberrypi@1.17.0` | `framework-arduino-mbed@4.3.1` | `toolchain-gccarmnoneeabi@1.90201.191206` |
+| `nucleo_f401re` | `ststm32@19.7.1` | `framework-arduinoststm32@4.21200.0` | `toolchain-gccarmnoneeabi@1.120301.0` |
+
+The Pico SDK's `addressmap.h` emitted an ignored-qualifiers warning. The
+Nucleo build used CMSIS 6.3.0 and CMSIS-DSP 1.16.2. No board was connected
+or flashed during these checks.
+
+CI must compile all three before treating this as a board-build-verified
+candidate. Do not use an upload target during software verification. Review
+the external Arduino core and toolchain licenses before distributing artifacts.
 Board definitions: [ESP32-C3](https://docs.platformio.org/en/latest/boards/espressif32/esp32-c3-devkitm-1.html),
 [Pico](https://docs.platformio.org/en/latest/boards/raspberrypi/pico.html),
 [Nucleo](https://docs.platformio.org/en/latest/boards/ststm32/nucleo_f401re.html).
