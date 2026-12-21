@@ -15,6 +15,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+from mqtt_broker import tls_broker_roundtrip
 
 def api(origin, path, method="GET", body=None, scheme=None, token=None, expected=200):
     headers = {"Accept": "application/json"}
@@ -276,6 +277,8 @@ def main():
                 finally:
                     modbus.shutdown()
                     worker.join(timeout=5)
+            tls_broker_roundtrip(root, ca_cert, tls_cert, tls_key, root/"mqtt-connectors.json",
+                client_env, rust, run, refuse, api, api_origin, session, asset, reg["id"])
             # A documented RTU bridge mapping must survive the actual edge channel parser.
             bridge=api(api_origin,"channels","POST",{"assetId":asset,"gatewayId":reg["id"],"code":"BRIDGE",
                 "name":"RTU bridge fixture","protocol":"modbus-rtu","sourceRef":"fixture.rtu.bridge",

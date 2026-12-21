@@ -1,6 +1,6 @@
 //! Read-only MQTT ingestion of normalized source envelopes. A site-owned gateway
 //! may bridge its approved OPC UA or RTU measurement into this exact contract.
-use std::{fs::{self,File},io::Read,net::SocketAddr,os::unix::fs::PermissionsExt,path::{Path,PathBuf},time::Duration};
+use std::{fs::{self,File},io::Read,net::SocketAddr,os::unix::fs::{MetadataExt,PermissionsExt},path::{Path,PathBuf},time::Duration};
 use chrono::{DateTime,Utc};
 use rumqttc::{AsyncClient,Event,Incoming,MqttOptions,QoS,Transport};
 use serde::Deserialize;
@@ -24,9 +24,17 @@ struct Credentials {username:String,password:String}
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 pub struct BrokerObservation {pub observed_at:DateTime<Utc>,pub value:f64,pub quality:String,pub unit:String}
 fn private_bytes(path:&Path,max:usize)->Result<Vec<u8>,&'static str>{
+    if !path.is_absolute(){return Err("Broker credential/CA files require absolute paths")}
     let meta=fs::symlink_metadata(path).map_err(|_|"Cannot inspect broker configuration")?;
-    if !path.is_absolute()||!meta.is_file()||meta.permissions().mode()&0o077!=0{return Err("Broker credential/CA files must be private regular files")}
-    let mut bytes=Vec::new();File::open(path).map_err(|_|"Cannot open broker configuration")?.take((max+1) as u64).read_to_end(&mut bytes).map_err(|_|"Cannot read broker configuration")?;
+    if !meta.is_file()||meta.permissions().mode()&0o077!=0{return Err("Broker credential/CA files must be private regular files")}
+    let file=File::open(path).map_err(|_|"Cannot open broker configuration")?;
+    let opened=file.metadata().map_err(|_|"Cannot inspect opened broker configuration")?;
+    // Recheck the actual descriptor before reading any contents; do not use
+    // metadata belonging to a path that was replaced after inspection.
+    if !opened.is_file()||opened.permissions().mode()&0o077!=0||opened.dev()!=meta.dev()||opened.ino()!=meta.ino(){
+        return Err("Broker configuration changed during open")
+    }
+    let mut bytes=Vec::new();file.take((max+1) as u64).read_to_end(&mut bytes).map_err(|_|"Cannot read broker configuration")?;
     if bytes.is_empty()||bytes.len()>max{return Err("Invalid broker configuration size")};Ok(bytes)
 }
 impl Broker {
@@ -34,6 +42,7 @@ impl Broker {
         let bounded=|s:&str,n:usize|!s.is_empty()&&s.len()<=n&&!s.chars().any(char::is_control);
         bounded(&self.topic,256)&&!self.topic.starts_with('$')&&!self.topic.contains('#')&&!self.topic.contains('+')&&
         bounded(&self.client_id,64)&& self.client_id.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'-'|b'_'))&&
+        (self.credentials_file.is_none()||self.ca_file.is_some())&&
         (source_kind=="fixture" || (self.ca_file.is_some()&&self.credentials_file.is_some()))&&
         (protocol=="mqtt" || self.gateway_reference.as_ref().is_some_and(|r|bounded(r,120)))
     }
@@ -77,5 +86,10 @@ mod tests {
         assert!(!b.valid("opc-ua","fixture"));
         b.gateway_reference=Some("site-approved-gateway".into());
         assert!(b.valid("opc-ua","fixture"));
+        b.credentials_file=Some("/private/credentials.json".into());
+        assert!(!b.valid("mqtt","fixture"));
+        b.ca_file=Some("/private/ca.pem".into());
+        assert!(b.valid("mqtt","fixture"));
+        assert!(b.valid("mqtt","measured"));
     }
 }
