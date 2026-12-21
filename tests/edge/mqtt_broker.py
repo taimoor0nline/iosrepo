@@ -1,10 +1,15 @@
 """Disposable TLS MQTT broker fixture for the Rust edge/API round trip."""
 import datetime
 import json
+import os
+from pathlib import Path
+import pwd
 import secrets
 import socket
+import shutil
 import ssl
 import subprocess
+import tempfile
 import time
 
 
@@ -12,6 +17,15 @@ def tls_broker_roundtrip(root, ca_cert, tls_cert, tls_key, config_path,
                          client_env, rust, run, refuse, api, api_origin,
                          session, asset, gateway):
     """Only loopback data labeled fixture is used; no equipment connection."""
+    # Separate the broker's disposable files from the private edge state/API
+    # credentials. When CI runs as root, explicitly drop to the broker user.
+    with tempfile.TemporaryDirectory(prefix="axonforge-broker-") as directory:
+        _run_broker(Path(directory), root, ca_cert, tls_cert, tls_key, config_path,
+                    client_env, rust, run, refuse, api, api_origin, session, asset, gateway)
+
+
+def _run_broker(broker_root, root, ca_cert, tls_cert, tls_key, config_path,
+                client_env, rust, run, refuse, api, api_origin, session, asset, gateway):
     folder = root / "mqtt-fixture"
     folder.mkdir(mode=0o700)
     with socket.socket() as sock:
@@ -21,7 +35,7 @@ def tls_broker_roundtrip(root, ca_cert, tls_cert, tls_key, config_path,
     topic = "fixture/site/temperature"
     reader = "fixture-reader"
     writer = "fixture-writer"
-    passwords = folder / "passwords"
+    passwords = broker_root / "passwords"
     reader_pass, writer_pass = secrets.token_hex(24), secrets.token_hex(24)
     # Disposable credentials only. Never send deployment secrets to CLI args.
     for flags, user, password in [(["-b", "-c"], reader, reader_pass),
@@ -30,22 +44,37 @@ def tls_broker_roundtrip(root, ca_cert, tls_cert, tls_key, config_path,
                                 capture_output=True, timeout=5, text=True)
         assert result.returncode == 0, ("Password fixture setup failed", result.stderr)
     passwords.chmod(0o600)
-    acl = folder / "acl"
+    acl = broker_root / "acl"
     acl.write_text(f"user {reader}\ntopic read {topic}\n"
                    f"user {writer}\ntopic write {topic}\ntopic write fixture/other\n")
-    config = folder / "mosquitto.conf"
+    broker_ca = broker_root / "ca.pem"
+    broker_cert = broker_root / "server.pem"
+    broker_key = broker_root / "server-key.pem"
+    for source, destination in [(ca_cert, broker_ca), (tls_cert, broker_cert),
+                                (tls_key, broker_key)]:
+        shutil.copyfile(source, destination)
+        destination.chmod(0o600)
+    config = broker_root / "mosquitto.conf"
     config.write_text(f"listener {port} 127.0.0.1\n"
-                      f"cafile {ca_cert}\ncertfile {tls_cert}\nkeyfile {tls_key}\n"
+                      f"cafile {broker_ca}\ncertfile {broker_cert}\nkeyfile {broker_key}\n"
                       f"allow_anonymous false\npassword_file {passwords}\nacl_file {acl}\n"
                       "persistence false\n")
     credentials = folder / "reader.json"
     credentials.write_text(json.dumps({"username": reader, "password": reader_pass}))
     credentials.chmod(0o600)
     ca_cert.chmod(0o600)
+    config.chmod(0o600)
+    acl.chmod(0o600)
+    launch = {}
+    if os.geteuid() == 0:
+        account = pwd.getpwnam("mosquitto")
+        for entry in [broker_root, *broker_root.iterdir()]:
+            os.chown(entry, account.pw_uid, account.pw_gid)
+        launch = {"user": account.pw_uid, "group": account.pw_gid, "extra_groups": []}
     log = folder / "broker.log"
     with log.open("wb") as output:
         broker = subprocess.Popen(["mosquitto", "-c", str(config)],
-                                  stdout=output, stderr=subprocess.STDOUT)
+                                  stdout=output, stderr=subprocess.STDOUT, **launch)
         try:
             context = ssl.create_default_context(cafile=str(ca_cert))
             deadline = time.monotonic() + 8
