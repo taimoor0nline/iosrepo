@@ -85,6 +85,14 @@ public sealed class INT24CommissioningTests
         var detail=await Read(await author.GetAsync(path));
         Assert.Equal("documented",detail.GetProperty("state").GetString());
         Assert.Equal("not-established-by-workflow",detail.GetProperty("physicalAcceptance").GetString());
+        var oem=$"/api/v1/equipment-profiles/{Id(profile)}/oem";
+        var config=new OemChange(detail.GetProperty("profileRevision").GetGuid(),null,"save","Manual",
+            [new OemField("range","Range","number","1.5","V")],[]);
+        var pendingOem=await Read(await author.PostAsJsonAsync(oem,config));
+        Assert.Empty((await Read(await author.GetAsync(path))).GetProperty("blockers").EnumerateArray());
+        await Read(await reviewer.PostAsJsonAsync(oem,new OemChange(config.ProfileRevision,Version(pendingOem),"approve","Review")));
+        var updated=await Read(await author.GetAsync(path));
+        Assert.Contains(updated.GetProperty("blockers").EnumerateArray(),x=>x.GetString()=="evidence-changed");
         var reopened=await Read(await author.PostAsJsonAsync(path,approve with{Action="reopen",Version=Version(approved)}));
         var resubmitted=await Read(await author.PostAsJsonAsync(path,submit with {Version=Version(reopened)}));
         // Model storage damage in this test's disposable database. Leave all record

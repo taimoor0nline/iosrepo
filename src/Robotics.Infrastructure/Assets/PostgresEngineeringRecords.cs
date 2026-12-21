@@ -140,6 +140,17 @@ public sealed class PostgresEngineeringRecords(NpgsqlDataSource source,RegistryD
         c.Parameters.AddWithValue("source",NpgsqlDbType.Varchar,(object?)r.EvidenceSource??DBNull.Value);
     }
     public Task<SavedIdentity> CreateAsync(SessionPrincipal actor,string kind,CreateEngineeringRecord r,CancellationToken ct)=>Create(actor,kind,r,null,ct);
+    public Task<SavedIdentity> ImportSimvoraResultAsync(SessionPrincipal actor,ValidatedResultManifest manifest,CancellationToken ct)
+    {
+        var data=manifest.Record.Data;
+        if(manifest.ProjectVersion is not Guid version || version==Guid.Empty || manifest.ProfileRevision==Guid.Empty ||
+           manifest.Record.ProjectId is not Guid project || project==Guid.Empty || manifest.Record.ProfileId is not null ||
+           manifest.CaseBinding is not null || manifest.SiteId is not null || manifest.FileName!="simulation-result.json" ||
+           data.Category!="sil" || data.EvidenceSource!="external-simulation" ||
+           manifest.Bytes.Length is <1 or >StoredEvidenceRules.MaxBytes || data.Digest!=StoredEvidenceRules.Digest(manifest.Bytes))
+            throw new ArgumentException("Invalid simulation result binding.");
+        return Create(actor,"validation",manifest.Record,manifest,ct,version);
+    }
     public Task<SavedIdentity> ImportResultAsync(SessionPrincipal actor,ImportResultManifest request,CancellationToken ct)
     {
         var manifest=ExternalResultRules.Parse(request,clock.GetUtcNow());

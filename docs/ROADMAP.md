@@ -102,3 +102,15 @@ Production and equipment acceptance still require independent validation.
 [QA-01–QA-05 acceptance plan and evidence locations](planning/qa01-qa05-acceptance.md). External hardware and production acceptance remain separate gates.
 
 [INT-15 site-local ROS 2 MQTT relay](planning/int15-ros2-mqtt-relay.md) extends the existing scalar observer and approved gateway path; live DDS/broker/device acceptance remains gated.
+
+## OEM and provider development
+
+AxonForge development is complete for the following extensions. Commissioning,
+live provider setup and customer acceptance remain open.
+
+| Area | AxonForge implementation | Deployment dependency |
+|---|---|---|
+| INT-18 | [Generic OEM parameters, signals, review and export](planning/oem-registry.md) | Reviewed site mapping, compatible local connector and equipment |
+| INT-01–02 | [Provider setup](planning/provider-setup.md) and [usage reconciliation](planning/coreplatform-usage-reconciliation.md) | Tenant-scoped credentials, real receipts and independent financial reconciliation |
+| INT-11–12 | [Opt-in Studio result import](planning/simvora-result-exchange.md) into draft SIL evidence | Studio provider with results enabled, migration, linked accounts and owner release |
+| INT-23–24 | Pilot review now detects OEM approval changes | Recheck documentation after an OEM revision changes |

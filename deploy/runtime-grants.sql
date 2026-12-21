@@ -29,7 +29,7 @@ GRANT SELECT, INSERT ON public.identity_events, public.registry_audit_events, pu
 GRANT SELECT, INSERT, DELETE ON public.federated_redemptions, public.observations TO axonforge_runtime;
 GRANT SELECT, INSERT, UPDATE ON public.actors, public.advisory_events, public.advisory_rules, public.assets,
     public.capture_usage_delivery, public.edge_credentials, public.edges, public.email_outbox,
-    public.engineering_records, public.equipment_profiles, public.external_asset_references,
+    public.engineering_records, public.equipment_profiles, public.oem_profile_revisions, public.external_asset_references,
     public.identity_accounts, public.identity_sessions, public.observation_channels, public.partner_accounts,
     public.telemetry_retention, public.workspace_catalog, public.workspace_scopes TO axonforge_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.asset_locations, public.core_bindings, public.customers,

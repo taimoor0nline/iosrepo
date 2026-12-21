@@ -20,6 +20,9 @@ public sealed class CommercialSettings
     {
         if(ScheduledUsageDeliveryEnabled&&!UsageDeliveryEnabled)throw new InvalidOperationException("Scheduled usage delivery requires explicit usage delivery configuration.");
         if((EnforceSimulationCapture||DirectoryEnabled||UsageDeliveryEnabled)&&!Enabled)throw new InvalidOperationException("Commercial features require the commercial integration.");
+        if(Mappings.Any(m=>m.UsageReadTokenFile is {} path &&
+            (!UsageDeliveryEnabled||!Path.IsPathFullyQualified(path)||path==m.KeyFile)))
+            throw new InvalidOperationException("Usage readback requires delivery and a separate absolute tenant access token file.");
         if(!Enabled)return null;
         if(!Uri.TryCreate(BaseUrl,UriKind.Absolute,out var uri)||
             !(uri.Scheme==Uri.UriSchemeHttps||development&&AllowLoopbackFixture&&uri.IsLoopback&&uri.Scheme==Uri.UriSchemeHttp)||
@@ -47,6 +50,7 @@ public sealed class CommercialMapping
     public Guid OrganizationId {get;init;}
     public Guid WorkspaceId {get;init;}
     public string KeyFile {get;init;}="";
+    public string? UsageReadTokenFile {get;init;}
 }
 public sealed record CommercialStatus(string State,string? FeatureCode,string? SubscriptionStatus,int? Ceiling,DateTimeOffset? VerifiedAt,DateTimeOffset? ExpiresAt);
 public interface ICommercialStatus

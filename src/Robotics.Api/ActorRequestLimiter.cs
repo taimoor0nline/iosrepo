@@ -82,14 +82,14 @@ internal sealed class ActorRequestLimiter : IMiddleware, IDisposable
     {
         if (route.StartsWith("/api/v1/integrations/", StringComparison.Ordinal) ||
             route is "/api/v1/workspace/commercial-status" or "/api/v1/workspace/commercial-directory"
-                or "/api/v1/workspace/usage-delivery" or "/kinematics/forward")
+                or "/api/v1/workspace/usage-delivery" or "/api/v1/workspace/usage-reconciliation" or "/kinematics/forward")
             return Operation.Provider;
         if (!HttpMethods.IsGet(method) && !HttpMethods.IsHead(method)) return Operation.Write;
         if (route is "/api/v1/fleet" or "/api/v1/telemetry-retention/capacity"
                 or "/api/v1/telemetry-retention/{id:guid}/preview" ||
             route.EndsWith("/artifact/download", StringComparison.Ordinal) ||
             route[(route.LastIndexOf('/') + 1)..] is "artifact" or "handover-package" or "pilot-evidence"
-                or "pilot-workflow" or "export" or "recording" or "trend" or "capture-usage")
+                or "pilot-workflow" or "oem" or "export" or "recording" or "trend" or "capture-usage")
             return Operation.Report;
         return Operation.Read;
     }

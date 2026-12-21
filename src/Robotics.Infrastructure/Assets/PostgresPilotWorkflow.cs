@@ -83,11 +83,13 @@ public sealed class PostgresPilotWorkflow(NpgsqlDataSource source, TimeProvider 
             }
         }
 
-        // Bind approval to the submitted project and its record versions. Recompute byte
+        // A new OEM approval or retirement changes the snapshot. An unpublished draft does not.
+        // Keep the prior encoding for profiles with no OEM approval. Recompute byte
         // digests at both decision points, keeping normal page reads metadata-only.
         await using var query = new NpgsqlCommand("""
             SELECT p.version,coalesce(q.approved_revision=p.profile_revision AND q.lifecycle='approved',false),
-                encode(sha256(convert_to(asset.version::text || ':' || site.version::text || ':' || p.version::text || ':' || coalesce(string_agg(
+                encode(sha256(convert_to(asset.version::text || ':' || site.version::text || ':' || p.version::text || ':' ||
+                    coalesce(oem.version::text || ':','') || coalesce(string_agg(
                     e.id::text || ':' || e.version::text,',' ORDER BY e.id),''),'UTF8')),'hex'),
                 NOT coalesce(bool_or(CASE
                     WHEN e.kind='validation' AND e.lifecycle<>'retired' AND e.category IN ('bench','hil','site')
@@ -99,6 +101,12 @@ public sealed class PostgresPilotWorkflow(NpgsqlDataSource source, TimeProvider 
             JOIN equipment_profiles q ON (q.organization_id,q.workspace_id,q.id)=(p.organization_id,p.workspace_id,p.profile_id)
             JOIN assets asset ON (asset.organization_id,asset.workspace_id,asset.id)=(q.organization_id,q.workspace_id,q.asset_id)
             JOIN sites site ON (site.organization_id,site.workspace_id,site.id)=(asset.organization_id,asset.workspace_id,asset.site_id)
+            LEFT JOIN LATERAL (
+                SELECT o.version FROM oem_profile_revisions o
+                 WHERE (o.organization_id,o.workspace_id,o.profile_id,o.profile_revision)
+                    =(q.organization_id,q.workspace_id,q.id,p.profile_revision)
+                   AND o.approved_by IS NOT NULL ORDER BY o.revision DESC LIMIT 1
+            ) oem ON true
             LEFT JOIN engineering_records e ON (e.organization_id,e.workspace_id,e.project_id,e.profile_id,e.profile_revision)
                 =(p.organization_id,p.workspace_id,p.id,p.profile_id,p.profile_revision)
             LEFT JOIN engineering_records c ON (c.organization_id,c.workspace_id,c.project_id,c.profile_id,c.profile_revision,c.id,c.version,c.category)
@@ -107,7 +115,7 @@ public sealed class PostgresPilotWorkflow(NpgsqlDataSource source, TimeProvider 
             LEFT JOIN stored_evidence_artifacts a ON (a.organization_id,a.workspace_id,a.record_id)
                 =(e.organization_id,e.workspace_id,e.id) AND e.kind='validation' AND e.category IN ('bench','hil','site')
             WHERE p.organization_id=@org AND p.workspace_id=@work AND p.id=@id AND p.kind='project'
-            GROUP BY p.id,q.id,asset.id,site.id
+            GROUP BY p.id,q.id,asset.id,site.id,oem.version
             """,connection,tx);
         Scope(query,actor.Scope);
         query.Parameters.AddWithValue("id", projectId);

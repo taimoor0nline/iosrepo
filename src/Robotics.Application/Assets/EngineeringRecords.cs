@@ -74,6 +74,7 @@ public interface IEngineeringRecords
     Task<SavedIdentity> CreateAsync(SessionPrincipal actor,string kind,CreateEngineeringRecord r,CancellationToken ct);
     Task<JointCalibrationReceipt> RecordCalibrationAsync(SessionPrincipal actor,Guid modelId,RecordJointCalibration request,CancellationToken ct);
     Task<VirtualRehearsalReceipt> RunRehearsalAsync(SessionPrincipal actor,Guid projectId,RunVirtualRehearsal request,CancellationToken ct);
+    Task<SavedIdentity> ImportSimvoraResultAsync(SessionPrincipal actor,ValidatedResultManifest manifest,CancellationToken ct);
     Task<SavedIdentity> ImportResultAsync(SessionPrincipal actor,ImportResultManifest request,CancellationToken ct);
     Task<SavedIdentity> EditAsync(SessionPrincipal actor,string kind,Guid id,EditEngineeringRecord r,CancellationToken ct);
     Task<SavedIdentity> ReviewAsync(SessionPrincipal actor,string kind,Guid id,ReviewEngineeringRecord r,CancellationToken ct);

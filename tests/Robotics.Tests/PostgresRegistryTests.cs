@@ -275,6 +275,7 @@ public sealed class PostgresRegistryTests
         Assert.Equal(context.Database.GetMigrations().ToArray(),migrations);
         Assert.Contains("20261221003500_ScopedReportingIndexes",migrations);
         Assert.Contains("20261221003600_PilotTransitions",migrations);
+        Assert.Contains("20261221003700_OemProfileRevisions",migrations);
         Assert.Contains("20261220003000_ChecklistReuseLineage",migrations);
         Assert.Contains("20261220003100_ValidationTestCases",migrations);
         Assert.Contains("20261220003200_EvidenceStorageCapacity",migrations);

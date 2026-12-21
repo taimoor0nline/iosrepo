@@ -36,7 +36,6 @@ control pathway must operate through the local controller/industrial safety
 architecture; browser inputs and the cloud must never replace local interlocks,
 stops, control loops or qualified commissioning. R16–R20 own that acceptance.
 
-Pending R10: actual provider launch (linked upstream user/authorization),
-scenario/trace exchange, approved twin capture and result retrieval. The current
-provider contract does not advertise result exchange. Do not pretend this local
-training trace can be imported to the provider without an agreed input contract.
+The [Studio result exchange](simvora-result-exchange.md) handles released
+engineering outcomes. Controller trace import still requires a separate
+provider input contract and live acceptance.

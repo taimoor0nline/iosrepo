@@ -41,10 +41,9 @@ standalone fixture test. Live provider OIDC enrollment and token renewal,
 entitlements and an enabled browser journey against the actual provider remain
 separate acceptance items.
 
-Pending: approved launch workflow (if required), scenario/replay or training
-references, result exchange and digital twin capture contracts, explicit
-measurement provenance review, and live cross-product operational testing.
-The current provider catalog interface does not establish a results exchange
-contract. No physical command output is added.
+See [one-time Studio launch](int12-int18-software.md) and
+[Studio result exchange](simvora-result-exchange.md) for the later
+capability-gated operations. Scenario replay, training trace exchange
+and live cross-product operational testing remain separate.
 
 The [browser controller rehearsal iteration](r10-controller-training.md) records local training inputs only. It is not a provider launch, exchange or results endpoint.

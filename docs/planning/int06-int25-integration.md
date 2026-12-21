@@ -10,7 +10,7 @@ This candidate extends the existing **read-only** software. No generic PLC/ECU, 
 | INT-09 | Read-only Modbus TCP; site-local pinned OPC UA client and existing MQTT-normalized OPC UA/RTU bridge | Real PLC/server/gateway, security and manufacturer-approved mappings |
 | INT-10 | Existing TLS MQTT exact-topic ingestion and durable observations | Broker credentials, ACLs, sensor and receipt quality at site |
 | INT-11 | Scoped mounted Simvora settings, per-request capability check and fixture token rotation | Live catalog, token lifecycle and provider entitlements |
-| INT-12 | Scoped one-time Simvora Studio launch and existing offline external result exchange | Live linked users/entitlements; provider currently has no live results API |
+| INT-12 | Scoped Studio launch, [released result import](simvora-result-exchange.md) and offline simulation manifests | Live linked users, tokens, entitlements and release verification |
 | INT-13 | ESP32-C3-DevKitM-1 reference ADC firmware and serial decoder, local cross-build passed | Supervised flash, recovery and electrical validation |
 | INT-14 | Raspberry Pi Pico and Nucleo-F401RE reference ADC firmware and serial decoder, both local cross-builds passed | Physical compatibility, supervised flashing, calibration and recovery |
 | INT-15 | Optional ROS 2 Float64 read-only local observer and MQTT relay | Approved DDS/SROS2 setup, actual topic/type/timestamp mapping and site broker ACL |
@@ -38,7 +38,7 @@ Dependencies: hidapi 2.6.3 (upstream multi-license HIDAPI notices and Rust wrapp
 
 ## Simulation and embedded
 
-Add the existing Simvora section to the operator-mounted integrated config.json, with private token file references. See R10 configuration. A capability-gated one-time launch is available for explicitly linked users; live provider results remain unsupported.
+Add the existing Simvora section to the operator-mounted integrated config.json, with private token file references. See R10 configuration. Linked users can use one-time launch and import explicitly released Studio results when both deployments enable the corresponding capabilities.
 
 The three original cross-build targets produce non-flashable Rust diagnostic libraries. The additional PlatformIO reference firmware targets three named development boards and emits bounded raw ADC frames; all three local cross-builds passed. Physical acceptance remains open.
 

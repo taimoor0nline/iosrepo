@@ -1,0 +1,102 @@
+# CorePlatform and Simvora setup
+
+Use `deploy/provider_setup.py` on a trusted Linux operator host with Python
+3.10 or later. It manages the API's existing integrated Compose configuration.
+Standalone installations need no provider configuration.
+
+## Prepare a private mount
+
+1. Select an operator-controlled absolute directory outside the repository.
+   Use mode 0700 if managed by the API account, or 0750 with a group reserved
+   for the operator and API. Set `AXONFORGE_INTEGRATION_CONFIG_DIR` to this path.
+   The [integrated overlay](int01-int05-integration.md) mounts it read-only at
+   `/run/axonforge/integrations` in the API container alone.
+2. Use a credential manager to place each authorized credential directly in
+   this directory with a separate filename, readable only by its owner or
+   the dedicated group. Use 0600 or 0640. Do not use links, shared credential
+   files or inline secrets. The setup tool examines file metadata only.
+3. Prepare an additions file outside the mount. Use the application's JSON
+   property names and the approved identifiers. The illustration below uses
+   reserved domains and illustrative IDs. Replace them before use. Include
+   only the providers and capabilities authorized for the installation.
+
+```json
+{
+  "Commercial": {
+    "Enabled": true,
+    "DirectoryEnabled": true,
+    "BaseUrl": "https://core.example.invalid",
+    "FeatureCode": "axonforge.capture",
+    "UsageDeliveryEnabled": true,
+    "UsageMetricCode": "axonforge.samples",
+    "UsageStartUtc": "2026-12-01T00:00:00Z",
+    "Mappings": [{
+      "OrganizationId": "11111111-1111-4111-8111-111111111111",
+      "WorkspaceId": "22222222-2222-4222-8222-222222222222",
+      "TenantId": "33333333-3333-4333-8333-333333333333",
+      "KeyFile": "/run/axonforge/integrations/product.key",
+      "UsageReadTokenFile": "/run/axonforge/integrations/usage.jwt"
+    }]
+  },
+  "Simvora": {
+    "Enabled": true,
+    "BaseUrl": "https://studio.example.invalid",
+    "LaunchEnabled": true,
+    "ResultsEnabled": true,
+    "Mappings": [{
+      "OrganizationId": "11111111-1111-4111-8111-111111111111",
+      "WorkspaceId": "22222222-2222-4222-8222-222222222222",
+      "ProviderWorkspaceId": "44444444-4444-4444-8444-444444444444",
+      "ExternalOrganizationId": "linked-org",
+      "TokenFile": "/run/axonforge/integrations/studio.token"
+    }]
+  }
+}
+```
+
+The commercial mapping uses a CorePlatform tenant UUID and product key.
+Each metering event requires the registered metric and approved UTC cutoff.
+Scheduling is a separate explicit setting. For [usage reconciliation](coreplatform-usage-reconciliation.md)
+supply the distinct tenant-scoped read token file. Omit that field to keep
+readback disabled. Billing decisions remain with CorePlatform.
+
+Machine identity is optional and independent of commercial metering.
+When used, add a `CorePlatform` section with `Enabled`, `BaseUrl` and
+`Mappings`. Each entry needs the local `OrganizationId`, `WorkspaceId` and
+the registered `TenantPublicId`. The API still requires a local service
+account binding. Browser SSO uses its existing separate PKCE configuration.
+
+Studio catalog access uses the approved provider workspace and token.
+Launch and results require the linked external organization and authorized
+actor. Results additionally require a canonical lowercase Studio workspace
+UUID and a provider that grants the results capability. Imported simulations
+remain separate from hardware measurements.
+
+## Preview, apply and verify
+
+```bash
+python3 deploy/provider_setup.py preview "$AXONFORGE_INTEGRATION_CONFIG_DIR" /private/additions.json
+python3 deploy/provider_setup.py apply "$AXONFORGE_INTEGRATION_CONFIG_DIR" /private/additions.json
+python3 deploy/provider_setup.py check "$AXONFORGE_INTEGRATION_CONFIG_DIR"
+```
+
+Preview checks the proposed state without writing. Check inspects the current
+configuration. Output lists enabled capabilities and mapping counts without
+paths, keys or tenant IDs. A nonzero exit blocks the operation.
+
+Apply locks the mount directory, checks for conflicting edits and atomically
+publishes `config.json` only if changed. New files use mode 0600. Ensure
+the non-root API container account has read access before restarting it.
+Repeated identical additions are safe. Add a workspace to an existing provider
+by supplying its section with only the new `Mappings` entry. Existing scopes
+can opt into readback or results without remapping. Review provider flags
+carefully because enabling a feature applies across that provider's mappings.
+The tool rejects changed destinations, credential paths, tenant bindings
+and metering terms. Rotate credentials atomically at their approved paths.
+Handle removals, scope changes and rollback through the approved deployment
+and backup process. Preserve the pre-change file in private storage.
+
+Restart the API to load settings. Run the [authorized staging checks](qa01-qa05-acceptance.md)
+and review provider-side permissions separately. Offline setup does not verify
+credentials, tenant ownership, actual delivery or invoice settlement, and
+does not contact a provider.

@@ -18,9 +18,9 @@ provider launch scope. The signed-in user requires registry.read and
 kinematics.use, and must still sign into Studio. Tickets are one-time in Studio;
 AxonForge accepts only same-origin, short-lived ticket URLs and does not cache them.
 
-The provider currently advertises results=false. Existing scoped external
-simulation result import remains the only supported exchange. Live provider result
-retrieval requires a provider-owned contract, not a guessed endpoint.
+[Result exchange](simvora-result-exchange.md) accepts explicit Studio releases
+when both deployments enable the capability. The separate offline simulation
+manifest import remains available. Both record external simulation provenance.
 
 ## INT-13/14: named firmware references
 
