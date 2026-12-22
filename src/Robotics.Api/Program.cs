@@ -9,7 +9,8 @@ using Robotics.Infrastructure.Persistence;
 
 var commands = args.Where(x => x is "--platform-admin-pin" or "--migrate" or "--bootstrap-identity" or "--recover-admin" or "--provision-workspace" or "--provision-commercial-workspace").ToArray();
 if (commands.Length > 1) throw new InvalidOperationException("Run one maintenance command at a time.");
-await using var app = RoboticsWebApp.Build(args.Where(x => !commands.Contains(x)).ToArray());
+await using var app = RoboticsWebApp.Build(args.Where(x => !commands.Contains(x)).ToArray(),
+    migrating: commands is ["--migrate"]);
 if (commands.Length == 0)
 {
     await app.RunAsync();

@@ -1,0 +1,46 @@
+# Apply last, after compose.yaml and optionally compose.integrated.yaml.
+# Each directory belongs to one service. Keep them outside the build context.
+services:
+  db:
+    environment:
+      KRB5_CONFIG: /run/axonforge/kerberos/krb5.conf
+    command:
+      - postgres
+      - -c
+      - krb_server_keyfile=/run/axonforge/kerberos/postgres.keytab
+      - -c
+      - hba_file=/run/axonforge/kerberos/pg_hba.conf
+      - -c
+      - ident_file=/run/axonforge/kerberos/pg_ident.conf
+    volumes:
+      - type: bind
+        source: ${AXONFORGE_KRB5_DB_DIR:?Set the private PostgreSQL server directory}
+        target: /run/axonforge/kerberos
+        read_only: true
+        bind:
+          create_host_path: false
+  migrate:
+    environment: &kerberos-client
+      AXONFORGE_REGISTRY_AUTH: kerberos
+      KRB5_CONFIG: /run/axonforge/kerberos/krb5.conf
+      KRB5CCNAME: FILE:/run/axonforge/kerberos/client.ccache
+    volumes:
+      - type: bind
+        source: ${AXONFORGE_KRB5_MIGRATE_DIR:?Set the migration identity directory}
+        target: /run/axonforge/kerberos
+        read_only: true
+        bind:
+          create_host_path: false
+  api:
+    environment: *kerberos-client
+    volumes:
+      - type: bind
+        source: ${AXONFORGE_KRB5_API_DIR:?Set the runtime identity directory}
+        target: /run/axonforge/kerberos
+        read_only: true
+        bind:
+          create_host_path: false
+
+secrets:
+  runtime_registry_connection:
+    file: ${AXONFORGE_RUNTIME_CONNECTION_HOST_FILE:?Use a separate runtime connection for Kerberos}

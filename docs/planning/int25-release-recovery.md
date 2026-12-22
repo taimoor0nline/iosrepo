@@ -8,9 +8,10 @@ deployment. The checks target the repository's single-instance topology.
 
 For production, keep the owner connection in `AXONFORGE_REGISTRY_CONNECTION_HOST_FILE`
 for the migration job. Set `AXONFORGE_RUNTIME_CONNECTION_HOST_FILE` to an independent
-private Npgsql connection file for the `axonforge_runtime` login. The API uses
-the owner connection for compatibility if the runtime file variable is absent
-or empty. Verify the selected login on the actual deployment.
+private Npgsql connection file for the `axonforge_runtime` login. The default
+profile falls back to the owner connection if the runtime file variable is
+absent or empty. The [Kerberos overlay](../deployment/kerberos.md) requires
+a separate runtime file and rejects privileged runtime logins.
 
 1. With the API stopped, migrate the dedicated AxonForge database as its owner.
    On a new Compose host, start the database and migration job first. Wait for

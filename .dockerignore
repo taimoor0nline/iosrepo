@@ -11,3 +11,7 @@ web/*.tsbuildinfo
 **/.env.*
 deploy/secrets
 deploy/backups
+
+**/*.keytab
+**/*.ccache
+**/krb5.conf

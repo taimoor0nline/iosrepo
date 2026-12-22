@@ -11,6 +11,7 @@ import sys
 DEPLOY = Path(__file__).resolve().parent
 SERVICES = ("db", "migrate", "engine", "api", "web")
 INTEGRATIONS = "/run/axonforge/integrations"
+KERBEROS = "/run/axonforge/kerberos"
 NETWORKS = {"db": {"registry"}, "engine": {"engine"}, "web": {"application"},
             "api": {"registry", "engine", "application"}}
 NETWORK_INSPECT = """{"internal":{{json .Internal}},
@@ -58,10 +59,12 @@ def identify_networks(row, cache):
     return roles
 
 
-def inspect_services(mode):
+def inspect_services(mode, kerberos=False):
     compose = ["compose", "-f", str(DEPLOY / "compose.yaml")]
     if mode == "integrated":
         compose += ["-f", str(DEPLOY / "compose.integrated.yaml")]
+    if kerberos:
+        compose += ["-f", str(DEPLOY / "compose.kerberos.yaml")]
     docker(*compose, "config", "--quiet")
     rows, networks = {}, {}
     for service in SERVICES:
@@ -75,7 +78,17 @@ def inspect_services(mode):
     return rows
 
 
-def check_services(rows, mode):
+def check_private_mount(row, path, required):
+    locations = {target: rw for target, rw in row["mounts"].items()
+                 if target == path or target.startswith(path + "/")}
+    if required:
+        if set(locations) != {path} or locations[path] is not False:
+            raise ValueError("Missing or writable private mount on " + row["service"])
+    elif locations:
+        raise ValueError("Unexpected private mount on " + row["service"])
+
+
+def check_services(rows, mode, kerberos=False):
     images = {}
     project = rows["api"]["project"]
     if not project or rows["db"]["health"] != "healthy":
@@ -91,13 +104,8 @@ def check_services(rows, mode):
         if name in NETWORKS and (set(row["networks"]) != NETWORKS[name] or any(
                 rows["api"]["networks"].get(role) != network_id for role, network_id in row["networks"].items())):
             raise ValueError("Unexpected network membership for " + name)
-        integration_paths = {key: rw for key, rw in row["mounts"].items()
-                             if key == INTEGRATIONS or key.startswith(INTEGRATIONS + "/")}
-        if mode == "integrated" and name == "api":
-            if set(integration_paths) != {INTEGRATIONS} or integration_paths[INTEGRATIONS] is not False:
-                raise ValueError("Expected read-only API integration mount")
-        elif integration_paths:
-            raise ValueError("Unexpected integration mount on " + name)
+        check_private_mount(row, INTEGRATIONS, mode == "integrated" and name == "api")
+        check_private_mount(row, KERBEROS, kerberos and name in ("api", "migrate", "db"))
         if name != "db":
             if not set(row["security"] or []).intersection(
                     {"no-new-privileges", "no-new-privileges:true", "no-new-privileges=true"}):
@@ -147,13 +155,14 @@ def check_http():
         raise ValueError("Web login or headers failed")
 
 
-def check(mode, expected):
-    images = check_services(inspect_services(mode), mode)
+def check(mode, expected, kerberos=False):
+    images = check_services(inspect_services(mode, kerberos), mode, kerberos)
     if expected is not None and (expected.get("schemaVersion") != 1 or expected.get("mode") != mode
+                                 or expected.get("kerberos", False) is not kerberos
                                  or expected.get("state") != "checked" or expected.get("images") != images):
         raise ValueError("Expected mode or image set differs")
     check_http()
-    return {"schemaVersion": 1, "mode": mode, "images": images, "state": "checked",
+    return {"schemaVersion": 1, "mode": mode, "kerberos": kerberos, "images": images, "state": "checked",
             "generatedAt": datetime.now(timezone.utc).isoformat(),
             "comparedWithExpectedImages": expected is not None,
             "productionRelease": "requires-independent-approval"}
@@ -162,6 +171,7 @@ def check(mode, expected):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("standalone", "integrated"), required=True)
+    parser.add_argument("--kerberos", action="store_true", help="Check the additional Kerberos overlay")
     parser.add_argument("--expect", type=Path, help="Trusted previous image report for this mode")
     args = parser.parse_args()
     try:
@@ -174,7 +184,7 @@ def main():
             expected = json.loads(data)
             if not isinstance(expected, dict):
                 raise ValueError()
-        print(json.dumps(check(args.mode, expected), indent=2))
+        print(json.dumps(check(args.mode, expected, args.kerberos), indent=2))
         return 0
     except (ValueError, KeyError, TypeError, AttributeError, OSError, http.client.HTTPException):
         # Error strings from subprocesses, parse failures or services may contain sensitive data.
