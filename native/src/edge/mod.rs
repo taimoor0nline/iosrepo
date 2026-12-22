@@ -40,6 +40,10 @@ pub struct Configuration {
     pub issued_at: Timestamp,
     pub expires_at: Timestamp,
     pub poll_seconds: u32,
+    #[serde(default)]
+    pub release_id: Option<Uuid>,
+    #[serde(default)]
+    pub release_sequence: Option<u32>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -72,6 +76,12 @@ pub fn verify(
     {
         return Err("Configuration violates identity, mode or validity constraints");
     }
+    match (config.release_id,config.release_sequence) {
+        (None,None)=>{},
+        (Some(id),Some(sequence)) if !id.is_nil()&&sequence>0&&sequence<=i32::MAX as u32&&
+            [1,6,24].iter().any(|hours|config.expires_at-config.issued_at==SignedDuration::from_hours(*hours))=>{},
+        _=>return Err("Invalid managed configuration release metadata"),
+    }
     Ok(config)
 }
 
@@ -82,4 +92,21 @@ pub struct Heartbeat {
     pub sampled_at: Timestamp,
     pub quality: &'static str,
     pub status: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all="camelCase")]
+pub struct DeploymentAcknowledgement {
+    pub release_id: Uuid,
+    pub release_sequence: u32,
+    pub payload_sha256: String,
+}
+
+impl SignedConfiguration {
+    /// Hash the precise bytes verified against the pinned signing key; not the JSON wrapper.
+    pub fn payload_sha256(&self)->Result<String,&'static str>{
+        use sha2::{Digest,Sha256};
+        let bytes=STANDARD.decode(&self.payload).map_err(|_|"Invalid payload encoding")?;
+        Ok(format!("{:x}",Sha256::digest(bytes)))
+    }
 }

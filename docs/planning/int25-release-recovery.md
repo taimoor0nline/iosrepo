@@ -1,6 +1,6 @@
 # INT-25 deployment and recovery checks
 
-Use a trusted Linux operator host with Bash, GNU coreutils, Python 3 and Docker
+Use a trusted Linux operator host with Bash, GNU coreutils, Python 3.11+ and Docker
 Compose. Set the same environment variables and Compose project name as the
 deployment. The checks target the repository's single-instance topology.
 
@@ -59,8 +59,10 @@ private database and engine networks, database health, service identities,
 capability and privilege restrictions, engine filesystem mode, the API's exclusive
 read-only integration directory in
 integrated mode, loopback API liveness and database readiness, anonymous identity
-denial and login security headers. Output omits tokens, configuration, logs and
-host paths. Neither image IDs nor files stored alongside the release prove
+denial and login security headers. The receipt also checks the registry database name, PostgreSQL major version and
+exact release migration IDs, and records database and application readiness. Version 2
+expected receipts additionally compare the database metadata. Existing version 1 receipts
+remain image-only expectations. Output omits tokens, configuration, logs and host paths. Neither image IDs nor files stored alongside the release prove
 authenticity. Establish trust in expected reports and image provenance independently.
 For applicable providers use the existing [staging preflight](qa01-qa05-acceptance.md)
 and perform SSO, usage reconciliation and billing checks separately. CorePlatform
@@ -68,43 +70,87 @@ retains ownership of entitlements and billing.
 
 ## Backup and recovery
 
+The INT-42 recovery gate extends the original INT-25 procedure. Use a checked-out
+release matching the intended database schema, and explicitly select an isolated
+Compose recovery project/host. A new named disposable database is created, never
+a replacement for the live database.
+
 ```bash
 dump=$(bash deploy/backup.sh /private/backups)
 bash deploy/verify-backup.sh "$dump"
-# Compare with an independently retained SHA-256 digest when available.
-AXONFORGE_BACKUP_SHA256="$(cat /separate/trusted-digest)" \
-  bash deploy/restore-disposable.sh "$dump" axonforge_restore_rehearsal
+# Independently retain both digests in approved, separate storage at backup time.
+# Use the retained values, not values calculated from a received archive.
+AXONFORGE_BACKUP_SHA256="$(cat /separate/trusted-dump-digest)" \
+AXONFORGE_BACKUP_MANIFEST_SHA256="$(cat /separate/trusted-manifest-digest)" \
+  bash deploy/restore-disposable.sh "$dump" axonforge_restore_rehearsal \
+  > /private/recovery-receipt.json
 ```
 
-Each archive has a private companion file named `<dump>.sha256`. Retain both
-in approved encrypted storage and record the expected digest independently.
-Checksums detect accidental damage. An attacker able to replace both files
-could also replace the checksum. Restore only trusted AxonForge archives.
-For legacy dumps without a sidecar the independently recorded digest is required.
-Never calculate a missing trusted value from an unverified archive.
+Keep the archive, `<dump>.sha256` and `<dump>.manifest.json` together in
+approved encrypted storage. The manifest records the source database, creation
+time, archive length and SHA-256, PostgreSQL major version, exact checked-in
+migration IDs, public table row counts and hashes of per-workspace row counts.
+The inventory and dump use one exported read-only repeatable-read snapshot:
+concurrent writes after that snapshot cannot change the counts in the manifest.
+Inventory scans may be expensive; measure source load and coordinate schema
+migrations and backup scheduling. Publish the archive last; an interrupted
+operation can leave orphan companion files but not a successfully published
+incomplete archive.
+
+Hashes detect damage and mismatch, not authorship. A party controlling the
+archive and its adjacent files can replace them together. Verify independently
+retained digests before trusting the content, and restore only authorized
+AxonForge archives. A legacy dump without a manifest can still be checked for
+its independently retained archive digest and listing, but cannot pass the
+manifest-bound restoration gate. Do not manufacture a manifest from an
+unverified old archive; rehearse historical recovery under the separately
+reviewed historical recovery procedure with matching tools.
 
 Use an absolute, owner-only directory and private files. Set `TMPDIR` to an
-approved encrypted location with room for the entire archive. The restore
-verifies the snapshot checksum and archive listing before creating a fresh
-`axonforge_restore_*` database. Restoration uses one transaction and then checks
-migration history plus every retained evidence digest against payload and record.
-The consistency query expects a schema with stored evidence support. Any failure
-is a blocked drill. An existing target is never overwritten or dropped. If
-restoration or validation fails after creation, quarantine the disposable database
-for operator inspection and cleanup. Independently check application access,
-business data and recovery objectives before promotion. Keep configuration,
-private keys, artifacts and local edge state under their own recovery policies.
+approved encrypted location with room for the entire archive. Verification
+requires the exact release migration set and matching target PostgreSQL major.
+The restore copies the archive and manifest to private snapshots, validates
+them before database creation, and creates a new `axonforge_restore_*` database
+from pristine `template0`. It uses one restore transaction and then checks the
+exact migrations, restored table counts and scope-count hashes, and every retained
+evidence digest against its payload and scoped record. A missing or altered
+table, row count or workspace distribution blocks acceptance. Source evidence
+corruption blocks backup publication. Non-public database objects, full row-by-row
+business equality and external files/credentials are not independently verified
+by the inventory; the trusted dump digest and operator checks remain necessary.
+
+Only successful validation emits a JSON receipt with archive and manifest
+digests, target name, migration IDs, PostgreSQL major, number of tables checked,
+evidence integrity and database readiness. `independentManifestVerified` indicates
+whether the caller supplied a matching externally retained manifest digest;
+adjacent files alone are not proof of trusted provenance. The receipt state is
+`disposable-restore-verified` only when that independently retained manifest
+digest matches, and otherwise `disposable-restore-rehearsed` even when all local
+inventory checks pass. Application readiness
+for the restored database is explicitly not checked. An existing target is never
+overwritten or dropped. If restoration or validation fails after creation,
+quarantine the disposable database for operator inspection/cleanup. No script
+promotes, migrates, drops, or repoints the production database.
+
+Separately reapply and verify runtime grants on the isolated recovery database,
+start the matching application against that target with isolated configuration
+and credentials, verify health, access boundaries, business records, recovery
+objectives, and record the reviewed release report using `check_release.py` for
+the matching standard topology. That release check probes the standard
+`axonforge` database and does not falsely claim the disposable restore passed
+application readiness. Keep configuration, private keys, artifacts and local edge
+state under their own recovery policies.
 
 ## Local verification
 
 ```bash
 python3 -m unittest discover -s tests/deploy -p 'test_recovery.py'
 python3 -m unittest discover -s tests/deploy -p 'test_check_release.py'
-# Optional isolated drill with PostgreSQL 16 binaries on PATH and OpenSSL
+# Optional isolated drill with PostgreSQL 16+ client/server binaries on PATH and OpenSSL
 bash tests/deploy/postgres-recovery.sh
 ```
 
-The PostgreSQL drill uses a fresh local cluster with test tables. The existing
+The PostgreSQL drill uses a fresh local cluster with deliberately small scoped test tables and release migration identifiers. The existing
 Compose smoke exercises the actual migrated schema and both deployment modes.
 Neither fixture establishes customer restore objectives, operating-system code
 signing, billing reconciliation, site acceptance or production authorization.

@@ -1,8 +1,11 @@
 import importlib.util
 import subprocess
+import sys
 from pathlib import Path
 import unittest
 from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "deploy"))
 
 spec = importlib.util.spec_from_file_location("check_release", Path(__file__).resolve().parents[2] / "deploy/check_release.py")
 release = importlib.util.module_from_spec(spec)
@@ -28,6 +31,10 @@ def fixture():
     return rows
 
 
+def database_fixture():
+    return {"database": "axonforge", "postgresMajor": 16, "migrationIds": release.required_migrations()}
+
+
 class DeployTests(unittest.TestCase):
     def test_integrated_and_standalone_modes(self):
         services = fixture()
@@ -48,7 +55,7 @@ class DeployTests(unittest.TestCase):
         path = "/run/axonforge/kerberos"
         for name in ("db", "migrate", "api"):
             rows[name]["mounts"][path] = False
-        with patch.object(release, "inspect_services", return_value=rows), patch.object(release, "check_http"):
+        with patch.object(release, "inspect_services", return_value=rows), patch.object(release, "check_http"), patch.object(release, "check_database", return_value=database_fixture()):
             receipt = release.check("standalone", None, kerberos=True)
             self.assertTrue(receipt["kerberos"])
             with self.assertRaises(ValueError):
@@ -97,16 +104,38 @@ class DeployTests(unittest.TestCase):
 
     def test_replay_checks_image_and_mode(self):
         rows = fixture()
-        with patch.object(release, "inspect_services", return_value=rows), patch.object(release, "check_http"):
+        with patch.object(release, "inspect_services", return_value=rows), patch.object(release, "check_http"), patch.object(release, "check_database", return_value=database_fixture()):
             expected = release.check("standalone", None)
-            self.assertEqual(expected["images"], release.check("standalone", expected)["images"])
+            matched = release.check("standalone", expected)
+            self.assertEqual(expected["images"], matched["images"])
+            self.assertTrue(matched["comparedWithExpectedDatabase"])
+            legacy = release.check("standalone", expected | {"schemaVersion": 1})
+            self.assertFalse(legacy["comparedWithExpectedDatabase"])
             self.assertEqual("requires-independent-approval", expected["productionRelease"])
             for key, value in [("mode", "integrated"), ("images", {}), ("state", "blocked")]:
                 with self.assertRaises(ValueError):
                     release.check("standalone", expected | {key: value})
+            for wrong in ({"database": "other"}, {"postgresMajor": 17}, {"migrationIds": []}):
+                with self.assertRaises(ValueError):
+                    release.check("standalone", expected | {"database": database_fixture() | wrong})
+            self.assertEqual("verified", expected["databaseReadiness"])
+            self.assertTrue(expected["comparedWithExpectedDatabase"] is False)
             rows["web"]["image"] = "sha256:" + "e" * 64
             with self.assertRaises(ValueError):
                 release.check("standalone", expected)
+
+    def test_exact_registry_release_schema_required(self):
+        row = database_fixture()
+        for candidate in (row, row | {"database":"wrong"}, row | {"postgresMajor": 15},
+                          row | {"migrationIds": row["migrationIds"][:-1]},
+                          row | {"migrationIds": row["migrationIds"] + ["20270101000000_Future"]}):
+            with patch.object(release, "docker", return_value=release.json.dumps(candidate)) as docker:
+                if candidate == row:
+                    self.assertEqual(row, release.check_database("standalone"))
+                    self.assertIn("-X", docker.call_args.args)
+                else:
+                    with self.assertRaises(ValueError):
+                        release.check_database("standalone")
 
     def test_http_health_redirect_and_wrong_status_rejected(self):
         with patch.object(release, "get_local") as get:

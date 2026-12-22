@@ -217,7 +217,7 @@ def merge(config, additions):
                 current[field] = value
 
 
-def protected_references(config):
+def protected_references(config, root):
     names = set()
     for section in ("Email", "Edge", "FederatedIdentity"):
         settings = config.get(section, {})
@@ -230,6 +230,24 @@ def protected_references(config):
                 path = os.path.normpath(value)
                 if path.startswith(MOUNT):
                     names.add(path[len(MOUNT):])
+    # Provider updates must preserve the operator-managed alert settings and
+    # cannot assign a credential already reserved for the independent audit key.
+    audit = config.get("AuditExport", {})
+    require(isinstance(audit, dict) and audit.keys() <= {"SigningKeyFile"},
+            "Invalid audit export configuration")
+    if "SigningKeyFile" in audit:
+        check_secret(root, audit["SigningKeyFile"], 4096, names)
+        info = private_file(root / audit["SigningKeyFile"][len(MOUNT):])
+        require(stat.S_IMODE(info.st_mode) in (0o400, 0o600), "Audit signing key requires owner-only permissions")
+    alerts = config.get("OperationalAlerts", {})
+    require(isinstance(alerts, dict) and alerts.keys() <= {"Enabled", "IntervalMinutes", "EscalationMinutes"},
+            "Invalid operational alert settings")
+    interval, escalation = alerts.get("IntervalMinutes", 5), alerts.get("EscalationMinutes", 30)
+    require(type(alerts.get("Enabled", False)) is bool and type(interval) is int and 1 <= interval <= 60
+            and type(escalation) is int and interval <= escalation <= 1440,
+            "Operational alerts require explicit boolean and bounded intervals")
+    require(not alerts.get("Enabled") or config.get("Email", {}).get("Enabled") is True,
+            "Operational alerts require enabled email delivery")
     return names
 
 
@@ -269,7 +287,7 @@ def run(mode, root, patch):
         info = None
     previous = read_config(target) if info else None
     config = load(previous) if info else {}
-    require(config.keys() <= (PROVIDERS.keys() | {"Email", "Edge", "FederatedIdentity"}),
+    require(config.keys() <= (PROVIDERS.keys() | {"Email", "Edge", "FederatedIdentity", "AuditExport", "OperationalAlerts"}),
             "Unsupported top-level configuration section")
     before = json.dumps(config, allow_nan=False)
     if patch:
@@ -277,7 +295,7 @@ def run(mode, root, patch):
         merge(config, load(read_config(patch)))
     active = {name: config[name] for name in PROVIDERS if name in config}
     require(active, "No provider configuration found")
-    seen = protected_references(config)
+    seen = protected_references(config, root)
     for name, settings in active.items():
         validate(name, settings, root, seen)
     data = json.dumps(config, ensure_ascii=False, allow_nan=False, indent=2).encode("utf-8") + b"\n"

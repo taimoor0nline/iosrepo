@@ -12,7 +12,7 @@ internal static class IntegrationConfiguration
             var bytes=ReadFile(path,131072);
             using var parsed=JsonDocument.Parse(bytes,new JsonDocumentOptions{MaxDepth=12});
             if(parsed.RootElement.ValueKind!=JsonValueKind.Object||
-                parsed.RootElement.EnumerateObject().Any(p=>p.Name is not ("Commercial" or "CorePlatform" or "FederatedIdentity" or "Email" or "Edge" or "Simvora")))
+                parsed.RootElement.EnumerateObject().Any(p=>p.Name is not ("Commercial" or "CorePlatform" or "FederatedIdentity" or "Email" or "Edge" or "Simvora" or "AuditExport" or "OperationalAlerts")))
                 throw new InvalidOperationException("Integration configuration may contain only approved integration sections.");
             configuration.AddJsonStream(new MemoryStream(bytes));
         }

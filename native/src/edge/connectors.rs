@@ -349,7 +349,7 @@ mod tests {
         let now=Timestamp::now();
         let expires_at=now+SignedDuration::from_mins(5);
         let config=Configuration{schema_version:1,identity:state.identity.clone(),mode:"read-only".into(),
-            issued_at:now,expires_at,poll_seconds:30};
+            issued_at:now,expires_at,poll_seconds:30,release_id:None,release_sequence:None};
         let payload=serde_json::to_vec(&config).unwrap();
         let sig:Signature=key.sign(&payload);
         state.set_test_authorization(SignedConfiguration{payload:STANDARD.encode(payload),signature:STANDARD.encode(sig.to_bytes())},

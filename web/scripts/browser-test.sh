@@ -11,7 +11,7 @@ export AXONFORGE_BOOTSTRAP_PASSWORD="$AXONFORGE_E2E_PASSWORD"
 export AXONFORGE_API_URL=http://127.0.0.1:5080
 export AXONFORGE_WEB_ORIGIN=http://127.0.0.1:3200
 export AXONFORGE_INSECURE_LOCAL_COOKIE=true
-export Email__Enabled=false
+export Email__Enabled=false OperationalAlerts__Enabled=false
 # All scenarios share a disposable registry and loopback address. Explicitly
 # widen only this test fixture's IP login budget; production defaults remain 20.
 export ApiRateLimits__LoginPerMinute=1200
@@ -71,6 +71,18 @@ start_api() {
   cat /tmp/axonforge-e2e-api.log >&2
   return 1
 }
+alerts_spec=e2e/operational-alerts.spec.ts
+configure_alert_fixture() {
+  # Separate process settings; no messages are expected with disabled
+  # providers and no overdue retention in this isolated fixture.
+  # The loopback-only endpoint must never be used as a production relay.
+  export Email__Enabled=true OperationalAlerts__Enabled=true
+  export OperationalAlerts__IntervalMinutes=1 OperationalAlerts__EscalationMinutes=2
+  export Email__Host=127.0.0.1 Email__Port=1 Email__Sender=sender@example.invalid
+  openssl rand -base64 32 > "$signing_dir/alerts-email.key"
+  chmod 600 "$signing_dir/alerts-email.key"
+  export Email__EncryptionKeyFile="$signing_dir/alerts-email.key"
+}
 platform_spec=e2e/platform-admin.spec.ts
 switch_spec=e2e/workspace-switch.spec.ts
 configure_platform_fixture() {
@@ -126,7 +138,8 @@ run_provider() (
   npx playwright test "$@"
 )
 if (( $# )); then
-  if [[ "$*" == *simvora-provider.spec.ts* ]]; then configure_studio_fixture
+  if [[ "${AXONFORGE_E2E_ALERTS_ENABLED:-0}" == 1 && "$*" == *operational-alerts.spec.ts* ]]; then configure_alert_fixture
+  elif [[ "$*" == *simvora-provider.spec.ts* ]]; then configure_studio_fixture
   elif [[ "$*" == *coreplatform-provider.spec.ts* ]]; then configure_core_fixture
   elif [[ "$*" == *platform-admin.spec.ts* || "$*" == *workspace-switch.spec.ts* ]]; then configure_platform_fixture
   fi
@@ -140,6 +153,7 @@ else
     npx playwright test --output="test-results/cohort-$((i/6+1))" "${specs[@]:i:6}" || result=1
     stop_api
   done
+  run_provider configure_alert_fixture --output=test-results/alerts-enabled "$alerts_spec" || result=1
   run_provider configure_studio_fixture --output=test-results/studio "$studio_spec" || result=1
   run_provider configure_core_fixture --output=test-results/core "$core_spec" || result=1
   run_provider configure_platform_fixture --output=test-results/platform "$platform_spec" "$switch_spec" || result=1

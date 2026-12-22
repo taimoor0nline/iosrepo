@@ -1,4 +1,6 @@
 """Real API/Rust client TLS round trip; disposable test PostgreSQL only."""
+import base64
+import hashlib
 import datetime
 import http.server
 import json
@@ -93,6 +95,9 @@ def main():
             approved=api(api_origin,"channels/"+channel["id"]+"/approve","POST",
                 {"version":channel["version"],"approvalReference":"SIMULATOR-R06"},"Bearer",session)
             drop_upload = threading.Event()
+            drop_acknowledgement = threading.Event()
+            replay_configuration = []
+
             class Proxy(http.server.BaseHTTPRequestHandler):
                 def log_message(self,*args): pass
                 def forward(self):
@@ -107,6 +112,13 @@ def main():
                         response=e
                     with response:
                         data=response.read()
+                        if self.path == "/api/v1/edge/configuration/acknowledgement" and response.status==204 and drop_acknowledgement.is_set():
+                            drop_acknowledgement.clear()
+                            self.close_connection=True
+                            return  # Durable receipt committed; the client must retry safely.
+                        if self.path == "/api/v1/edge/configuration" and replay_configuration:
+                            data=json.dumps(replay_configuration.pop()).encode()
+
                         if self.path == "/api/v1/edge/observations" and response.status==200 and drop_upload.is_set():
                             drop_upload.clear()
                             self.close_connection=True
@@ -143,6 +155,32 @@ def main():
             assert run("once") == "online"
             detail=api(api_origin,"edge-management/"+reg["id"],scheme="Bearer",token=session)
             assert detail["connection"]=="online" and detail["quality"]=="good"
+            # INT-41: legacy enrollment is unchanged until an administrator explicitly
+            # approves a managed read-only configuration policy. The real Rust cycle
+            # verifies, persists and acknowledges the exact signed payload.
+            release=api(api_origin,"edge-releases","POST",
+                {"edgeId":reg["id"],"expectedGatewayVersion":reg["version"],"previousReleaseId":None,"leaseHours":1,
+                 "approvalReference":"FIXTURE-EDGE-RELEASE-1"},"Bearer",session,201)["id"]
+            assert api(api_origin,"edge-releases/"+release,scheme="Bearer",token=session)["status"]=="pending"
+            drop_acknowledgement.set()
+            assert run("once")=="offline"
+            assert not drop_acknowledgement.is_set()
+            first=api(api_origin,"edge-releases/"+release,scheme="Bearer",token=session)
+            assert first["status"]=="acknowledged"
+            assert run("once")=="online"
+            first_retry=api(api_origin,"edge-releases/"+release,scheme="Bearer",token=session)
+            assert first_retry["acknowledgedAt"]==first["acknowledgedAt"]
+            cached=json.loads((state_dir/"state.json").read_text())["configuration"]
+            assert hashlib.sha256(base64.b64decode(cached["payload"])).hexdigest()==first["payloadSha256"]
+            new=api(api_origin,"edge-releases","POST",
+                {"edgeId":reg["id"],"expectedGatewayVersion":reg["version"],"previousReleaseId":release,"leaseHours":6,
+                 "approvalReference":"FIXTURE-EDGE-RELEASE-2"},"Bearer",session,201)["id"]
+            assert run("once")=="online"
+            assert api(api_origin,"edge-releases/"+new,scheme="Bearer",token=session)["status"]=="acknowledged"
+            assert api(api_origin,"edge-releases/"+release,scheme="Bearer",token=session)["status"]=="superseded"
+            replay_configuration.append(cached)
+            assert run("once")=="configuration-unavailable", "Older signed release was accepted"
+            assert run("once")=="online"
             server.shutdown();server.server_close();server=None
             assert run("once")=="offline"
             observed=datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(minutes=10)

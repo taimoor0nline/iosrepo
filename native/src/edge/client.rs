@@ -1,7 +1,7 @@
 use std::{io::Read, time::Duration};
 use reqwest::{blocking::{Client, Response}, redirect::Policy, Certificate, StatusCode, Url};
 use serde::{de::DeserializeOwned, Deserialize};
-use super::{DeviceIdentity, Heartbeat, SignedConfiguration, observations::{Batch, Channel, Observation, Receipt, validate_channels}};
+use super::{DeploymentAcknowledgement, DeviceIdentity, Heartbeat, SignedConfiguration, observations::{Batch, Channel, Observation, Receipt, validate_channels}};
 
 pub struct EdgeClient {
     client: Client,
@@ -74,6 +74,14 @@ impl EdgeClient {
         let response=self.client.get(self.endpoint("api/v1/edge/configuration"))
             .header("Authorization",format!("Edge {token}")).send().map_err(|_|Failure::Offline)?;
         Self::decode(Self::check(response)?)
+    }
+    pub fn acknowledge_configuration(&self,token:&str,ack:&DeploymentAcknowledgement)->Result<(),Failure>{
+        if !valid_secret(token,"ad_"){return Err(Failure::Rejected)}
+        let response=self.client.post(self.endpoint("api/v1/edge/configuration/acknowledgement"))
+            .header("Authorization",format!("Edge {token}")).json(ack)
+            .send().map_err(|_|Failure::Offline)?;
+        if Self::check(response)?.status()!=StatusCode::NO_CONTENT{return Err(Failure::Rejected)}
+        Ok(())
     }
     pub fn channels(&self, token:&str) -> Result<Vec<Channel>,Failure> {
         if !valid_secret(token,"ad_") { return Err(Failure::Rejected); }

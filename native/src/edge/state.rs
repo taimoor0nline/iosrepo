@@ -4,7 +4,7 @@ use jiff::Timestamp;
 use super::platform_store as platform;
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
-use super::{client::{EdgeClient, Failure, valid_secret}, verify, DeviceIdentity, Heartbeat, SignedConfiguration,
+use super::{client::{EdgeClient, Failure, valid_secret}, verify, DeploymentAcknowledgement, DeviceIdentity, Heartbeat, SignedConfiguration,
     observations::{Channel, ChannelLease, Queue, Sample, AcceptFailure, UPLOAD_BATCH, validate_channels}};
 const MAX_STATE_BYTES:usize=2*1024*1024;
 // Four bounded uploads per authorized cycle; enough to drain the 16 native mappings
@@ -21,6 +21,10 @@ pub struct State {
     pub(crate) sequence: u64,
     pub(crate) configuration: Option<SignedConfiguration>,
     pub(crate) last_issued: Option<Timestamp>,
+    #[serde(default)]
+    last_release: Option<(u32,uuid::Uuid)>,
+    #[serde(default)]
+    acknowledged_hash: Option<String>,
     pub(crate) revoked: bool,
     #[serde(default)]
     pub(crate) desktop_trust: Option<DesktopTrust>,
@@ -40,7 +44,7 @@ pub(crate) struct DesktopTrust {
 }
 impl State {
     pub fn enrolled(origin:String, identity:DeviceIdentity,token:String)->Self{
-        Self{identity,origin,token:Some(token),sequence:0,configuration:None,last_issued:None,revoked:false,desktop_trust:None,channel_lease:None,queue:Queue::default(),queue_blocked:false}
+        Self{identity,origin,token:Some(token),sequence:0,configuration:None,last_issued:None,last_release:None,acknowledged_hash:None,revoked:false,desktop_trust:None,channel_lease:None,queue:Queue::default(),queue_blocked:false}
     }
     #[cfg(all(test,unix))]
     pub(crate) fn set_test_authorization(&mut self,configuration:SignedConfiguration,lease:ChannelLease){
@@ -190,12 +194,32 @@ pub fn cycle(store:&Store,state:&mut State,client:&EdgeClient,pin:&VerifyingKey)
     let token=state.token.clone().ok_or("Device is not enrolled")?;
     let envelope=match client.configuration(&token){Ok(x)=>x,Err(e)=>return failed(store,state,pin,e)};
     let config=match verify(&envelope,pin,&state.identity,Timestamp::now()) {
-        Ok(c) if !state.last_issued.is_some_and(|last| c.issued_at < last)=>c,
+        Ok(c) if !state.last_issued.is_some_and(|last| c.issued_at < last)&&
+            !state.last_release.is_some_and(|(old_seq,old_id)|
+                match (c.release_sequence,c.release_id){
+                    (Some(seq),Some(id))=>seq<old_seq||(seq==old_seq&&id!=old_id),
+                    _=>true
+                })=>c,
         _=>return failed(store,state,pin,Failure::Rejected),
+    };
+    let acknowledgement=match (config.release_id,config.release_sequence){
+        (Some(id),Some(sequence))=>{
+            state.last_release=Some((sequence,id));
+            let hash=envelope.payload_sha256()?;
+            if state.acknowledged_hash.as_ref()==Some(&hash){None}
+            else{Some(DeploymentAcknowledgement{release_id:id,release_sequence:sequence,payload_sha256:hash})}
+        },
+        _=>None,
     };
     state.last_issued=Some(config.issued_at);
     state.configuration=Some(envelope);
     store.save(state)?;
+    // Only acknowledge a verified configuration already durably cached for this enrollment.
+    if let Some(ack)=acknowledgement{
+        if let Err(error)=client.acknowledge_configuration(&token,&ack){return failed(store,state,pin,error)}
+        state.acknowledged_hash=Some(ack.payload_sha256);
+        store.save(state)?;
+    }
     let channels=match client.channels(&token) { Ok(value)=>value, Err(error)=>return failed(store,state,pin,error) };
     state.channel_lease=Some(ChannelLease { expires_at:config.expires_at, channels });
     state.sequence=state.sequence.checked_add(1).filter(|s|*s<=i64::MAX as u64).ok_or("Heartbeat sequence exhausted; issue new enrollment")?;

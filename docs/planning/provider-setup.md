@@ -109,3 +109,34 @@ Restart the API to load settings. Run the [authorized staging checks](qa01-qa05-
 and review provider-side permissions separately. Offline setup does not verify
 credentials, tenant ownership, actual delivery or invoice settlement, and
 does not contact a provider.
+
+## Optional operational controls
+
+The same private, read-only API mount accepts operator-managed
+`AuditExport` and `OperationalAlerts` sections. The provider additions tool
+preserves these sections; it does not grant or modify operational permissions.
+Provision the separate audit signing key under the API account with mode
+0400 or 0600, not the edge signing key or a provider token. Do not place PEM
+content in JSON. For example:
+
+```json
+{
+  "AuditExport": {
+    "SigningKeyFile": "/run/axonforge/integrations/audit-signing.pem"
+  },
+  "OperationalAlerts": {
+    "Enabled": true,
+    "IntervalMinutes": 5,
+    "EscalationMinutes": 30
+  }
+}
+```
+
+Merge these settings into the reviewed private configuration along with
+the authorized `Email` section (enabled SMTP, protected secret file
+references). A workspace administrator must separately opt in to alerts
+using their verified email. Restart matching API replicas only after
+migration and runtime grants. Verify signing and email delivery before
+accepting the installation. The setup check inspects audit key metadata
+but does not read the key or test the relay; the audit export verifies the
+actual key when used.

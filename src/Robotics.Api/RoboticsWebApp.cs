@@ -83,7 +83,7 @@ public static class RoboticsWebApp
             builder.Services.AddScoped<IEquipmentProfiles, PostgresEquipmentProfiles>();
             builder.Services.AddScoped<IOemRegistry, PostgresOemRegistry>();
             builder.Services.AddScoped<IVisionReleases, PostgresVisionReleases>();
-            builder.Services.AddOperations(builder.Configuration);
+            builder.Services.AddOperations(builder.Configuration, migrating);
             builder.Services.AddScoped<IEngineeringRecords, PostgresEngineeringRecords>();
             builder.Services.AddScoped<IPilotWorkflow, PostgresPilotWorkflow>();
             builder.Services.AddScoped<IAssetHandoff,PostgresAssetHandoff>();
@@ -107,6 +107,7 @@ public static class RoboticsWebApp
             builder.Services.AddSingleton(edge);
             builder.Services.AddSingleton(new EdgeConfigurationSigner(edge, TimeProvider.System));
             builder.Services.AddScoped<IEdgeRegistry, PostgresEdgeRegistry>();
+            builder.Services.AddScoped<IEdgeConfigurationReleases, PostgresEdgeConfigurationReleases>();
             builder.Services.AddScoped<IChannelRegistry, PostgresChannelRegistry>();
             builder.Services.AddScoped<IObservationStore, PostgresObservationStore>();
             builder.Services.AddScoped<IFleetOverview,PostgresFleetOverview>();
@@ -246,6 +247,7 @@ public static class RoboticsWebApp
             app.MapRobotModels();
             app.MapWorkspaceAdministration();
             app.MapEdge();
+            app.MapEdgeConfigurationReleases();
             app.MapChannels();
             app.MapObservationHistory();
             app.MapFleetOverview();
