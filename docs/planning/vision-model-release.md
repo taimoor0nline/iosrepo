@@ -67,9 +67,10 @@ evidence or failed thresholds. Exit 2 means invalid or inaccessible inputs.
 
 Only after success should the authorized owner archive the previous selection
 and promote the new file using their protected deployment/change-control
-process. Track revision/reference uniqueness, file ownership, approval custody
-and rollback history externally. The selection is not a signed certificate, and
-the tool does not maintain an automatic active-release database or anti-rollback
+process. For standalone use, track revision/reference uniqueness, file ownership,
+approval custody and rollback history externally, or use the INT-38 registry
+described below. The selection is not a signed certificate, and
+the standalone tool does not maintain its own active-release database or anti-rollback
 counter. An operator may requalify a different version or camera under a new
 review and new evidence.
 
@@ -130,3 +131,54 @@ The 56-test integration suite ran successfully. No physical camera, selected
 customer model, independently reviewed real dataset, inference server or
 provider credentials were available; actual performance and site acceptance
 remain pending.
+
+## INT-38 — Central release registry
+
+The scoped Vision Releases screen and `/api/v1/vision-releases` bring release
+custody and change control into the application. Human users need both
+`registry.read` and `engineering.manage` in the selected scope; machine and
+partner accounts cannot mutate or read the registry. Each release must target
+an existing in-scope project and its currently approved profile revision.
+
+1. Import the exact qualified INT-35 JSON into a draft. Keep the reviewed raw
+   evidence and model artifacts in controlled site storage; only the selection
+   manifest is imported here. The server validates its structure, digests,
+   held-out qualification declaration, dates and metadata, but does not
+   independently evaluate or authenticate the underlying evidence.
+2. The originating user may correct draft content while retaining its identity,
+   then submit it for independent review. An authorized, different human actor
+   must approve it after inspecting the actual evidence and artifact. Submitted
+   content becomes immutable.
+3. An authorized human activates an approved newer release. Activation is an
+   atomic metadata transaction, superseding any previous active release for that
+   scoped project and camera. An explicit rollback can restore a still-valid,
+   superseded prior release. Every transition is reasoned and audited; stale
+   versions are rejected, and revoked releases cannot be restored.
+4. An operator downloads the exact active, unexpired selection JSON and checks
+   its SHA-256 digest against the registry before transferring it securely to
+   the existing locally protected selection path. The active download is
+   rejected if the scoped project or its approved profile revision has changed.
+   The local operator still performs the deployment, change control and
+   independently approved adapter use described above.
+
+The registry tracks lifecycle transitions and selected version, not live model
+installation. A central supersession or revocation does **not** remotely
+remove previously downloaded files or stop equipment; site operators must
+withdraw those copies and confirm the change. The local adapters continue to
+apply their own checks. The registry does not start inference, fetch network
+artifacts, run camera capture, accept raw datasets, authenticate model signatures
+or automatically monitor accuracy. External results remain subject to their
+existing import and review workflow.
+
+List, detail and exact active-selection export are GET operations. Creation is
+POST on the collection, draft editing is PUT on the release, and transitions
+are POST on `/api/v1/vision-releases/{id}/transition` with expected version and
+reason. The active selection is read at `/api/v1/vision-releases/{id}/selection`.
+
+Automated software evidence is covered by `INT38VisionReleaseTests` (strict
+manifest validation, real PostgreSQL HTTP lifecycle, scope enforcement,
+independent approval, optimistic concurrency, exact export, rollback, revoke,
+audit and database guards) and the Playwright `vision-releases.spec.ts` workflow.
+These tests use synthetic selection metadata only; actual customer vision
+accuracy, artifact trust/licensing, physical capture, live provider integration
+and commissioning remain separate validation activities.

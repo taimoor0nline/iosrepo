@@ -6,6 +6,11 @@ const namedCatalog = "(teams|customers|sites|locations|partners)";
 const engineering =
   "(project|component|bom|checklist|robot-model|firmware|validation|handover|test-case)";
 const routes: [string, RegExp][] = [
+  ["GET", /^workspace\/provider-recovery$/],
+  ["POST", /^workspace\/audit-export$/],
+  ["GET", new RegExp("^vision-releases(/" + id + "(/selection)?)?$")],
+  ["POST", new RegExp("^vision-releases(/" + id + "/transition)?$")],
+  ["PUT", new RegExp("^vision-releases/" + id + "$")],
   ["GET", /^platform\/(access|workspaces)$/],
   ["POST", /^platform\/organizations$/],
   ["POST", new RegExp("^platform/organizations/" + id + "/workspaces$")],

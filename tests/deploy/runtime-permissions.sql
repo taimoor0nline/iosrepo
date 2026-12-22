@@ -19,6 +19,15 @@ BEGIN
        OR has_table_privilege(current_user, 'public.scheduled_usage_coordination', 'INSERT,DELETE,TRUNCATE,TRIGGER')
        OR has_any_column_privilege(current_user, 'public.scheduled_usage_coordination', 'INSERT')
        OR NOT has_table_privilege(current_user, 'public.scheduled_usage_coordination', 'UPDATE')
+       OR has_table_privilege(current_user, 'public.vision_releases','DELETE,TRUNCATE,TRIGGER,REFERENCES')
+       OR has_table_privilege(current_user, 'public.api_rate_limit_windows','TRUNCATE,TRIGGER,REFERENCES')
+       OR NOT has_table_privilege(current_user, 'public.vision_releases','SELECT')
+       OR NOT has_table_privilege(current_user, 'public.vision_releases','INSERT')
+       OR NOT has_table_privilege(current_user, 'public.vision_releases','UPDATE')
+       OR NOT has_table_privilege(current_user, 'public.api_rate_limit_windows','SELECT')
+       OR NOT has_table_privilege(current_user, 'public.api_rate_limit_windows','INSERT')
+       OR NOT has_table_privilege(current_user, 'public.api_rate_limit_windows','UPDATE')
+       OR NOT has_table_privilege(current_user, 'public.api_rate_limit_windows','DELETE')
        OR NOT has_table_privilege(current_user, 'public.oem_profile_revisions', 'UPDATE')
        OR NOT has_table_privilege(current_user, 'public.pilot_transitions', 'INSERT')
        OR NOT has_table_privilege(current_user, 'public.observations', 'DELETE')
@@ -68,6 +77,14 @@ BEGIN
     BEGIN
         DELETE FROM public.scheduled_usage_coordination WHERE false;
         RAISE EXCEPTION 'Runtime role can delete coordination singleton';
+    EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+    BEGIN
+        DELETE FROM public.vision_releases WHERE false;
+        RAISE EXCEPTION 'Runtime role can delete vision release history';
+    EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+    BEGIN
+        TRUNCATE public.api_rate_limit_windows;
+        RAISE EXCEPTION 'Runtime role can truncate shared rate limits';
     EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
 ROLLBACK;

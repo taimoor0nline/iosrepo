@@ -150,3 +150,13 @@ See the [INT-34 through INT-36 implementation and validation](planning/int34-int
 | INT-34 | Append-only database history and least-privilege deployment checks | Independent security assessment, privileged database administration and audit custody |
 | INT-35 | Site-qualified model/camera release selection and held-out accuracy monitoring | Actual model, camera, approved independent datasets and site change control |
 | INT-36 | Shared database cycle lease, persistent round-robin cursor and operator cycle health | Identical current replica configurations, live provider quotas and cluster failure/load validation |
+
+### Shared request limits, vision governance and audit export
+
+See the [INT-37 through INT-39 implementation and validation](planning/int37-int39.md).
+
+| Batch | Capability | Acceptance dependency |
+| --- | --- | --- |
+| INT-37 | Shared API admission quotas and fail-closed request limits | Production ingress configuration, database resilience and sustained load |
+| INT-38 | Scoped vision release lifecycle and controlled selection download | Independently qualified model/evidence and site-controlled deployment |
+| INT-39 | Signed scoped audit export and provider recovery review | Trusted key custody, live provider reconciliation and external monitoring |
