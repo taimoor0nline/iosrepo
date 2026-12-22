@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 
 const password = "Fixture delegated designer account 28";
@@ -19,7 +20,7 @@ test("INT28 grant a second workspace role and withdraw only its management permi
   page,
   browser,
   baseURL,
-}) => {
+}, testInfo) => {
   const suffix = Date.now().toString();
   const username = "028-designer-" + suffix;
   const viewer = "028 Read " + suffix;
@@ -93,6 +94,22 @@ test("INT28 grant a second workspace role and withdraw only its management permi
       user.getByRole("heading", { name: "Equipment profiles", exact: true }),
     ).toBeVisible();
     await expect(userCreate).toHaveCount(0);
+    await page.screenshot({
+      path: testInfo.outputPath("workspace-role-revoked.png"),
+      fullPage: true,
+    });
+    await writeFile(
+      testInfo.outputPath("workspace-role-revoked.url.txt"),
+      page.url(),
+    );
+    await user.screenshot({
+      path: testInfo.outputPath("restricted-equipment.png"),
+      fullPage: true,
+    });
+    await writeFile(
+      testInfo.outputPath("restricted-equipment.url.txt"),
+      user.url(),
+    );
   } finally {
     await user.close();
   }

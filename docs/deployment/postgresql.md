@@ -34,3 +34,28 @@ Migration `20261220000500_EmailOutbox` adds the verified-email field and scoped 
 ## R05 upgrade
 
 Migration `20261220000600_WorkspaceAdministration` preserves existing account/database scopes and assets. It creates organization/workspace catalogs with generated display labels for previously provisioned scopes, audited customer/teams/locations/partners and scoped assignments. It adds optional site/customer linkage and CorePlatform binding metadata. Bootstrapping a fresh installation is still one-time; additional scopes use the deployment-only provisioning command. Do not downgrade a database containing partner restrictions; the migration refuses to remove them to prevent widened authorization. See [R05 setup](../planning/r05-workspaces.md).
+
+## INT-34 audit integrity and runtime privileges
+
+Migration `20261222000600_AppendOnlyAudit` preserves existing history and prevents
+ordinary SQL updates, deletes and truncation of identity events, registry audit
+events, purged observation keys and retention run history. It also closes the
+truncate path for the existing immutable pilot, evidence and simulation usage
+tables. Inserts, queries and the approved observation retention workflow remain
+available.
+
+Apply migrations using the dedicated schema owner, then reapply
+`deploy/runtime-grants.sql` using that owner before starting the matching API
+with its dedicated non-owner login. The grant preflight rejects excessive
+existing effective privileges, including column-level or PUBLIC grants that
+permit rewriting immutable history. Correct unexpected grants explicitly
+rather than bypassing the check. Run `tests/deploy/runtime-permissions.sql`
+against a migrated disposable database to verify the restricted login's actual
+append and mutation permissions, not only its grant inventory.
+
+These protections prevent accidental or unauthorized DML changes under the
+normal application and restricted login; they are not cryptographic signing
+or an immutable backup. Database owners and superusers can still alter
+schema/triggers, and a compromised runtime writer could append false events.
+Restrict privileged database access, monitor it independently, protect backups,
+and send records to an independently controlled audit archive where required.

@@ -49,14 +49,45 @@ Optional settings on the API and in the production provider setup document:
 When scheduled delivery is enabled, each cycle visits distinct mapped
 workspaces in round-robin order. Each workspace keeps its own dependency
 scope and the existing five-receipt claim limit. A failed workspace does not
-stop the other workspaces. The worker waits 30 seconds after the completed
-cycle before starting the next one. Existing receipt claims, expiry, retry
+stop the other workspaces. The schedule enforces a minimum 30-second cooldown after a completed
+cycle. Existing receipt claims, expiry, retry
 and idempotency remain in the database-backed delivery path.
 
+INT-36 coordinates this schedule through a single row in the shared registry
+database. Competing API instances atomically claim a cycle, advance the
+shared round-robin cursor, and observe the same post-cycle cooldown. The
+lease expires after five minutes if a process disappears; the worker uses a
+four-minute cancellation budget and rechecks the lease before each workspace.
+A stale token cannot complete a newer cycle. A database error never triggers
+uncoordinated scheduled delivery.
+
 The maximum is 30 scheduled receipts per cycle and three concurrent scheduled
-workspace operations per API instance. Manual submissions and additional API
-replicas are outside that per-instance limit. Size replicas and limits against
-the provider's actual throughput before production.
+workspace operations per shared registry during normal operation. All API
+replicas must have identical mapping sets, product settings and schedule
+limits and must use the same registry and current binary. Mappings are sorted
+by organization and workspace identity before applying the cursor. Manual submissions
+are outside that schedule budget. Individual receipt idempotency protects
+retries even if an in-flight request survives an abnormal process pause or
+network interruption. This is not a provider-side global rate limiter.
+
+Apply migrations and runtime grants before starting the new binary. For
+rolling upgrades, disable scheduled delivery on all older replicas first.
+Operators can inspect the non-secret cluster state under an authorized
+database session:
+
+```sql
+SELECT last_started_at, last_finished_at, last_outcome,
+       lease_until, next_eligible_at
+FROM scheduled_usage_coordination;
+```
+
+A running cycle with an expired lease indicates interrupted work awaiting
+recovery. `finished` means the cycle returned normally, not that every receipt
+was accepted; use the workspace reconciliation to assess receipts. A
+`workspace-error`, `deadline` or `cancelled` outcome warrants operational review.
+No tenant data or lease tokens are exposed through public health endpoints.
+Size the service against real provider quotas and test replica failover before
+production.
 
 ## Readback and interpretation
 

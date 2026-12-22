@@ -1,3 +1,4 @@
+#nullable enable
 using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Microsoft.Extensions.DependencyInjection;
@@ -50,7 +51,8 @@ public sealed class INT33ScheduledCommercialUsageTests
         {
             OrganizationId=Guid.NewGuid(),WorkspaceId=Guid.NewGuid(),TenantId=Guid.NewGuid()
         }).ToArray();
-        var all=mappings.Select(m=>new RecordScope(m.OrganizationId,m.WorkspaceId)).ToArray();
+        var all=mappings.OrderBy(m=>m.OrganizationId).ThenBy(m=>m.WorkspaceId)
+            .Select(m=>new RecordScope(m.OrganizationId,m.WorkspaceId)).ToArray();
         var options=new CommercialSettings
         {
             ScheduledUsageDeliveryEnabled=true,Mappings=mappings,
@@ -61,7 +63,7 @@ public sealed class INT33ScheduledCommercialUsageTests
         await using var services=new ServiceCollection().AddSingleton(probe)
             .AddScoped<ICommercialUsageDelivery,Delivery>().BuildServiceProvider();
         using var worker=new ScheduledCommercialUsageWorker(services.GetRequiredService<IServiceScopeFactory>(),
-            options,clock,NullLogger<ScheduledCommercialUsageWorker>.Instance);
+            options,new CycleCoordinator(),clock,NullLogger<ScheduledCommercialUsageWorker>.Instance);
         using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(10));
 
         await worker.StartAsync(timeout.Token);
@@ -102,11 +104,68 @@ public sealed class INT33ScheduledCommercialUsageTests
         await using var services=new ServiceCollection().BuildServiceProvider();
         var clock=new CycleClock();
         using var worker=new ScheduledCommercialUsageWorker(services.GetRequiredService<IServiceScopeFactory>(),
-            new CommercialSettings{Mappings=[new()]},clock,NullLogger<ScheduledCommercialUsageWorker>.Instance);
+            new CommercialSettings{Mappings=[new()]},new CycleCoordinator(),clock,NullLogger<ScheduledCommercialUsageWorker>.Instance);
         using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(5));
         await worker.StartAsync(timeout.Token);
-        await worker.ExecuteTask.WaitAsync(timeout.Token);
+        await worker.ExecuteTask!.WaitAsync(timeout.Token);
         Assert.False(clock.Timers.Reader.TryPeek(out _));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Worker_does_not_call_delivery_when_cluster_claim_is_missing_or_stale(bool acquired)
+    {
+        var probe = new Probe(1, new RecordScope(Guid.NewGuid(), Guid.NewGuid()));
+        var clock = new CycleClock();
+        var coordinator = new RefusingCoordinator(acquired);
+        await using var services = new ServiceCollection().AddSingleton(probe)
+            .AddScoped<ICommercialUsageDelivery, Delivery>().BuildServiceProvider();
+        using var worker = new ScheduledCommercialUsageWorker(services.GetRequiredService<IServiceScopeFactory>(),
+            new CommercialSettings { ScheduledUsageDeliveryEnabled = true, Mappings = [new()] },
+            coordinator, clock, NullLogger<ScheduledCommercialUsageWorker>.Instance);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await worker.StartAsync(timeout.Token);
+        try
+        {
+            await clock.Timers.Reader.ReadAsync(timeout.Token);
+            Assert.Empty(probe.Scopes);
+            Assert.Equal(acquired ? ScheduledUsageOutcome.WorkspaceError : (ScheduledUsageOutcome?)null, coordinator.Outcome);
+        }
+        finally { await worker.StopAsync(timeout.Token); }
+    }
+
+    private sealed class RefusingCoordinator(bool acquired) : IScheduledUsageCoordinator
+    {
+        public ScheduledUsageOutcome? Outcome { get; private set; }
+        public Task<ScheduledUsageCycle?> TryAcquireAsync(int mappingCount, int batchSize, CancellationToken ct) =>
+            Task.FromResult<ScheduledUsageCycle?>(acquired ? new(Guid.NewGuid(), 0) : null);
+        public Task<bool> IsCurrentAsync(Guid token, CancellationToken ct) => Task.FromResult(false);
+        public Task<bool> FinishAsync(Guid token, ScheduledUsageOutcome outcome, CancellationToken ct)
+        {
+            Outcome = outcome;
+            return Task.FromResult(false);
+        }
+    }
+
+    private sealed class CycleCoordinator : IScheduledUsageCoordinator
+    {
+        private int offset;
+        private Guid active;
+        public Task<ScheduledUsageCycle?> TryAcquireAsync(int mappingCount, int batchSize, CancellationToken ct)
+        {
+            Assert.Equal(Guid.Empty, active);
+            var cycle = new ScheduledUsageCycle(active = Guid.NewGuid(), offset);
+            offset = (offset + batchSize) % mappingCount;
+            return Task.FromResult<ScheduledUsageCycle?>(cycle);
+        }
+        public Task<bool> IsCurrentAsync(Guid token, CancellationToken ct) => Task.FromResult(active == token);
+        public Task<bool> FinishAsync(Guid token, ScheduledUsageOutcome outcome, CancellationToken ct)
+        {
+            Assert.Equal(active, token);
+            active = Guid.Empty;
+            return Task.FromResult(true);
+        }
     }
 
     private sealed class Probe(int parallelism,RecordScope failure)
@@ -150,7 +209,7 @@ public sealed class INT33ScheduledCommercialUsageTests
     private sealed class CycleClock:TimeProvider
     {
         public readonly Channel<CycleTimer> Timers=Channel.CreateUnbounded<CycleTimer>();
-        public override ITimer CreateTimer(TimerCallback callback,object state,TimeSpan dueTime,TimeSpan period)
+        public override ITimer CreateTimer(TimerCallback callback,object? state,TimeSpan dueTime,TimeSpan period)
         {
             var timer=new CycleTimer(callback,state,dueTime);
             Timers.Writer.TryWrite(timer);
@@ -158,7 +217,7 @@ public sealed class INT33ScheduledCommercialUsageTests
         }
     }
 
-    private sealed class CycleTimer(TimerCallback callback,object state,TimeSpan duration):ITimer
+    private sealed class CycleTimer(TimerCallback callback,object? state,TimeSpan duration):ITimer
     {
         private int disposed;
         public TimeSpan Duration=>duration;

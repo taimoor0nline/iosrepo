@@ -13,10 +13,18 @@ BEGIN
         AND NOT EXISTS (SELECT 1 FROM pg_class c WHERE c.relowner=r.oid)
     ) THEN RAISE EXCEPTION 'Provision a dedicated unprivileged axonforge_runtime login first';
     END IF;
-    IF has_table_privilege('axonforge_runtime','public."__EFMigrationsHistory"','INSERT,UPDATE,DELETE,TRUNCATE')
+    IF has_table_privilege('axonforge_runtime','public."__EFMigrationsHistory"','INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES')
+       OR has_any_column_privilege('axonforge_runtime','public."__EFMigrationsHistory"','INSERT,UPDATE,REFERENCES')
        OR EXISTS (SELECT 1 FROM unnest(ARRAY['stored_evidence_artifacts','identity_events',
-            'registry_audit_events','pilot_transitions']) AS t(name)
-            WHERE has_table_privilege('axonforge_runtime','public.'||t.name,'UPDATE,DELETE,TRUNCATE'))
+            'registry_audit_events','pilot_transitions','purged_observation_keys','retention_schedule_runs',
+            'simulation_capture_usage']) AS t(name)
+            WHERE has_table_privilege('axonforge_runtime','public.'||t.name,'UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES')
+               OR has_any_column_privilege('axonforge_runtime','public.'||t.name,'UPDATE,REFERENCES'))
+       OR has_table_privilege('axonforge_runtime','public.organization_catalog','UPDATE,DELETE,TRUNCATE,TRIGGER')
+       OR has_column_privilege('axonforge_runtime','public.organization_catalog','id','UPDATE')
+       OR has_column_privilege('axonforge_runtime','public.organization_catalog','created_at','UPDATE')
+       OR has_table_privilege('axonforge_runtime','public.scheduled_usage_coordination','INSERT,DELETE,TRUNCATE,TRIGGER')
+       OR has_any_column_privilege('axonforge_runtime','public.scheduled_usage_coordination','INSERT')
     THEN RAISE EXCEPTION 'Runtime role has excessive existing privileges';
     END IF;
 END $$;
@@ -32,6 +40,7 @@ GRANT SELECT, INSERT, UPDATE ON public.actors, public.advisory_events, public.ad
     public.engineering_records, public.equipment_profiles, public.oem_profile_revisions, public.external_asset_references,
     public.identity_accounts, public.identity_sessions, public.observation_channels, public.partner_accounts,
     public.telemetry_retention, public.workspace_catalog, public.workspace_scopes TO axonforge_runtime;
+GRANT SELECT, UPDATE ON public.scheduled_usage_coordination TO axonforge_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.asset_locations, public.core_bindings, public.customers,
     public.identity_roles, public.partner_sites, public.robot_model_structures, public.service_partners,
     public.sites, public.team_members, public.teams TO axonforge_runtime;
