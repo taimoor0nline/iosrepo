@@ -101,10 +101,9 @@ def check(export, policy_bytes, map_bytes, key):
 
     mappings = parse(map_bytes.decode())
     require(isinstance(mappings, list) and 1 <= len(mappings) <= 16
-            and len({m["sourceRef"] for m in mappings}) == len(mappings), "Invalid or duplicate local mappings")
-    mapping = next((m for m in mappings if m["sourceRef"] == source), None)
+            and len({(m["protocol"], m["sourceRef"]) for m in mappings}) == len(mappings), "Invalid or duplicate local mappings")
+    mapping = next((m for m in mappings if (m["protocol"], m["sourceRef"]) == ("modbus-tcp", source)), None)
     require(mapping is not None, "Local connection missing")
-    require(mapping["protocol"] == "modbus-tcp", "Unsupported protocol")
     require(mapping.keys() <= SOURCE | SETTINGS | {"sourceKind", "endpoint", "oem", "broker"}
             and mapping.get("broker") is None and mapping["endpoint"] == policy["endpoint"]
             and mapping["sourceKind"] == channel["sourceKind"] and channel["unit"].strip()

@@ -10,7 +10,7 @@ fn default_limit()->usize { MAX_PENDING }
 pub const MAX_CHANNELS: usize = 200;
 pub const UPLOAD_BATCH: usize = 10;
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Channel {
     pub id: Uuid,
@@ -83,6 +83,15 @@ impl Default for Queue {
     fn default()->Self { Self {pending:Vec::new(),sequence:0,cursors:Vec::new(),limit:MAX_PENDING} }
 }
 
+pub(crate) enum AcceptFailure {
+    Source(&'static str),
+    Global(&'static str),
+    Authorization(&'static str),
+}
+impl AcceptFailure {
+    pub(crate) fn message(self)->&'static str {match self {Self::Source(message)|Self::Global(message)|Self::Authorization(message)=>message}}
+}
+
 impl Queue {
     pub fn limit(&self)->usize { self.limit }
     pub fn set_limit(&mut self,limit:usize)->Result<(),&'static str>{
@@ -96,23 +105,27 @@ impl Queue {
     }
 
     pub fn accept(&mut self, sample: Sample, lease: &ChannelLease, now: Timestamp) -> Result<(), &'static str> {
+        self.accept_classified(sample,lease,now).map_err(AcceptFailure::message)
+    }
+
+    pub(crate) fn accept_classified(&mut self, sample: Sample, lease: &ChannelLease, now: Timestamp) -> Result<(), AcceptFailure> {
         if lease.expires_at <= now || !validate_channels(&lease.channels) {
-            return Err("Approved channel lease unavailable");
+            return Err(AcceptFailure::Authorization("Approved channel lease unavailable"));
         }
         let channel = lease.channels.iter().find(|c| c.id == sample.channel_id &&
-            c.approved_revision == sample.approved_revision).ok_or("Channel revision is not approved for this gateway")?;
-        if self.pending.len() >= self.limit { return Err("Observation queue full; retry after upload"); }
+            c.approved_revision == sample.approved_revision).ok_or(AcceptFailure::Authorization("Channel revision is not approved for this gateway"))?;
+        if self.pending.len() >= self.limit { return Err(AcceptFailure::Global("Observation queue full; retry after upload")); }
         if !sample.value.is_finite() || !matches!(sample.quality.as_str(), "good"|"uncertain"|"bad") ||
             sample.observed_at < now - SignedDuration::from_hours(7 * 24) || sample.observed_at > now + SignedDuration::from_mins(5) {
-            return Err("Invalid observation envelope");
+            return Err(AcceptFailure::Source("Invalid observation envelope"));
         }
         // Use the database's microsecond resolution for the local interval check.
-        let observed_at = Timestamp::from_nanosecond(sample.observed_at.as_nanosecond().div_euclid(1000) * 1000).map_err(|_| "Invalid timestamp")?;
+        let observed_at = Timestamp::from_nanosecond(sample.observed_at.as_nanosecond().div_euclid(1000) * 1000).map_err(|_| AcceptFailure::Source("Invalid timestamp"))?;
         if self.cursors.iter().any(|c| c.channel_id == sample.channel_id && c.revision == sample.approved_revision &&
             observed_at < c.observed_at + SignedDuration::from_secs(channel.min_interval_seconds as i64)) {
-            return Err("Observation is too close to or older than the previous sample");
+            return Err(AcceptFailure::Source("Observation is too close to or older than the previous sample"));
         }
-        let sequence = self.sequence.checked_add(1).filter(|s| *s <= i64::MAX as u64).ok_or("Observation sequence exhausted")?;
+        let sequence = self.sequence.checked_add(1).filter(|s| *s <= i64::MAX as u64).ok_or(AcceptFailure::Global("Observation sequence exhausted"))?;
         self.cursors.retain(|c| c.channel_id != sample.channel_id &&
             lease.channels.iter().any(|ch| ch.id == c.channel_id && ch.approved_revision == c.revision));
         self.cursors.push(Cursor { channel_id: sample.channel_id, revision: sample.approved_revision, observed_at });

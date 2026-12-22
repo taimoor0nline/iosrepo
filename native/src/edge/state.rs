@@ -5,7 +5,7 @@ use super::platform_store as platform;
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use super::{client::{EdgeClient, Failure, valid_secret}, verify, DeviceIdentity, Heartbeat, SignedConfiguration,
-    observations::{Channel, ChannelLease, Queue, Sample, UPLOAD_BATCH, validate_channels}};
+    observations::{Channel, ChannelLease, Queue, Sample, AcceptFailure, UPLOAD_BATCH, validate_channels}};
 const MAX_STATE_BYTES:usize=2*1024*1024;
 // Four bounded uploads per authorized cycle; enough to drain the 16 native mappings
 // without changing the server batch or request limit.
@@ -42,6 +42,10 @@ impl State {
     pub fn enrolled(origin:String, identity:DeviceIdentity,token:String)->Self{
         Self{identity,origin,token:Some(token),sequence:0,configuration:None,last_issued:None,revoked:false,desktop_trust:None,channel_lease:None,queue:Queue::default(),queue_blocked:false}
     }
+    #[cfg(all(test,unix))]
+    pub(crate) fn set_test_authorization(&mut self,configuration:SignedConfiguration,lease:ChannelLease){
+        self.configuration=Some(configuration);self.channel_lease=Some(lease);
+    }
     pub fn revoked(&self)->bool { self.revoked }
     pub fn pending_count(&self)->usize { self.queue.pending.len() }
     pub fn set_queue_limit(&mut self,store:&Store,limit:usize)->Result<(),&'static str>{
@@ -69,21 +73,29 @@ impl State {
         store.save(self)
     }
     pub fn collection_channels(&self,pin:&VerifyingKey)->Result<Vec<Channel>,&'static str>{
+        self.collection_authorization(pin).map(|(channels,_)|channels)
+    }
+    pub(crate) fn collection_authorization(&self,pin:&VerifyingKey)->Result<(Vec<Channel>,Timestamp),&'static str>{
         let now=Timestamp::now();
         if self.revoked{return Err("Gateway enrollment has been revoked")}
-        verify(self.configuration.as_ref().ok_or("Verified configuration unavailable")?,pin,&self.identity,now)?;
+        let config=verify(self.configuration.as_ref().ok_or("Verified configuration unavailable")?,pin,&self.identity,now)?;
         let lease=self.channel_lease.as_ref().filter(|l|l.expires_at>now).ok_or("Approved channel lease unavailable")?;
-        Ok(lease.channels.clone())
+        Ok((lease.channels.clone(),lease.expires_at.min(config.expires_at)))
     }
+    #[cfg(unix)]
+    pub(crate) fn collection_has_capacity(&self)->bool {self.queue.pending.len()<self.queue.limit()}
     pub fn collection_due(&self,channel:&Channel)->bool { self.queue.due(channel,Timestamp::now()) }
     pub fn enqueue(&mut self, store:&Store, pin:&VerifyingKey, sample:Sample)->Result<(),&'static str>{
+        self.enqueue_classified(store,pin,sample).map_err(AcceptFailure::message)
+    }
+    pub(crate) fn enqueue_classified(&mut self, store:&Store, pin:&VerifyingKey, sample:Sample)->Result<(),AcceptFailure>{
         let now=Timestamp::now();
-        if self.revoked { return Err("Gateway enrollment has been revoked"); }
-        let config=self.configuration.as_ref().ok_or("Verified configuration unavailable")?;
-        verify(config,pin,&self.identity,now)?;
-        let lease=self.channel_lease.as_ref().ok_or("Approved channel lease unavailable")?;
-        self.queue.accept(sample,lease,now)?;
-        store.save(self)
+        if self.revoked { return Err(AcceptFailure::Authorization("Gateway enrollment has been revoked")); }
+        let config=self.configuration.as_ref().ok_or(AcceptFailure::Authorization("Verified configuration unavailable"))?;
+        verify(config,pin,&self.identity,now).map_err(AcceptFailure::Authorization)?;
+        let lease=self.channel_lease.as_ref().ok_or(AcceptFailure::Authorization("Approved channel lease unavailable"))?;
+        self.queue.accept_classified(sample,lease,now)?;
+        store.save(self).map_err(AcceptFailure::Global)
     }
 }
 

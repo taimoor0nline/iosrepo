@@ -1,11 +1,11 @@
 //! Read-only MQTT ingestion of normalized source envelopes. A site-owned gateway
 //! may bridge its approved OPC UA or RTU measurement into this exact contract.
-use std::{fs::{self,File},io::Read,net::SocketAddr,os::unix::fs::{MetadataExt,PermissionsExt},path::{Path,PathBuf},time::Duration};
+use std::{fs::{self,File},io::Read,net::SocketAddr,os::unix::fs::{MetadataExt,PermissionsExt},path::{Path,PathBuf},time::Duration,sync::{Arc,atomic::{AtomicI64,AtomicU64,Ordering},mpsc::{self,Receiver,SyncSender,TrySendError}}};
 use jiff::Timestamp;
-use rumqttc::{AsyncClient,Event,Incoming,MqttOptions,QoS,Transport,TlsConfiguration,tokio_native_tls::native_tls::{Certificate,Protocol,TlsConnector}};
+use rumqttc::{AsyncClient,Event,EventLoop,Incoming,MqttOptions,QoS,SubscribeReasonCode,Transport,TlsConfiguration,tokio_native_tls::native_tls::{Certificate,Protocol,TlsConnector}};
 use serde::Deserialize;
 
-#[derive(Deserialize)]
+#[derive(Clone,Deserialize)]
 #[serde(rename_all="camelCase",deny_unknown_fields)]
 pub struct Broker {
     topic:String,
@@ -81,9 +81,10 @@ impl Broker {
         (source_kind=="fixture" || (self.ca_file.is_some()&&self.credentials_file.is_some()))&&
         (protocol=="mqtt" || self.gateway_reference.as_ref().is_some_and(|r|bounded(r,120)))
     }
-    pub async fn read(&self,endpoint:SocketAddr,unit:&str)->Result<BrokerObservation,&'static str>{
+    pub fn client_id(&self)->&str {&self.client_id}
+    async fn connect(&self,endpoint:SocketAddr)->Result<(AsyncClient,EventLoop),&'static str>{
         let mut options=MqttOptions::new(self.client_id.clone(),endpoint.ip().to_string(),endpoint.port());
-        options.set_clean_session(true).set_keep_alive(Duration::from_secs(5)).set_max_packet_size(4096,4096);
+        options.set_clean_session(true).set_keep_alive(Duration::from_secs(60)).set_max_packet_size(4096,4096);
         if let Some(ca)=&self.ca_file {options.set_transport(broker_tls(&private_bytes(ca,65536)?)?);}
         if let Some(path)=&self.credentials_file {
             if self.ca_file.is_none(){return Err("Broker credentials require TLS")}
@@ -91,18 +92,92 @@ impl Broker {
             if c.username.is_empty()||c.username.len()>256||c.password.is_empty()||c.password.len()>1024{return Err("Invalid broker credentials")}
             options.set_credentials(c.username,c.password);
         }
-        let (client,mut events)=AsyncClient::new(options,4);
+        let (client,events)=AsyncClient::new(options,4);
         client.subscribe(self.topic.clone(),QoS::AtLeastOnce).await.map_err(|_|"Broker subscription unavailable")?;
-        loop {
-            if let Event::Incoming(Incoming::Publish(message))=events.poll().await.map_err(|_|"Broker read unavailable")? {
-                if message.topic!=self.topic||message.retain{continue}
-                if message.payload.len()>1024 {return Err("Broker observation exceeds size limit")}
-                let observation:BrokerObservation=serde_json::from_slice(&message.payload).map_err(|_|"Invalid broker observation")?;
-                if observation.unit!=unit||!observation.value.is_finite()||!matches!(observation.quality.as_str(),"good"|"uncertain"|"bad"){return Err("Broker observation unit/value/quality mismatch")}
-                return Ok(observation)
+        Ok((client,events))
+    }
+    fn observation(&self,event:Event,unit:&str)->Result<Option<BrokerObservation>,&'static str>{
+        let Event::Incoming(Incoming::Publish(message))=event else{return Ok(None)};
+        if message.topic!=self.topic||message.retain{return Ok(None)}
+        if message.payload.len()>1024 {return Err("Broker observation exceeds size limit")}
+        let observation:BrokerObservation=serde_json::from_slice(&message.payload).map_err(|_|"Invalid broker observation")?;
+        if observation.unit!=unit||!observation.value.is_finite()||!matches!(observation.quality.as_str(),"good"|"uncertain"|"bad"){return Err("Broker observation unit/value/quality mismatch")}
+        Ok(Some(observation))
+    }
+    fn subscribed_observation(&self,event:Event,unit:&str,subscribed:&mut bool)->Result<Option<BrokerObservation>,&'static str>{
+        if let Event::Incoming(Incoming::SubAck(ack))=&event{
+            if !matches!(ack.return_codes.as_slice(),[SubscribeReasonCode::Success(_)]){
+                *subscribed=false;
+                return Err("Broker subscription rejected")
             }
+            *subscribed=true;
+            return Ok(None)
+        }
+        if *subscribed {self.observation(event,unit)} else {Ok(None)}
+    }
+    pub async fn read(&self,endpoint:SocketAddr,unit:&str)->Result<BrokerObservation,&'static str>{
+        let (_client,mut events)=self.connect(endpoint).await?;
+        let mut subscribed=false;
+        loop{
+            let event=events.poll().await.map_err(|_|"Broker read unavailable")?;
+            if let Some(sample)=self.subscribed_observation(event,unit,&mut subscribed)? {return Ok(sample)}
         }
     }
+    pub fn start(&self,runtime:&tokio::runtime::Runtime,endpoint:SocketAddr,unit:String,expires:Timestamp)->Subscription{
+        let (sender,receiver)=mpsc::sync_channel(4);
+        let deadline=Arc::new(AtomicI64::new(expires.as_second()));
+        let dropped=Arc::new(AtomicU64::new(0));
+        let broker=self.clone();
+        let task=runtime.spawn(broker.subscribe(endpoint,unit,Arc::clone(&deadline),sender,Arc::clone(&dropped)));
+        Subscription{deadline,task,receiver,dropped}
+    }
+    async fn subscribe(self,endpoint:SocketAddr,unit:String,deadline:Arc<AtomicI64>,sender:SyncSender<BrokerEvent>,dropped:Arc<AtomicU64>){
+        let authorized=||Timestamp::now().as_second()<deadline.load(Ordering::Relaxed);
+        while authorized(){
+            let result=async {
+                let (_client,mut events)=self.connect(endpoint).await?;
+                let mut subscribed=false;
+                while authorized(){
+                    let event=events.poll().await.map_err(|_|"Broker read unavailable")?;
+                    if !authorized(){return Ok(())}
+                    match self.subscribed_observation(event,&unit,&mut subscribed){
+                        Ok(None)=>{},
+                        Ok(Some(sample))=>offer(&sender,&dropped,Ok(sample)),
+                        Err(error) if !subscribed=>return Err(error),
+                        Err(error)=>offer(&sender,&dropped,Err(error)),
+                    }
+                }
+                Ok(())
+            }.await;
+            if let Err(error)=result{offer(&sender,&dropped,Err(error));}
+            // Rebuild a clean session and re-read private TLS files on reconnect.
+            // No broker-held persistent subscription or wildcard is requested.
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+    }
+}
+
+pub type BrokerEvent=Result<BrokerObservation,&'static str>;
+fn offer(sender:&SyncSender<BrokerEvent>,dropped:&AtomicU64,event:BrokerEvent){
+    match sender.try_send(event){
+        Ok(())|Err(TrySendError::Disconnected(_))=>{},
+        Err(TrySendError::Full(_))=>{dropped.fetch_add(1,Ordering::Relaxed);},
+    }
+}
+pub struct Subscription{
+    deadline:Arc<AtomicI64>,
+    task:tokio::task::JoinHandle<()>,
+    pub receiver:Receiver<BrokerEvent>,
+    dropped:Arc<AtomicU64>,
+}
+impl Subscription{
+    pub fn refresh(&self,expires:Timestamp){self.deadline.store(expires.as_second(),Ordering::Relaxed);}
+    pub fn dropped(&self)->u64 {self.dropped.swap(0,Ordering::Relaxed)}
+    pub fn expired(&self)->bool {Timestamp::now().as_second()>=self.deadline.load(Ordering::Relaxed)}
+    pub fn finished(&self)->bool {self.task.is_finished()}
+}
+impl Drop for Subscription{
+    fn drop(&mut self){self.task.abort();}
 }
 
 #[cfg(test)]

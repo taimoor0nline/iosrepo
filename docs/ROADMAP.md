@@ -130,3 +130,13 @@ The [INT-26 through INT-30 guide](planning/organization-access.md) covers deploy
 | INT-28 | Multiple roles and module permissions | Review inherited administrator grants |
 | INT-29 | Restricted internal and partner accounts | Approve sites and asset selections |
 | INT-30 | Delegated invitations and seat limits | Set local caps or verify a CorePlatform seat entitlement |
+
+### Edge and commercial reliability
+
+See the [INT-31 through INT-33 implementation and validation](planning/int31-int33.md).
+
+| Batch | Capability | Acceptance dependency |
+| --- | --- | --- |
+| INT-31 | Isolated source failures and local queue safeguards | Site connectivity and sustained edge operations |
+| INT-32 | Continuous MQTT collection and protocol-qualified OEM source mappings | Approved equipment, gateway interoperability and measured broker load |
+| INT-33 | Bounded multi-workspace scheduled usage delivery | Live CorePlatform quotas, reconciliation and multi-replica capacity |
