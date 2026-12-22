@@ -9,6 +9,10 @@ public sealed class CommercialSettings
     public bool DirectoryEnabled {get;init;}
     public bool UsageDeliveryEnabled {get;init;}
     public bool ScheduledUsageDeliveryEnabled {get;init;}
+    public const int MaxScheduledWorkspacesPerCycle=6;
+    public const int MaxScheduledParallelism=3;
+    public int ScheduledUsageWorkspacesPerCycle {get;init;}=1;
+    public int ScheduledUsageParallelism {get;init;}=1;
     public string? UsageMetricCode {get;init;}
     public DateTimeOffset? UsageStartUtc {get;init;}
     public string? BaseUrl {get;init;}
@@ -19,6 +23,10 @@ public sealed class CommercialSettings
     public string ProductCode {get;init;}="AXONFORGE";
     public Uri? Validate(bool development)
     {
+        if(ScheduledUsageWorkspacesPerCycle is <1 or >MaxScheduledWorkspacesPerCycle ||
+            ScheduledUsageParallelism is <1 or >MaxScheduledParallelism ||
+            ScheduledUsageParallelism>ScheduledUsageWorkspacesPerCycle)
+            throw new InvalidOperationException("Scheduled usage delivery requires bounded workspace batches and parallelism.");
         if(ScheduledUsageDeliveryEnabled&&!UsageDeliveryEnabled)throw new InvalidOperationException("Scheduled usage delivery requires explicit usage delivery configuration.");
         if((EnforceSimulationCapture||DirectoryEnabled||UsageDeliveryEnabled)&&!Enabled)throw new InvalidOperationException("Commercial features require the commercial integration.");
         if(Mappings.Any(m=>m.UsageReadTokenFile is {} path &&

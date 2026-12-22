@@ -24,7 +24,7 @@ FLAGS = {
     "CorePlatform": set(),
     "Simvora": {"LaunchEnabled", "ResultsEnabled"},
 }
-USAGE = {"UsageMetricCode", "UsageStartUtc"}
+USAGE = {"UsageMetricCode", "UsageStartUtc", "ScheduledUsageWorkspacesPerCycle", "ScheduledUsageParallelism"}
 
 
 class SetupError(ValueError):
@@ -110,6 +110,14 @@ def scope(mapping):
     return check_id(mapping.get("OrganizationId")), check_id(mapping.get("WorkspaceId"))
 
 
+def check_usage_schedule(settings):
+    batch = settings.get("ScheduledUsageWorkspacesPerCycle", 1)
+    parallel = settings.get("ScheduledUsageParallelism", 1)
+    require(type(batch) is int and 1 <= batch <= 6
+            and type(parallel) is int and 1 <= parallel <= min(batch, 3),
+            "Scheduled usage delivery requires bounded workspace batches and parallelism")
+
+
 def check_usage(settings):
     require(not settings.get("ScheduledUsageDeliveryEnabled") or settings.get("UsageDeliveryEnabled"),
             "Scheduling requires usage delivery")
@@ -134,6 +142,7 @@ def validate(name, settings, root, seen):
         require(type(settings.get(flag, False)) is bool, "Use explicit boolean settings")
     require(not settings.get("AllowLoopbackFixture"), "Production setup excludes fixture mode")
     if name == "Commercial":
+        check_usage_schedule(settings)
         require(settings.get("ProductCode", "AXONFORGE") in ("AXONFORGE", "axonforge"),
                 "Expected the exact registered AxonForge product code")
     mappings = settings.get("Mappings", [])

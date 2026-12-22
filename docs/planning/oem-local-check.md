@@ -104,3 +104,9 @@ python3 -B tools/integration/oem_check.py \
 ```
 
 Exit 0 means the selected records agree. Any other exit requires review. The checker reports no file contents or endpoint values. It cannot authenticate the reviewer, establish current approval or lease validity, verify other mappings or identify a physical device. Refresh the policy after changes. Native lease checks, runtime device identification, independent engineering approval and supervised commissioning still apply.
+
+With INT-32, the offline checker and native local map use exact
+`(protocol, sourceRef)` pairs. A source reference may be reused by a different
+transport; duplicates within the same protocol are rejected. The selected
+Modbus mapping must still match the approved channel, register settings,
+source kind, device identity and endpoint.

@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 
 test("workspace verifies its product and directory and flags an unmatched CorePlatform receipt", async ({
   page,
-}) => {
+}, testInfo) => {
   expect(process.env.Commercial__BaseUrl).toBe("http://127.0.0.1:5190");
   const tenantId = "44444444-4444-4444-8444-444444444444";
   const productCode = "AXONFORGE";
@@ -148,6 +148,14 @@ test("workspace verifies its product and directory and flags an unmatched CorePl
         .locator("..")
         .getByRole("definition"),
     ).toHaveText("0");
+    await page.screenshot({
+      path: testInfo.outputPath("usage-reconciliation.png"),
+      fullPage: true,
+    });
+    await writeFile(
+      testInfo.outputPath("usage-reconciliation.url.txt"),
+      page.url(),
+    );
     expect(rejected).toEqual([]);
     const html = await page.content();
     expect(

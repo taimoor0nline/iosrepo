@@ -94,6 +94,20 @@ class ProviderSetupTests(unittest.TestCase):
         self.invoke("apply", False)
         self.assertEqual(self.config.read_bytes(), original)
 
+    def test_scheduled_usage_capacity_bounds(self):
+        self.commercial["ScheduledUsageDeliveryEnabled"] = True
+        for batch, parallel in ((0, 1), (7, 1), (4, 5), (1, 2), (4, 0),
+                                (True, 1), (4, False), ("3", 1)):
+            with self.subTest(batch=batch, parallel=parallel):
+                self.commercial.update(ScheduledUsageWorkspacesPerCycle=batch,
+                                       ScheduledUsageParallelism=parallel)
+                self.invoke("apply", False)
+                self.assertFalse(self.config.exists())
+        self.commercial.update(ScheduledUsageWorkspacesPerCycle=6, ScheduledUsageParallelism=3)
+        self.invoke("apply")
+        self.invoke("check")
+        self.assertEqual(json.loads(self.config.read_bytes()), self.data)
+
     def test_product_pin_is_exact_and_cannot_be_rebound(self):
         for code in ("", None, True, "AxonForge", "AXONFORGE ", "DIFFERENT", ["AXONFORGE"]):
             with self.subTest(code=code):

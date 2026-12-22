@@ -91,6 +91,16 @@ class OemCheckTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             check(*self.inputs(), "pressure")
 
+    def test_local_source_identity_includes_protocol(self):
+        export, policy, _ = self.inputs()
+        mqtt = dict(self.mapping, protocol="mqtt")
+        # A source name can be reused by a different transport.
+        for mappings in ([mqtt, self.mapping], [self.mapping, mqtt]):
+            check(export, policy, encode(mappings), "pressure")
+        for mappings in ([mqtt], [mqtt, mqtt, self.mapping], [self.mapping, self.mapping, mqtt]):
+            with self.assertRaises(ValueError):
+                check(export, policy, encode(mappings), "pressure")
+
     def test_cli_private_inputs_and_safe_output(self):
         with tempfile.TemporaryDirectory() as tmp:
             cmd = [sys.executable, "-B", str(Path(__file__).with_name("oem_check.py")), "--signal", "pressure"]
@@ -110,7 +120,7 @@ class OemCheckTests(unittest.TestCase):
             file.write_bytes(encode([{**self.mapping, "protocol": "custom", "password": "never-print"}]))
             result = run()
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("unsupported protocol", result.stderr.lower())
+            self.assertIn("local connection missing", result.stderr.lower())
             for private in ("never-print", tmp, self.mapping["endpoint"], "Traceback"):
                 self.assertNotIn(private, result.stderr+result.stdout)
             cmd.extend(["--unexpected", "never-print"])

@@ -2,7 +2,13 @@
 fn run()->Result<(),String>{
     use std::{env,fs,io::{self, BufRead, Read},path::PathBuf,thread,time::Duration};
     use p256::{ecdsa::VerifyingKey,pkcs8::DecodePublicKey};
-    use robotics_engine::edge::{client::EdgeClient,connectors::Connectors,observations::Sample,state::{cycle,State,Store,Outcome}};
+    use robotics_engine::edge::{client::EdgeClient,connectors::{Connectors,CollectionReport,WindowFailure},observations::Sample,state::{cycle,State,Store,Outcome}};
+    fn print_collection(report:&CollectionReport){
+        println!("collected {}",report.collected);
+        for failure in &report.failures{
+            eprintln!("collection-failed {} {}: {}",failure.protocol,failure.source_ref,failure.reason);
+        }
+    }
     let command=env::args().nth(1).ok_or("Use enroll, queue, queue-status, queue-quarantine, queue-configure, verify-artifact, collect, once or run")?;
     if env::args().len()!=2{return Err("Use enroll, queue, queue-status, queue-quarantine, queue-configure, verify-artifact, collect, once or run; credentials are never command arguments".into())}
     let required=|name:&str|env::var(name).map_err(|_|format!("Set {name}"));
@@ -81,23 +87,33 @@ fn run()->Result<(),String>{
         env::var_os("AXONFORGE_EDGE_CONNECTORS").map(|p|Connectors::load(&PathBuf::from(p))).transpose()?
     } else { None };
     if command=="collect" {
-        let count=connectors.as_ref().ok_or("Configure local connectors")?.collect(&store,&mut state,&pin)?;
-        println!("collected {count}");
+        let report=connectors.as_ref().ok_or("Configure local connectors")?.collect(&store,&mut state,&pin)?;
+        print_collection(&report);
+        if !report.failures.is_empty(){return Err("One or more source collections failed".into())}
         return Ok(());
     }
     if command!="once" && command!="run"{return Err("Use enroll, queue, queue-status, queue-quarantine, queue-configure, verify-artifact, collect, once or run".into())}
     let client=EdgeClient::new(&state.origin,ca.as_deref())?;
+    let mut persistent=connectors.as_ref().map(Connectors::persistent).transpose()?;
     loop{
         let outcome=cycle(&store,&mut state,&client,&pin)?;
         println!("{}",outcome.label());
         if command=="once" || outcome==Outcome::Revoked{break}
-        if let Some(config)=&connectors {
-            if matches!(outcome,Outcome::Online|Outcome::Offline|Outcome::QueueBlocked) {
-                match config.collect(&store,&mut state,&pin) {
-                    Ok(count)=>println!("collected {count}"),
-                    Err(_)=>eprintln!("collection-unavailable"),
+        if let Some(config)=&mut persistent {
+            if matches!(outcome,Outcome::Online|Outcome::Offline|Outcome::QueueBlocked) &&
+                state.collection_channels(&pin).is_ok(){
+                let started=std::time::Instant::now();
+                match config.window(&store,&mut state,&pin,Duration::from_secs(30)) {
+                    Ok(report)=>print_collection(&report),
+                    Err(WindowFailure::Authorization(_))=>{
+                        eprintln!("collection-unavailable");
+                        thread::sleep(Duration::from_secs(30).saturating_sub(started.elapsed()));
+                    }
+                    Err(WindowFailure::Global(error))=>return Err(error.into()),
                 }
+                continue;
             }
+            config.stop();
         }
         // Server contract uses 30s. Connection failures are bounded and never spin.
         thread::sleep(Duration::from_secs(30));

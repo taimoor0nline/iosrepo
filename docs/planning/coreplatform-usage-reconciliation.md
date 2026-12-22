@@ -37,6 +37,27 @@ existing `axonforge.` prefix.
    tokens before dispatch. CorePlatform authenticates the token and evaluates
    current tenant permissions. No AxonForge browser credential is forwarded.
 
+## Scheduled backlog delivery
+
+Optional settings on the API and in the production provider setup document:
+
+| Setting under `Commercial` | Default | Accepted range |
+| --- | --- | --- |
+| `ScheduledUsageWorkspacesPerCycle` | 1 | 1–6 |
+| `ScheduledUsageParallelism` | 1 | 1–3, no greater than workspaces per cycle |
+
+When scheduled delivery is enabled, each cycle visits distinct mapped
+workspaces in round-robin order. Each workspace keeps its own dependency
+scope and the existing five-receipt claim limit. A failed workspace does not
+stop the other workspaces. The worker waits 30 seconds after the completed
+cycle before starting the next one. Existing receipt claims, expiry, retry
+and idempotency remain in the database-backed delivery path.
+
+The maximum is 30 scheduled receipts per cycle and three concurrent scheduled
+workspace operations per API instance. Manual submissions and additional API
+replicas are outside that per-instance limit. Size replicas and limits against
+the provider's actual throughput before production.
+
 ## Readback and interpretation
 
 A human administrator with `identity.manage` can request

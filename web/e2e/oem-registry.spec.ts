@@ -177,6 +177,11 @@ test("OEM revisions preserve custom values and separate approval from draft impo
   await page.getByLabel("Change reference").fill("OEM-SHEET-1");
   await click("Save draft");
   await expect(page.getByText("Line pressure", { exact: true })).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("oem-mapping.png"),
+    fullPage: true,
+  });
+  await writeFile(testInfo.outputPath("oem-mapping.url.txt"), page.url());
   const saved = await (
     await page.request.get(base + path + "/oem", { headers })
   ).json();
