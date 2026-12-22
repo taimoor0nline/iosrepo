@@ -1,4 +1,5 @@
 using Robotics.Api.Edge;
+using Robotics.Api.Operations;
 using Robotics.Api.Integrations;
 using Robotics.Application.Assets;
 using Robotics.Infrastructure.Assets;
@@ -8,7 +9,6 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.HttpOverrides;
 using System.Net;
 using Microsoft.AspNetCore.Authorization;
-using System.Threading.RateLimiting;
 using Npgsql;
 using Robotics.Api.Email;
 using Robotics.Api.Workspaces;
@@ -62,28 +62,9 @@ public static class RoboticsWebApp
                     .RequireClaim(SessionAuthenticationHandler.PermissionClaim, permission));
         });
         builder.Services.AddSingleton(ActorRateLimits.Load(builder.Configuration));
+        builder.Services.AddSingleton(sp => new ApiRateLimitGate(sp.GetService<IApiRateLimitStore>()));
+        builder.Services.AddSingleton<IpRequestLimiter>();
         builder.Services.AddSingleton<ActorRequestLimiter>();
-        builder.Services.AddRateLimiter(options =>
-        {
-            options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            options.OnRejected = (rejected, _) => ActorRequestLimiter.RejectAsync(rejected.HttpContext, rejected.Lease);
-            options.AddPolicy("edge", context => RateLimitPartition.GetFixedWindowLimiter(
-                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                _ => new FixedWindowRateLimiterOptions { PermitLimit=120, Window=TimeSpan.FromMinutes(1), QueueLimit=0 }));
-            // Anonymous entry points have separate budgets; recovery requests cannot exhaust the login bucket.
-            foreach(var lane in new[]{"public-recovery","invitation-accept","federated-exchange","commercial-sync"})
-                options.AddPolicy(lane,context=>RateLimitPartition.GetFixedWindowLimiter(
-                    context.Connection.RemoteIpAddress?.ToString()??"unknown",
-                    _=>new FixedWindowRateLimiterOptions{PermitLimit=20,Window=TimeSpan.FromMinutes(1),QueueLimit=0}));
-            options.AddPolicy("login", context => RateLimitPartition.GetFixedWindowLimiter(
-                context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                _ => new FixedWindowRateLimiterOptions
-                {
-                    PermitLimit = 20,
-                    Window = TimeSpan.FromMinutes(1),
-                    QueueLimit = 0
-                }));
-        });
         var registryConnection = builder.Configuration.GetConnectionString("Registry");
         var kerberos = builder.Configuration["AXONFORGE_REGISTRY_AUTH"]?.Trim().ToLowerInvariant() switch
         {
@@ -101,6 +82,8 @@ public static class RoboticsWebApp
             builder.Services.AddScoped<IAssetManagement, PostgresAssetManagement>();
             builder.Services.AddScoped<IEquipmentProfiles, PostgresEquipmentProfiles>();
             builder.Services.AddScoped<IOemRegistry, PostgresOemRegistry>();
+            builder.Services.AddScoped<IVisionReleases, PostgresVisionReleases>();
+            builder.Services.AddOperations(builder.Configuration);
             builder.Services.AddScoped<IEngineeringRecords, PostgresEngineeringRecords>();
             builder.Services.AddScoped<IPilotWorkflow, PostgresPilotWorkflow>();
             builder.Services.AddScoped<IAssetHandoff,PostgresAssetHandoff>();
@@ -108,6 +91,8 @@ public static class RoboticsWebApp
             builder.Services.AddScoped<IRobotModels,PostgresRobotModels>();
             builder.Services.AddScoped<IStoredEvidence,PostgresStoredEvidence>();
             builder.Services.AddSingleton(TimeProvider.System);
+            builder.Services.AddSingleton<IApiRateLimitStore, PostgresApiRateLimitStore>();
+            if (!migrating) builder.Services.AddHostedService<ApiRateLimitCleanup>();
             builder.Services.AddScoped<PostgresLocalIdentity>();
             builder.Services.AddPlatformAdministration(builder.Configuration);
             builder.Services.AddScoped<IWorkspaceAccess, PostgresWorkspaceAccess>();
@@ -239,7 +224,7 @@ public static class RoboticsWebApp
             await next(context);
         });
         app.UseExceptionHandler();
-        app.UseRateLimiter();
+        app.UseMiddleware<IpRequestLimiter>();
         app.UseAuthentication();
         app.UseAuthorization();
         app.UseMiddleware<ActorRequestLimiter>();
@@ -255,6 +240,8 @@ public static class RoboticsWebApp
             app.MapProtectedRegistry();
             app.MapAssetManagement();
             app.MapEquipmentProfiles();
+            app.MapVisionReleases();
+            app.MapOperations();
             app.MapEngineering();
             app.MapRobotModels();
             app.MapWorkspaceAdministration();

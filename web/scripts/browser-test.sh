@@ -12,8 +12,14 @@ export AXONFORGE_API_URL=http://127.0.0.1:5080
 export AXONFORGE_WEB_ORIGIN=http://127.0.0.1:3200
 export AXONFORGE_INSECURE_LOCAL_COOKIE=true
 export Email__Enabled=false
+# All scenarios share a disposable registry and loopback address. Explicitly
+# widen only this test fixture's IP login budget; production defaults remain 20.
+export ApiRateLimits__LoginPerMinute=1200
 signing_dir=$(mktemp -d)
 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$signing_dir/key.pem" 2>/dev/null
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$signing_dir/audit.pem" 2>/dev/null
+chmod 600 "$signing_dir/audit.pem"
+export AuditExport__SigningKeyFile="$signing_dir/audit.pem"
 export Edge__Enabled=true
 export Edge__SigningKeyPath="$signing_dir/key.pem"
 trap 'rm -rf -- "$signing_dir"' EXIT
@@ -25,9 +31,8 @@ ConnectionStrings__Registry="${AXONFORGE_TEST_MIGRATION_DB:-$ConnectionStrings__
 unset AXONFORGE_TEST_MIGRATION_DB
 "${api[@]}" --bootstrap-identity
 unset AXONFORGE_BOOTSTRAP_PASSWORD
-# Each independent browser cohort gets a freshly started API process so the
-# real per-IP login budget is preserved without throttling fixture setup for
-# unrelated scenarios. Keep the disposable database and signing key throughout.
+# Keep independent browser cohorts isolated from provider configurations.
+# The database, signing keys and shared rate windows survive API restarts.
 api_pid=
 if [[ -n "${AXONFORGE_TEST_STANDALONE_DIR:-}" ]]; then
   # Exercise the exact server and static tree copied to the production web image.

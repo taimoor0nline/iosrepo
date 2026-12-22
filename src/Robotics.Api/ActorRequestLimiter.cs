@@ -1,5 +1,5 @@
-using System.Globalization;
-using System.Threading.RateLimiting;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Authorization;
 using Robotics.Application.Identity;
 
@@ -11,11 +11,19 @@ internal sealed class ActorRateLimits
     public int WritesPerMinute { get; init; } = 240;
     public int ReportsPerMinute { get; init; } = 180;
     public int ProviderCallsPerMinute { get; init; } = 60;
+    public int LoginPerMinute { get; init; } = 20;
+    public int PublicRecoveryPerMinute { get; init; } = 20;
+    public int InvitationAcceptPerMinute { get; init; } = 20;
+    public int FederatedExchangePerMinute { get; init; } = 20;
+    public int CommercialSyncPerMinute { get; init; } = 20;
+    public int EdgePerMinute { get; init; } = 120;
 
     internal static ActorRateLimits Load(IConfiguration configuration)
     {
         var limits = configuration.GetSection("ApiRateLimits").Get<ActorRateLimits>() ?? new();
-        if (new[] { limits.ReadsPerMinute, limits.WritesPerMinute, limits.ReportsPerMinute, limits.ProviderCallsPerMinute }
+        if (new[] { limits.ReadsPerMinute, limits.WritesPerMinute, limits.ReportsPerMinute, limits.ProviderCallsPerMinute,
+                limits.LoginPerMinute, limits.PublicRecoveryPerMinute, limits.InvitationAcceptPerMinute,
+                limits.FederatedExchangePerMinute, limits.CommercialSyncPerMinute, limits.EdgePerMinute }
             .Any(value => value is < 1 or > 100_000))
             throw new InvalidOperationException("ApiRateLimits budgets must be between 1 and 100000 per minute.");
         return limits;
@@ -24,29 +32,8 @@ internal sealed class ActorRateLimits
 
 // Existing pre-authentication IP budgets stay in front of session verification.
 // The second stage partitions only on verified identity and a bounded operation set.
-internal sealed class ActorRequestLimiter : IMiddleware, IDisposable
+internal sealed class ActorRequestLimiter(ApiRateLimitGate gate, ActorRateLimits limits) : IMiddleware
 {
-    private enum Operation { Read, Write, Report, Provider }
-    private readonly record struct Bucket(Guid Organization, Guid Workspace, Guid Actor, Operation Operation);
-    private readonly PartitionedRateLimiter<Bucket> limiter;
-
-    public ActorRequestLimiter(ActorRateLimits limits)
-    {
-        limiter = PartitionedRateLimiter.Create<Bucket, Bucket>(bucket =>
-            RateLimitPartition.GetFixedWindowLimiter(bucket, key => new FixedWindowRateLimiterOptions
-            {
-                Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 0,
-                PermitLimit = key.Operation switch
-                {
-                    Operation.Write => limits.WritesPerMinute,
-                    Operation.Report => limits.ReportsPerMinute,
-                    Operation.Provider => limits.ProviderCallsPerMinute,
-                    _ => limits.ReadsPerMinute
-                }
-            }));
-    }
-
     public async Task InvokeAsync(HttpContext context, RequestDelegate next)
     {
         var endpoint = context.GetEndpoint();
@@ -68,40 +55,34 @@ internal sealed class ActorRequestLimiter : IMiddleware, IDisposable
         }
 
         var operation = Classify(route, context.Request.Method);
-        using var lease = limiter.AttemptAcquire(new Bucket(actor.Scope.OrganizationId,
-            actor.Scope.WorkspaceId, actor.ActorId, operation));
-        if (!lease.IsAcquired)
+        var budget = operation switch
         {
-            await RejectAsync(context, lease);
-            return;
-        }
-        await next(context);
+            ApiRateLane.Write => limits.WritesPerMinute,
+            ApiRateLane.Report => limits.ReportsPerMinute,
+            ApiRateLane.Provider => limits.ProviderCallsPerMinute,
+            _ => limits.ReadsPerMinute
+        };
+        var key = SHA256.HashData(Encoding.ASCII.GetBytes(
+            $"{actor.Scope.OrganizationId:D}/{actor.Scope.WorkspaceId:D}/{actor.ActorId:D}"));
+        if (await gate.AllowAsync(context, operation, key, budget)) await next(context);
     }
 
-    private static Operation Classify(string route, string method)
+    private static ApiRateLane Classify(string route, string method)
     {
         if (route.StartsWith("/api/v1/integrations/", StringComparison.Ordinal) ||
             route is "/api/v1/workspace/commercial-status" or "/api/v1/workspace/commercial-directory"
-                or "/api/v1/workspace/usage-delivery" or "/api/v1/workspace/usage-reconciliation" or "/kinematics/forward")
-            return Operation.Provider;
-        if (!HttpMethods.IsGet(method) && !HttpMethods.IsHead(method)) return Operation.Write;
+                or "/api/v1/workspace/usage-delivery" or "/api/v1/workspace/usage-reconciliation"
+                or "/api/v1/workspace/provider-recovery" or "/kinematics/forward")
+            return ApiRateLane.Provider;
+        if (route is "/api/v1/workspace/audit-export") return ApiRateLane.Report;
+        if (!HttpMethods.IsGet(method) && !HttpMethods.IsHead(method)) return ApiRateLane.Write;
         if (route is "/api/v1/fleet" or "/api/v1/telemetry-retention/capacity"
                 or "/api/v1/telemetry-retention/{id:guid}/preview" ||
             route.EndsWith("/artifact/download", StringComparison.Ordinal) ||
             route[(route.LastIndexOf('/') + 1)..] is "artifact" or "handover-package" or "pilot-evidence"
                 or "pilot-workflow" or "oem" or "export" or "recording" or "trend" or "capture-usage")
-            return Operation.Report;
-        return Operation.Read;
+            return ApiRateLane.Report;
+        return ApiRateLane.Read;
     }
 
-    internal static async ValueTask RejectAsync(HttpContext context, RateLimitLease lease)
-    {
-        var retry = lease.TryGetMetadata(MetadataName.RetryAfter, out var delay)
-            ? Math.Max(1, (int)Math.Ceiling(delay.TotalSeconds)) : 60;
-        context.Response.Headers.RetryAfter = retry.ToString(CultureInfo.InvariantCulture);
-        await Results.Problem(statusCode: StatusCodes.Status429TooManyRequests,
-            title: "Request limit reached. Retry after the indicated interval.").ExecuteAsync(context);
-    }
-
-    public void Dispose() => limiter.Dispose();
 }

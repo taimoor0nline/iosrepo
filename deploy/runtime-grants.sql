@@ -25,6 +25,10 @@ BEGIN
        OR has_column_privilege('axonforge_runtime','public.organization_catalog','created_at','UPDATE')
        OR has_table_privilege('axonforge_runtime','public.scheduled_usage_coordination','INSERT,DELETE,TRUNCATE,TRIGGER')
        OR has_any_column_privilege('axonforge_runtime','public.scheduled_usage_coordination','INSERT')
+       OR has_table_privilege('axonforge_runtime','public.vision_releases','DELETE,TRUNCATE,TRIGGER,REFERENCES')
+       OR has_any_column_privilege('axonforge_runtime','public.vision_releases','REFERENCES')
+       OR has_table_privilege('axonforge_runtime','public.api_rate_limit_windows','TRUNCATE,TRIGGER,REFERENCES')
+       OR has_any_column_privilege('axonforge_runtime','public.api_rate_limit_windows','REFERENCES')
     THEN RAISE EXCEPTION 'Runtime role has excessive existing privileges';
     END IF;
 END $$;
@@ -41,6 +45,8 @@ GRANT SELECT, INSERT, UPDATE ON public.actors, public.advisory_events, public.ad
     public.identity_accounts, public.identity_sessions, public.observation_channels, public.partner_accounts,
     public.telemetry_retention, public.workspace_catalog, public.workspace_scopes TO axonforge_runtime;
 GRANT SELECT, UPDATE ON public.scheduled_usage_coordination TO axonforge_runtime;
+GRANT SELECT, INSERT, UPDATE ON public.vision_releases TO axonforge_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.api_rate_limit_windows TO axonforge_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.asset_locations, public.core_bindings, public.customers,
     public.identity_roles, public.partner_sites, public.robot_model_structures, public.service_partners,
     public.sites, public.team_members, public.teams TO axonforge_runtime;

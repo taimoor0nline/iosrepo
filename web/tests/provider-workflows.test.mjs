@@ -106,3 +106,27 @@ test("usage reconciliation uses inclusive UTC dates with a 31 day maximum", () =
   ])
     assert.throws(() => usageQuery(from, to, today));
 });
+
+test("vision and operations routes permit only explicit resource actions", () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  for (const [method, path] of [
+    ["GET", "vision-releases"],
+    ["POST", "vision-releases"],
+    ["PUT", "vision-releases/" + id],
+    ["GET", "vision-releases/" + id],
+    ["POST", "vision-releases/" + id + "/transition"],
+    ["GET", "vision-releases/" + id + "/selection"],
+    ["GET", "workspace/provider-recovery"],
+    ["POST", "workspace/audit-export"],
+  ])
+    assert.equal(permitted(method, path), true);
+  for (const [method, path] of [
+    ["DELETE", "vision-releases/" + id],
+    ["POST", "vision-releases/" + id + "/selection"],
+    ["GET", "vision-releases/not-a-guid"],
+    ["POST", "workspace/provider-recovery"],
+    ["GET", "workspace/audit-export"],
+    ["POST", "workspace/audit-export/" + id],
+  ])
+    assert.equal(permitted(method, path), false);
+});

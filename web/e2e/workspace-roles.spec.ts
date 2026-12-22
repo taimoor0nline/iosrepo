@@ -94,6 +94,20 @@ test("INT28 grant a second workspace role and withdraw only its management permi
       user.getByRole("heading", { name: "Equipment profiles", exact: true }),
     ).toBeVisible();
     await expect(userCreate).toHaveCount(0);
+    expect(
+      (
+        await user.request.get("/api/backend/workspace/provider-recovery")
+      ).status(),
+    ).toBe(403);
+    expect(
+      (await user.request.get("/api/backend/vision-releases")).status(),
+    ).toBe(403);
+    await expect(
+      user.getByRole("link", { name: "Operations", exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      user.getByRole("link", { name: "Vision releases", exact: true }),
+    ).toHaveCount(0);
     await page.screenshot({
       path: testInfo.outputPath("workspace-role-revoked.png"),
       fullPage: true,

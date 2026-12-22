@@ -2,16 +2,24 @@
 
 ## API request limits
 
-The API applies fixed one-minute budgets after authorization. Each replica counts requests by the verified organization, workspace, actor and operation. Opening another session or changing record IDs, query strings or forwarding headers does not reset the actor's budget.
+The API applies fixed one-minute budgets after authorization by the verified organization, workspace, actor and operation. INT-37 moves these counters and the existing pre-authentication IP lanes into the shared PostgreSQL registry. Opening another session, changing replicas, record IDs, query strings or forwarding headers does not reset the actor's budget.
 
 | Environment variable | Default | Operations |
 | --- | ---: | --- |
 | `ApiRateLimits__ReadsPerMinute` | 600 | Ordinary reads |
 | `ApiRateLimits__WritesPerMinute` | 240 | Ordinary writes, including pilot transitions |
-| `ApiRateLimits__ReportsPerMinute` | 180 | GET fleet, retention capacity and previews, pilot workflow, evidence, handover, artifacts, recordings, exports, trends and capture usage |
-| `ApiRateLimits__ProviderCallsPerMinute` | 60 | Integration routes, commercial and usage delivery status, forward kinematics |
+| `ApiRateLimits__ReportsPerMinute` | 180 | GET fleet, retention capacity and previews, pilot workflow, evidence, handover, artifacts, recordings, exports (including signed workspace audit exports), trends and capture usage |
+| `ApiRateLimits__ProviderCallsPerMinute` | 60 | Integration routes, commercial and usage delivery status, provider recovery, forward kinematics |
+| `ApiRateLimits__LoginPerMinute` | 20 | Sign-in, password reset/change, email test/recovery and workspace linking (IP lane) |
+| `ApiRateLimits__PublicRecoveryPerMinute` | 20 | Public recovery (IP lane) |
+| `ApiRateLimits__InvitationAcceptPerMinute` | 20 | Anonymous invitation acceptance (IP lane) |
+| `ApiRateLimits__FederatedExchangePerMinute` | 20 | Federated session exchange (IP lane) |
+| `ApiRateLimits__CommercialSyncPerMinute` | 20 | Commercial sync (IP lane) |
+| `ApiRateLimits__EdgePerMinute` | 120 | Edge requests (IP lane) |
 
-All values must be integers from 1 through 100000. Separate IP limits still protect sign-in, recovery, federation, edge and commercial sync. Health, logout and session revocation remain available when actor budgets are exhausted. On HTTP 429 wait at least the `Retry-After` seconds returned by the API or web gateway. Each replica keeps its own in-memory counters. Plan aggregate ingress limits separately when scaling out.
+All values must be integers from 1 through 100000. Configure identical limits on every API replica sharing the registry. The window starts with the first counted request, resets atomically after one minute using PostgreSQL time, and does not extend on rejection. The IP lanes are independent and run before authentication. Only the connection remote address (including forwarded IP from the explicitly configured trusted proxy) selects an IP bucket. IPv4 and IPv4-mapped IPv6 share a bucket. Untrusted client header values do not influence it; BFF clients or devices behind a NAT may share one IP budget, so size those lanes for legitimate deployment traffic. The counters store SHA-256 fingerprints rather than raw IP addresses or actor identifiers; these are pseudonymous, not anonymized.
+
+The runtime role requires only SELECT, INSERT, UPDATE and DELETE on `api_rate_limit_windows`. Except for explicitly exempted health, logout and session-revocation routes, an exhausted protected budget returns HTTP 429 with `Retry-After`; an unavailable or unmigrated quota store returns HTTP 503 with a short retry interval rather than falling back to per-replica or unlimited access. Liveness and the independent schema readiness check remain available. Cleanup deletes at most 1000 rows per batch that have been expired for more than five minutes, uses an expiry index and SKIP LOCKED, and runs once per minute (every five seconds while backlogged). Window expiry remains correct independently of cleanup. Apply migrations before starting updated API replicas; retire old binaries that still enforce only local budgets. Monitor table size under load and apply separate ingress/network protections for volumetric floods and routes outside these named quotas. This is not a global provider-side rate limiter.
 
 The web gateway accepts UTF-8 JSON or problem details from the API. It limits
 the decoded response to 16 KiB for login and 32 MiB for other routes,

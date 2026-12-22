@@ -86,6 +86,9 @@ export default function Shell({
               ]
             : []),
           { href: "/workspace", text: "Workspace", icon: Building2 },
+          ...(!me.isPartner && !me.isService
+            ? [{ href: "/operations", text: "Operations", icon: Activity }]
+            : []),
           { href: "/teams", text: "Teams", icon: UsersRound },
           { href: "/team-members", text: "Team memberships", icon: Link2 },
           { href: "/customers", text: "Customers", icon: BriefcaseBusiness },
@@ -120,6 +123,16 @@ export default function Shell({
                   text: "Equipment profiles",
                   icon: ClipboardCheck,
                 },
+                ...(!me.isService &&
+                me.permissions.includes("engineering.manage")
+                  ? [
+                      {
+                        href: "/vision-releases",
+                        text: "Vision releases",
+                        icon: ScanLine,
+                      },
+                    ]
+                  : []),
                 {
                   href: "/retrofit-projects",
                   text: "Retrofit projects",
