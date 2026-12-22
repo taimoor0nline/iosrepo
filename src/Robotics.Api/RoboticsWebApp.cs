@@ -30,7 +30,7 @@ namespace Robotics.Api;
 
 public static class RoboticsWebApp
 {
-    public static WebApplication Build(string[] args)
+    public static WebApplication Build(string[] args, bool migrating = false)
     {
         var builder = WebApplication.CreateBuilder(args);
         IntegrationConfiguration.Load(builder.Configuration);
@@ -85,9 +85,17 @@ public static class RoboticsWebApp
                 }));
         });
         var registryConnection = builder.Configuration.GetConnectionString("Registry");
+        var kerberos = builder.Configuration["AXONFORGE_REGISTRY_AUTH"]?.Trim().ToLowerInvariant() switch
+        {
+            null or "" or "default" => null,
+            "kerberos" => KerberosRegistry.Configure(registryConnection, migrating),
+            _ => throw new InvalidOperationException("Use default or kerberos for AXONFORGE_REGISTRY_AUTH.")
+        };
         if (!string.IsNullOrWhiteSpace(registryConnection))
         {
-            builder.Services.AddDbContext<RegistryDbContext>(options => options.UseNpgsql(registryConnection));
+            builder.Services.AddSingleton(_ => kerberos?.Build() ?? NpgsqlDataSource.Create(registryConnection));
+            builder.Services.AddDbContext<RegistryDbContext>((services, options) =>
+                options.UseNpgsql(services.GetRequiredService<NpgsqlDataSource>()));
             builder.Services.AddScoped<IRegistryStore, RegistryStore>();
             builder.Services.AddScoped<IAssetListReader, AssetListReader>();
             builder.Services.AddScoped<IAssetManagement, PostgresAssetManagement>();
@@ -99,7 +107,6 @@ public static class RoboticsWebApp
             builder.Services.AddScoped<ICaptureUsage,PostgresCaptureUsage>();
             builder.Services.AddScoped<IRobotModels,PostgresRobotModels>();
             builder.Services.AddScoped<IStoredEvidence,PostgresStoredEvidence>();
-            builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(registryConnection));
             builder.Services.AddSingleton(TimeProvider.System);
             builder.Services.AddScoped<PostgresLocalIdentity>();
             builder.Services.AddPlatformAdministration(builder.Configuration);

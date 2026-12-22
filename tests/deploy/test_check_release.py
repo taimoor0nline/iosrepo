@@ -43,6 +43,28 @@ class DeployTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             release.check_services(services, "integrated")
 
+    def test_kerberos_mounts_and_receipts_cannot_be_confused_with_default_profile(self):
+        rows = fixture()
+        path = "/run/axonforge/kerberos"
+        for name in ("db", "migrate", "api"):
+            rows[name]["mounts"][path] = False
+        with patch.object(release, "inspect_services", return_value=rows), patch.object(release, "check_http"):
+            receipt = release.check("standalone", None, kerberos=True)
+            self.assertTrue(receipt["kerberos"])
+            with self.assertRaises(ValueError):
+                release.check("standalone", None)
+            with self.assertRaises(ValueError):
+                release.check("standalone", receipt | {"kerberos": False}, kerberos=True)
+            for name in release.SERVICES:
+                old = rows[name]["mounts"]
+                rows[name]["mounts"] = {path: name in ("db", "migrate", "api")}
+                with self.subTest(service=name), self.assertRaises(ValueError):
+                    release.check("standalone", receipt, kerberos=True)
+                rows[name]["mounts"] = old
+            rows["api"]["mounts"] = {}
+            with self.assertRaises(ValueError):
+                release.check("standalone", receipt, kerberos=True)
+
     def test_runtime_drift_rejected(self):
         for service, change in (("migrate", {"exitCode": 2}), ("engine", {"readOnly": False}),
                                 ("migrate", {"mounts": {release.INTEGRATIONS: False}}),

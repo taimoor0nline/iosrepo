@@ -43,7 +43,7 @@ From `web/`, run `npm ci` and `npm run dev`. Set `AXONFORGE_API_URL` to the serv
 
 ## PostgreSQL registry
 
-See [database setup and migrations](docs/deployment/postgresql.md) and [R02 registry contract](docs/api/registry-contract.md). See [local identity and administration](docs/api/local-identity.md) and the [OpenAPI contract](docs/api/registry-contract.openapi.json) for setup, administration and protected asset reads. Other registry routes remain unmapped.
+See [database setup and migrations](docs/deployment/postgresql.md), [optional Kerberos authentication](docs/deployment/kerberos.md) and the [R02 registry contract](docs/api/registry-contract.md). See [local identity and administration](docs/api/local-identity.md) and the [OpenAPI contract](docs/api/registry-contract.openapi.json) for setup, administration and protected asset reads. Other registry routes remain unmapped.
 
 ## Tests
 
