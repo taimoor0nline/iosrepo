@@ -8,6 +8,8 @@ import re
 import subprocess
 import sys
 
+from recovery_manifest import required_migrations, unique_object
+
 DEPLOY = Path(__file__).resolve().parent
 SERVICES = ("db", "migrate", "engine", "api", "web")
 INTEGRATIONS = "/run/axonforge/integrations"
@@ -59,12 +61,17 @@ def identify_networks(row, cache):
     return roles
 
 
-def inspect_services(mode, kerberos=False):
+def compose_command(mode, kerberos=False):
     compose = ["compose", "-f", str(DEPLOY / "compose.yaml")]
     if mode == "integrated":
         compose += ["-f", str(DEPLOY / "compose.integrated.yaml")]
     if kerberos:
         compose += ["-f", str(DEPLOY / "compose.kerberos.yaml")]
+    return compose
+
+
+def inspect_services(mode, kerberos=False):
+    compose = compose_command(mode, kerberos)
     docker(*compose, "config", "--quiet")
     rows, networks = {}, {}
     for service in SERVICES:
@@ -155,16 +162,34 @@ def check_http():
         raise ValueError("Web login or headers failed")
 
 
+def check_database(mode, kerberos=False):
+    sql = """SELECT json_build_object('database',current_database(),'postgresMajor',
+      current_setting('server_version_num')::int / 10000,'migrationIds',
+      (SELECT json_agg("MigrationId" ORDER BY "MigrationId") FROM public."__EFMigrationsHistory"));"""
+    row = json.loads(docker(*compose_command(mode, kerberos), "exec", "-T", "db", "psql",
+                            "-X", "-qAt", "-w", "-v", "ON_ERROR_STOP=1", "-U", "axonforge", "-d", "axonforge", "-c", sql))
+    if (not isinstance(row, dict) or set(row) != {"database", "postgresMajor", "migrationIds"}
+            or row["database"] != "axonforge" or type(row["postgresMajor"]) is not int
+            or row["postgresMajor"] < 16 or row["migrationIds"] != required_migrations()):
+        raise ValueError("Registry database or release migrations differ")
+    return row
+
+
 def check(mode, expected, kerberos=False):
     images = check_services(inspect_services(mode, kerberos), mode, kerberos)
-    if expected is not None and (expected.get("schemaVersion") != 1 or expected.get("mode") != mode
+    if expected is not None and (type(expected.get("schemaVersion")) is not int or expected.get("schemaVersion") not in (1, 2) or expected.get("mode") != mode
                                  or expected.get("kerberos", False) is not kerberos
                                  or expected.get("state") != "checked" or expected.get("images") != images):
         raise ValueError("Expected mode or image set differs")
+    database = check_database(mode, kerberos)
+    if expected is not None and expected["schemaVersion"] == 2 and expected.get("database") != database:
+        raise ValueError("Expected database version or migration set differs")
     check_http()
-    return {"schemaVersion": 1, "mode": mode, "kerberos": kerberos, "images": images, "state": "checked",
+    return {"schemaVersion": 2, "mode": mode, "kerberos": kerberos, "images": images, "state": "checked",
             "generatedAt": datetime.now(timezone.utc).isoformat(),
             "comparedWithExpectedImages": expected is not None,
+            "comparedWithExpectedDatabase": expected is not None and expected["schemaVersion"] == 2,
+            "database": database, "databaseReadiness": "verified", "applicationReadiness": "verified",
             "productionRelease": "requires-independent-approval"}
 
 
@@ -178,10 +203,10 @@ def main():
         expected = None
         if args.expect is not None:
             with args.expect.open("rb") as stream:
-                data = stream.read(8193)
-            if len(data) > 8192:
+                data = stream.read(65537)
+            if len(data) > 65536:
                 raise ValueError()
-            expected = json.loads(data)
+            expected = json.loads(data, object_pairs_hook=unique_object)
             if not isinstance(expected, dict):
                 raise ValueError()
         print(json.dumps(check(args.mode, expected, args.kerberos), indent=2))

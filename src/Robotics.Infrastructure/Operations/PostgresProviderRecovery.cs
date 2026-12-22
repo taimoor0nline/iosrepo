@@ -15,11 +15,16 @@ public sealed class PostgresProviderRecovery(NpgsqlDataSource source, AuditExpor
     public async Task<ProviderRecoveryStatus> ReadAsync(SessionPrincipal actor, CancellationToken ct)
     {
         OperationsAccess.RequireHumanAdministrator(actor);
+        return await ReadScopeAsync(actor.Scope, ct);
+    }
+
+    internal async Task<ProviderRecoveryStatus> ReadScopeAsync(RecordScope scope, CancellationToken ct)
+    {
         var now = clock.GetUtcNow();
-        var coreCheck = CoreAsync(actor.Scope, ct);
-        var simCheck = SimvoraAsync(actor.Scope, ct);
-        var usageCheck = UsageAsync(actor.Scope, now, ct);
-        var retentionCheck = RetentionAsync(actor.Scope, now, ct);
+        var coreCheck = CoreAsync(scope, ct);
+        var simCheck = SimvoraAsync(scope, ct);
+        var usageCheck = UsageAsync(scope, now, ct);
+        var retentionCheck = RetentionAsync(scope, now, ct);
         await Task.WhenAll(coreCheck, simCheck, usageCheck, retentionCheck);
         return new(clock.GetUtcNow(), audit.Enabled, await coreCheck, await simCheck, await usageCheck, await retentionCheck);
     }

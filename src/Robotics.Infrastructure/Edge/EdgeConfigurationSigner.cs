@@ -31,12 +31,12 @@ public sealed class EdgeConfigurationSigner
         catch { signer.Dispose(); throw; }
     }
 
-    public SignedEdgeConfiguration Sign(DeviceIdentity device)
+    public SignedEdgeConfiguration Sign(DeviceIdentity device, Guid? releaseId = null, int? releaseSequence = null, int leaseHours = 24, DateTimeOffset? issuedAt = null)
     {
         if (!Enabled) throw new InvalidOperationException("Edge is disabled.");
-        var now = clock.GetUtcNow();
+        var now = issuedAt ?? clock.GetUtcNow();
         var config = new EdgeConfiguration(1, device.DeviceId, device.OrganizationId, device.WorkspaceId,
-            device.SiteId, device.Generation, "read-only", now, now.AddHours(24), 30);
+            device.SiteId, device.Generation, "read-only", now, now.AddHours(leaseHours), 30, releaseId, releaseSequence);
         var bytes = JsonSerializer.SerializeToUtf8Bytes(config, JsonSerializerOptions.Web);
         using var signer = Open();
         return new(Convert.ToBase64String(bytes),

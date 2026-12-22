@@ -9,13 +9,20 @@ namespace Robotics.Api.Operations;
 
 public static class OperationsEndpoints
 {
-    public static void AddOperations(this IServiceCollection services, IConfiguration configuration)
+    public static void AddOperations(this IServiceCollection services, IConfiguration configuration, bool migrating)
     {
         var settings = configuration.GetSection("AuditExport").Get<AuditExportSettings>() ?? new();
         settings.Validate();
         services.AddSingleton(settings);
         services.AddScoped<IAuditExport, PostgresAuditExport>();
-        services.AddScoped<IProviderRecovery, PostgresProviderRecovery>();
+        services.AddScoped<PostgresProviderRecovery>();
+        services.AddScoped<IProviderRecovery>(sp => sp.GetRequiredService<PostgresProviderRecovery>());
+        var alerts = configuration.GetSection("OperationalAlerts").Get<OperationalAlertSettings>() ?? new();
+        alerts.Validate();
+        services.AddSingleton(alerts);
+        services.AddScoped<PostgresOperationalAlerts>();
+        services.AddScoped<IOperationalAlerts>(sp => sp.GetRequiredService<PostgresOperationalAlerts>());
+        if (alerts.Enabled && !migrating) services.AddHostedService<OperationalAlertWorker>();
     }
     public static void MapOperations(this WebApplication app)
     {
@@ -33,15 +40,27 @@ public static class OperationsEndpoints
         });
         group.MapPost("/audit-export", async (HttpContext ctx, IAuditExport service, CancellationToken ct) =>
         {
-            var request = await ReadExportRequestAsync(ctx.Request, ct);
+            var request = await ReadRequestAsync<AuditExportRequest>(ctx.Request, ct);
             return request is null ? Results.Problem(statusCode: 400, title: "Provide exactly from and to UTC dates.")
                 : Results.Ok(await service.ExportAsync(VerifiedSession(ctx), request, ct));
         }).Accepts<AuditExportRequest>("application/json");
+        group.MapGet("/operational-alerts", async (HttpContext ctx, IOperationalAlerts service, CancellationToken ct) =>
+            Results.Ok(await service.ReadAsync(VerifiedSession(ctx), ct)));
+        group.MapPut("/operational-alerts", async (HttpContext ctx, IOperationalAlerts service, CancellationToken ct) =>
+        {
+            var request = await ReadRequestAsync<OperationalAlertRequest>(ctx.Request, ct);
+            if (request is null) return Results.Problem(statusCode: 400, title: "Provide enabled and the current version.");
+            try { return Results.Ok(await service.ConfigureAsync(VerifiedSession(ctx), request, ct)); }
+            catch (OperationalAlertRecipientUnavailableException)
+            { return Results.Problem(statusCode: 400, title: "Verify your email address before enabling operational alerts."); }
+            catch (OperationalAlertUnavailableException)
+            { return Results.Problem(statusCode: 503, title: "Operational alerts or email delivery are disabled."); }
+        }).Accepts<OperationalAlertRequest>("application/json");
         group.MapGet("/provider-recovery", async (HttpContext ctx, IProviderRecovery service, CancellationToken ct) =>
             Results.Ok(await service.ReadAsync(VerifiedSession(ctx), ct)));
     }
 
-    private static async Task<AuditExportRequest?> ReadExportRequestAsync(HttpRequest request, CancellationToken ct)
+    private static async Task<T?> ReadRequestAsync<T>(HttpRequest request, CancellationToken ct) where T : class
     {
         // Reject oversized/unknown/duplicate fields in every hosting environment
         // rather than letting minimal-API binding exceptions leak into a 500.
@@ -60,7 +79,7 @@ public static class OperationsEndpoints
                 length += read;
             }
             if (length > limit) return null;
-            return JsonSerializer.Deserialize<AuditExportRequest>(bytes.AsSpan(0, length),
+            return JsonSerializer.Deserialize<T>(bytes.AsSpan(0, length),
                 new JsonSerializerOptions(JsonSerializerDefaults.Web) { AllowDuplicateProperties = false, MaxDepth = 2 });
         }
         catch (JsonException) { return null; }

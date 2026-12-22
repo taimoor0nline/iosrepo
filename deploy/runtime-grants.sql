@@ -17,7 +17,7 @@ BEGIN
        OR has_any_column_privilege('axonforge_runtime','public."__EFMigrationsHistory"','INSERT,UPDATE,REFERENCES')
        OR EXISTS (SELECT 1 FROM unnest(ARRAY['stored_evidence_artifacts','identity_events',
             'registry_audit_events','pilot_transitions','purged_observation_keys','retention_schedule_runs',
-            'simulation_capture_usage']) AS t(name)
+            'simulation_capture_usage','edge_configuration_releases']) AS t(name)
             WHERE has_table_privilege('axonforge_runtime','public.'||t.name,'UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES')
                OR has_any_column_privilege('axonforge_runtime','public.'||t.name,'UPDATE,REFERENCES'))
        OR has_table_privilege('axonforge_runtime','public.organization_catalog','UPDATE,DELETE,TRUNCATE,TRIGGER')
@@ -27,6 +27,14 @@ BEGIN
        OR has_any_column_privilege('axonforge_runtime','public.scheduled_usage_coordination','INSERT')
        OR has_table_privilege('axonforge_runtime','public.vision_releases','DELETE,TRUNCATE,TRIGGER,REFERENCES')
        OR has_any_column_privilege('axonforge_runtime','public.vision_releases','REFERENCES')
+       OR has_table_privilege('axonforge_runtime','public.edge_configuration_deliveries','UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES')
+       OR has_any_column_privilege('axonforge_runtime','public.edge_configuration_deliveries','REFERENCES')
+       OR EXISTS (SELECT 1 FROM information_schema.columns
+            WHERE table_schema='public' AND table_name='edge_configuration_deliveries'
+              AND column_name<>'acknowledged_at' AND has_column_privilege('axonforge_runtime',
+                  'public.edge_configuration_deliveries',column_name,'UPDATE'))
+       OR has_table_privilege('axonforge_runtime','public.operational_alert_policies','DELETE,TRUNCATE,TRIGGER,REFERENCES')
+       OR has_any_column_privilege('axonforge_runtime','public.operational_alert_policies','REFERENCES')
        OR has_table_privilege('axonforge_runtime','public.api_rate_limit_windows','TRUNCATE,TRIGGER,REFERENCES')
        OR has_any_column_privilege('axonforge_runtime','public.api_rate_limit_windows','REFERENCES')
     THEN RAISE EXCEPTION 'Runtime role has excessive existing privileges';
@@ -37,7 +45,8 @@ GRANT USAGE ON SCHEMA public TO axonforge_runtime;
 GRANT SELECT ON public."__EFMigrationsHistory" TO axonforge_runtime;
 GRANT SELECT, INSERT ON public.identity_events, public.registry_audit_events, public.pilot_transitions,
     public.stored_evidence_artifacts, public.purged_observation_keys, public.retention_schedule_runs,
-    public.simulation_capture_usage, public.organization_catalog TO axonforge_runtime;
+    public.simulation_capture_usage, public.organization_catalog, public.edge_configuration_releases,
+    public.edge_configuration_deliveries TO axonforge_runtime;
 GRANT SELECT, INSERT, DELETE ON public.federated_redemptions, public.observations TO axonforge_runtime;
 GRANT SELECT, INSERT, UPDATE ON public.actors, public.advisory_events, public.advisory_rules, public.assets,
     public.capture_usage_delivery, public.edge_credentials, public.edges, public.email_outbox,
@@ -45,11 +54,12 @@ GRANT SELECT, INSERT, UPDATE ON public.actors, public.advisory_events, public.ad
     public.identity_accounts, public.identity_sessions, public.observation_channels, public.partner_accounts,
     public.telemetry_retention, public.workspace_catalog, public.workspace_scopes TO axonforge_runtime;
 GRANT SELECT, UPDATE ON public.scheduled_usage_coordination TO axonforge_runtime;
-GRANT SELECT, INSERT, UPDATE ON public.vision_releases TO axonforge_runtime;
+GRANT SELECT, INSERT, UPDATE ON public.vision_releases, public.operational_alert_policies TO axonforge_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.api_rate_limit_windows TO axonforge_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.asset_locations, public.core_bindings, public.customers,
     public.identity_roles, public.partner_sites, public.robot_model_structures, public.service_partners,
     public.sites, public.team_members, public.teams TO axonforge_runtime;
+GRANT UPDATE (acknowledged_at) ON public.edge_configuration_deliveries TO axonforge_runtime;
 GRANT UPDATE (name, updated_at, version) ON public.organization_catalog TO axonforge_runtime;
 GRANT SELECT, INSERT, UPDATE ON public.identity_workspace_links, public.identity_invitations TO axonforge_runtime;
 GRANT SELECT, INSERT, DELETE ON public.identity_account_roles TO axonforge_runtime;

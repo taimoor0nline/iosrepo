@@ -71,6 +71,15 @@ export default function Shell({
           { href: "/services", text: "Service accounts", icon: KeyRound },
           { href: "/email", text: "Email", icon: Mail },
           { href: "/gateways", text: "Gateways", icon: Router },
+          ...(!me.isPartner && !me.isService
+            ? [
+                {
+                  href: "/edge-releases",
+                  text: "Gateway releases",
+                  icon: Router,
+                },
+              ]
+            : []),
           ...(!me.isPartner
             ? [
                 {

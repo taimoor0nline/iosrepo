@@ -21,6 +21,10 @@ public sealed class EmailOutboxWriter(SmtpSettings settings, EmailPayloadProtect
         DateTimeOffset expires, byte[] recoveryHash, CancellationToken ct) =>
         EnqueueCoreAsync(connection, tx, scope, null, target, recipient, "recovery", content, now, expires, recoveryHash, ct);
 
+    public Task<EmailReceipt> EnqueueOperationalAlertAsync(NpgsqlConnection connection, NpgsqlTransaction tx,
+        RecordScope scope, Guid target, string recipient, EmailContent content, DateTimeOffset now, CancellationToken ct) =>
+        EnqueueCoreAsync(connection, tx, scope, null, target, recipient, "operational-alert", content, now, now.AddHours(1), null, ct);
+
     private async Task<EmailReceipt> EnqueueCoreAsync(NpgsqlConnection connection, NpgsqlTransaction tx,
         RecordScope scope, Guid? actorId, Guid target, string recipient, string template, EmailContent content,
         DateTimeOffset now, DateTimeOffset expires, byte[]? recoveryHash, CancellationToken ct)

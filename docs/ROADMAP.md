@@ -160,3 +160,13 @@ See the [INT-37 through INT-39 implementation and validation](planning/int37-int
 | INT-37 | Shared API admission quotas and fail-closed request limits | Production ingress configuration, database resilience and sustained load |
 | INT-38 | Scoped vision release lifecycle and controlled selection download | Independently qualified model/evidence and site-controlled deployment |
 | INT-39 | Signed scoped audit export and provider recovery review | Trusted key custody, live provider reconciliation and external monitoring |
+
+### Operational alerting, controlled gateway configuration and recovery
+
+See the [INT-40 through INT-42 implementation and validation](planning/int40-int42.md).
+
+| Batch | Capability | Acceptance dependency |
+| --- | --- | --- |
+| INT-40 | Opt-in workspace operational email alerts, incident deduplication and bounded escalation | Authorized SMTP relay, verified administrators and live service outage exercises |
+| INT-41 | Scoped managed read-only gateway configuration releases and exact digest acknowledgements | Enrolled site gateways, approved leases and local deployment confirmation |
+| INT-42 | Release-bound backup manifests, verified disposable restore and schema acceptance | Protected independent backup custody, recovery objectives and production deployment rehearsal |

@@ -130,3 +130,36 @@ test("vision and operations routes permit only explicit resource actions", () =>
   ])
     assert.equal(permitted(method, path), false);
 });
+
+test("operational alert settings expose only the exact scoped read and update routes", () => {
+  assert.equal(permitted("GET", "workspace/operational-alerts"), true);
+  assert.equal(permitted("PUT", "workspace/operational-alerts"), true);
+  for (const method of ["POST", "DELETE", "PATCH"])
+    assert.equal(permitted(method, "workspace/operational-alerts"), false);
+  assert.equal(
+    permitted(
+      "GET",
+      "workspace/operational-alerts/" + "33333333-3333-4333-8333-333333333333",
+    ),
+    false,
+  );
+});
+
+test("gateway release routes expose authorized management only, not device acknowledgements", () => {
+  const id = "33333333-3333-4333-8333-333333333333";
+  for (const path of [
+    "edge-releases",
+    "edge-releases/" + id,
+    "edge-releases/gateway/" + id,
+  ])
+    assert.equal(permitted("GET", path), true);
+  assert.equal(permitted("POST", "edge-releases"), true);
+  for (const [method, path] of [
+    ["POST", "edge-releases/" + id],
+    ["DELETE", "edge-releases/" + id],
+    ["PUT", "edge-releases/" + id],
+    ["GET", "edge-releases/gateway/not-a-guid"],
+    ["POST", "edge/configuration/acknowledgement"],
+  ])
+    assert.equal(permitted(method, path), false);
+});

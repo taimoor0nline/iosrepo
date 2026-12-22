@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Robotics.Application.Identity;
 using Robotics.Application.Lists;
 using Robotics.Domain.Records;
@@ -29,7 +30,9 @@ public sealed record EnrolledDevice(Guid DeviceId, Guid OrganizationId, Guid Wor
     public override string ToString() => nameof(EnrolledDevice);
 }
 public sealed record EdgeConfiguration(int SchemaVersion, Guid DeviceId, Guid OrganizationId, Guid WorkspaceId,
-    Guid SiteId, int Generation, string Mode, DateTimeOffset IssuedAt, DateTimeOffset ExpiresAt, int PollSeconds);
+    Guid SiteId, int Generation, string Mode, DateTimeOffset IssuedAt, DateTimeOffset ExpiresAt, int PollSeconds,
+    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] Guid? ReleaseId = null,
+    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] int? ReleaseSequence = null);
 public sealed record SignedEdgeConfiguration(string Payload, string Signature);
 public sealed record EdgeHeartbeat(long Sequence, DateTimeOffset SampledAt, string Quality, string Status);
 public enum HeartbeatResult { Accepted, Unauthorized, Conflict }

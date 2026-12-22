@@ -10,14 +10,15 @@ compose=(docker compose -f "$here/compose.yaml")
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 out="$dest/axonforge-$stamp.dump"
 tmp=$(mktemp -d "$dest/.axonforge-$stamp.XXXXXX")
-trap 'rm -f -- "$tmp/archive" "$tmp/digest"; rmdir -- "$tmp"' EXIT
-"${compose[@]}" exec -T db pg_dump -U axonforge -d axonforge -Fc >"$tmp/archive"
+trap 'rm -f -- "$tmp/archive" "$tmp/digest" "$tmp/manifest"; rmdir -- "$tmp"' EXIT
+python3 "$here/recovery_manifest.py" backup "$tmp/archive" "$tmp/manifest"
 test -s "$tmp/archive"
 "${compose[@]}" exec -T db pg_restore --list <"$tmp/archive" >/dev/null
 sha256sum <"$tmp/archive" | cut -d' ' -f1 >"$tmp/digest"
 # Publish the dump last, exclusively. An interrupted operation can leave
-# an orphan checksum but cannot publish an unchecked or partial archive.
+# orphan companion files but cannot publish an unchecked or partial archive.
 [[ ! -e "$out" && ! -L "$out" ]] || { echo "Backup already exists" >&2; exit 2; }
 ln -T -- "$tmp/digest" "$out.sha256"
+ln -T -- "$tmp/manifest" "$out.manifest.json"
 ln -T -- "$tmp/archive" "$out"
 printf '%s\n' "$out"

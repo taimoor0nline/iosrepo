@@ -214,3 +214,31 @@ class ProviderSetupTests(unittest.TestCase):
             with self.subTest(section=next(iter(existing))):
                 self.invoke("apply", False)
                 self.assertEqual(json.loads(self.config.read_bytes()), existing)
+
+
+    def test_existing_operational_settings_preserved_and_audit_signing_key_is_dedicated(self):
+        audit_key = self.directory / "audit-key.pem"
+        audit_key.write_text("fixture metadata only")
+        audit_key.chmod(0o600)
+        existing = {
+            "Email": {"Enabled": True},
+            "OperationalAlerts": {"Enabled": True, "IntervalMinutes": 5, "EscalationMinutes": 30},
+            "AuditExport": {"SigningKeyFile": MOUNT + audit_key.name},
+        }
+        self.config.write_text(json.dumps(existing))
+        self.config.chmod(0o600)
+        self.invoke("apply")
+        current = json.loads(self.config.read_bytes())
+        for key, value in existing.items():
+            self.assertEqual(current[key], value)
+        self.invoke("check")
+        audit_key.chmod(0o640)
+        self.invoke("check", False)
+        audit_key.chmod(0o600)
+        current["AuditExport"]["SigningKeyFile"] = MOUNT + "product"
+        self.config.write_text(json.dumps(current))
+        self.invoke("check", False)
+        current["AuditExport"] = existing["AuditExport"]
+        current["OperationalAlerts"]["EscalationMinutes"] = 1
+        self.config.write_text(json.dumps(current))
+        self.invoke("check", False)

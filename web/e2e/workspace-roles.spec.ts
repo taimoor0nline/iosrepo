@@ -100,8 +100,19 @@ test("INT28 grant a second workspace role and withdraw only its management permi
       ).status(),
     ).toBe(403);
     expect(
+      (
+        await user.request.get("/api/backend/workspace/operational-alerts")
+      ).status(),
+    ).toBe(403);
+    expect(
       (await user.request.get("/api/backend/vision-releases")).status(),
     ).toBe(403);
+    expect(
+      (await user.request.get("/api/backend/edge-releases")).status(),
+    ).toBe(403);
+    await expect(
+      user.getByRole("link", { name: "Gateway releases", exact: true }),
+    ).toHaveCount(0);
     await expect(
       user.getByRole("link", { name: "Operations", exact: true }),
     ).toHaveCount(0);

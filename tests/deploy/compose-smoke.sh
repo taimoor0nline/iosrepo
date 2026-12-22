@@ -82,12 +82,24 @@ dump=$(bash deploy/backup.sh "$temp_dir/backups")
 test -s "$dump"
 test "$(stat -c %a "$dump")" = 600
 test "$(stat -c %a "$dump.sha256")" = 600
+test "$(stat -c %a "$dump.manifest.json")" = 600
 bash deploy/verify-backup.sh "$dump"
 if AXONFORGE_BACKUP_SHA256=$(printf '%064d' 0) bash deploy/restore-disposable.sh "$dump" axonforge_restore_rejected; then
   echo "Wrong external backup checksum accepted" >&2
   exit 1
 fi
-bash deploy/restore-disposable.sh "$dump" axonforge_restore_ci
+manifest_hash=$(sha256sum < "$dump.manifest.json" | cut -d' ' -f1)
+AXONFORGE_BACKUP_MANIFEST_SHA256="$manifest_hash" \
+  bash deploy/restore-disposable.sh "$dump" axonforge_restore_ci > "$temp_dir/recovery-receipt.json"
+python3 - "$temp_dir/recovery-receipt.json" <<'PYTHON'
+import json,sys
+with open(sys.argv[1]) as stream:
+    receipt=json.load(stream)
+assert receipt["state"]=="disposable-restore-verified"
+assert receipt["databaseReadiness"]=="verified" and receipt["applicationReadiness"]=="not-checked"
+assert receipt["independentManifestVerified"] and receipt["evidenceIntegrity"]=="verified"
+assert receipt["tablesChecked"] > 0 and receipt["scopedTablesChecked"] > 0
+PYTHON
 restored=$("${compose[@]}" exec -T db psql -v ON_ERROR_STOP=1 -U axonforge -d axonforge_restore_ci -Atc 'SELECT value FROM release_smoke')
 test "$restored" = recovery-fixture
 test "$("${compose[@]}" exec -T db psql -U axonforge -d axonforge_restore_ci -Atc 'SELECT count(*) FROM "__EFMigrationsHistory"')" -gt 0

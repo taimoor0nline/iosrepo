@@ -73,12 +73,19 @@ public static class EdgeEndpoints
             var credential = await registry.EnrollAsync(Credential(ctx,"EdgeEnrollment"),ct);
             return credential is null ? Results.Unauthorized() : Results.Ok(credential);
         });
-        device.MapGet("/configuration", async (HttpContext ctx, IEdgeRegistry registry,
-            Robotics.Infrastructure.Edge.EdgeConfigurationSigner signer, CancellationToken ct) =>
+        device.MapGet("/configuration", async (HttpContext ctx, IEdgeConfigurationReleases releases, CancellationToken ct) =>
         {
-            var identity = await registry.AuthenticateAsync(Credential(ctx,"Edge"),ct);
-            return identity is null ? Results.Unauthorized() : Results.Ok(signer.Sign(identity));
+            var configuration = await releases.DownloadAsync(Credential(ctx,"Edge"),ct);
+            return configuration is null ? Results.Unauthorized() : Results.Ok(configuration);
         });
+        device.MapPost("/configuration/acknowledgement", async (EdgeDeploymentAcknowledgement request,
+            HttpContext ctx, IEdgeConfigurationReleases releases, CancellationToken ct) =>
+            (await releases.AcknowledgeAsync(Credential(ctx,"Edge"),request,ct)) switch
+            {
+                DeploymentAcknowledgementResult.Accepted => Results.NoContent(),
+                DeploymentAcknowledgementResult.Unauthorized => Results.Unauthorized(),
+                _ => Results.Problem(statusCode:409,title:"Configuration release or delivery is no longer current")
+            });
         device.MapGet("/channels", async (HttpContext ctx, IChannelRegistry registry, CancellationToken ct) =>
         {
             var channels = await registry.DeviceChannelsAsync(Credential(ctx,"Edge"),ct);

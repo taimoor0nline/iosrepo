@@ -59,3 +59,15 @@ or an immutable backup. Database owners and superusers can still alter
 schema/triggers, and a compromised runtime writer could append false events.
 Restrict privileged database access, monitor it independently, protect backups,
 and send records to an independently controlled audit archive where required.
+
+## INT-40–42 controlled operational upgrades
+
+The operational alert and edge configuration release migrations retain
+existing workspaces, credentials and read-only device behavior. Stop old API
+replicas before applying migrations, reapply runtime grants and run the
+restricted-role permission probes against a disposable restored registry.
+The alert policy has mutable current state; edge release metadata is
+append-only. Signed deliveries allow only acknowledgement timestamp
+updates by the application role. The migration owner and runtime role
+must remain separate. Backups, migration state, operational key custody,
+and externally supervised recovery acceptance are independent controls.

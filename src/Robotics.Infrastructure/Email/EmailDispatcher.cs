@@ -1,12 +1,13 @@
 using Npgsql;
 using Robotics.Application.Email;
+using Robotics.Application.Operations;
 using Robotics.Domain.Records;
 using static Robotics.Infrastructure.Identity.PostgresLocalIdentity;
 
 namespace Robotics.Infrastructure.Email;
 
 public sealed class EmailDispatcher(NpgsqlDataSource source, EmailPayloadProtection protection,
-    IEmailTransport transport, TimeProvider clock)
+    IEmailTransport transport, TimeProvider clock, OperationalAlertSettings? alerts = null)
 {
     public async Task<bool> DispatchOneAsync(CancellationToken ct)
     {
@@ -38,10 +39,21 @@ public sealed class EmailDispatcher(NpgsqlDataSource source, EmailPayloadProtect
             SELECT 1 FROM identity_accounts
             WHERE organization_id=@org AND workspace_id=@work AND id=@target AND enabled AND deleted_at IS NULL
               AND verified_email=@recipient AND (NOT @recovery OR (recovery_hash=@digest AND recovery_expires_at>@now))
+              AND (NOT @alert OR (
+                @alertsEnabled AND 'identity.manage'=ANY(identity_permissions(organization_id,workspace_id,id))
+                AND NOT EXISTS(SELECT 1 FROM partner_accounts pa WHERE (pa.organization_id,pa.workspace_id,pa.account_id)=
+                    (identity_accounts.organization_id,identity_accounts.workspace_id,identity_accounts.id))
+                AND EXISTS(SELECT 1 FROM operational_alert_policies p, jsonb_array_elements(p.lanes) lane
+                    WHERE (p.organization_id,p.workspace_id,p.recipient_id)=(identity_accounts.organization_id,identity_accounts.workspace_id,identity_accounts.id)
+                      AND p.enabled AND lane->>'closedAt' IS NULL
+                      AND (lane->>'initialEmailId'=@message OR lane->>'escalationEmailId'=@message))))
             FOR UPDATE
             """, connection, tx);
         Scope(check, scope);
         check.Parameters.AddWithValue("target", target);
+        check.Parameters.AddWithValue("alert", template == "operational-alert");
+        check.Parameters.AddWithValue("alertsEnabled", alerts?.Enabled == true);
+        check.Parameters.AddWithValue("message", id.ToString("D"));
         check.Parameters.AddWithValue("recipient", recipient);
         check.Parameters.AddWithValue("recovery", template == "recovery");
         check.Parameters.AddWithValue("digest", NpgsqlTypes.NpgsqlDbType.Bytea, (object?)digest ?? DBNull.Value);
