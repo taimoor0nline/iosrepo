@@ -85,6 +85,16 @@ public sealed class INT26PlatformAdministrationTests
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(path, second)).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await client.PostAsJsonAsync(Organizations, Create("delta-owner"))).StatusCode);
 
+        var exportPath = $"{Organizations}/{scope.OrganizationId}/catalog-export";
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsync(exportPath,null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsync($"{Organizations}/{Guid.NewGuid()}/catalog-export",null)).StatusCode);
+        var export=(await (await client.PostAsync(exportPath,null)).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>());
+        Assert.Equal(scope.OrganizationId,export.GetProperty("organizationId").GetGuid());
+        Assert.Equal(2,export.GetProperty("workspaces").GetArrayLength());
+        Assert.All(export.GetProperty("workspaces").EnumerateArray(),row=>Assert.Equal(scope.OrganizationId,row.GetProperty("organizationId").GetGuid()));
+        Assert.DoesNotContain(Password,export.GetRawText());
+        Assert.DoesNotContain(h.Scope.WorkspaceId.ToString(),export.GetRawText());
+        Assert.Equal(1L, (long)(await h.Source.CreateCommand("SELECT count(*) FROM identity_events WHERE action='platform.organization.catalog-exported'").ExecuteScalarAsync())!);
         var filter = $"{Workspaces}?organizationId={scope.OrganizationId}&pageSize=10&sortBy=workspaceName&sortDirection=desc";
         var page = await client.GetFromJsonAsync<JsonElement>(filter);
         Assert.Equal(2,page.GetProperty("totalCount").GetInt64());

@@ -55,6 +55,48 @@ public sealed class PostgresPlatformAdministration(NpgsqlDataSource source, Regi
         return new(records, query.Page, query.PageSize, count, unfiltered);
     }
 
+    public async Task<OrganizationCatalogExport> ExportAsync(SessionPrincipal actor, Guid organizationId, CancellationToken ct)
+    {
+        var grant=settings.Grant(actor) ?? throw new UnauthorizedAccessException();
+        if(organizationId==Guid.Empty) throw new ArgumentException("Specify an organization.");
+        await using var connection=await source.OpenConnectionAsync(ct);
+        await using var tx=await connection.BeginTransactionAsync(IsolationLevel.RepeatableRead,ct);
+        var now=clock.GetUtcNow();
+        if(!await PlatformAuthorization.MatchesAsync(connection,tx,actor,grant,now,ct))
+            throw new UnauthorizedAccessException();
+        string name; Guid version;
+        await using(var organization=new NpgsqlCommand("SELECT name,version FROM organization_catalog WHERE id=@id",connection,tx))
+        {
+            organization.Parameters.AddWithValue("id",organizationId);
+            await using var row=await organization.ExecuteReaderAsync(ct);
+            if(!await row.ReadAsync(ct))throw new KeyNotFoundException();
+            name=row.GetString(0);version=row.GetGuid(1);
+        }
+        var workspaces=new List<CatalogWorkspace>();
+        await using(var command=new NpgsqlCommand("""
+            SELECT w.workspace_id,w.name,w.version,w.created_at,w.updated_at,
+                (SELECT count(*) FROM identity_accounts a WHERE (a.organization_id,a.workspace_id)=(w.organization_id,w.workspace_id)
+                    AND a.enabled AND a.deleted_at IS NULL),
+                (SELECT count(*) FROM edge_credentials e WHERE (e.organization_id,e.workspace_id)=(w.organization_id,w.workspace_id) AND e.state='active')
+            FROM (SELECT * FROM workspace_catalog WHERE organization_id=@id ORDER BY workspace_id LIMIT 501) w
+            ORDER BY w.workspace_id
+            """,connection,tx))
+        {
+            command.Parameters.AddWithValue("id",organizationId);command.CommandTimeout=10;
+            await using var rows=await command.ExecuteReaderAsync(ct);
+            while(await rows.ReadAsync(ct))
+            {
+                if(workspaces.Count==500)throw new CatalogExportLimitException();
+                workspaces.Add(new(rows.GetGuid(0),organizationId,rows.GetString(1),rows.GetGuid(2),
+                    rows.GetFieldValue<DateTimeOffset>(3),rows.GetFieldValue<DateTimeOffset>(4),rows.GetInt64(5),rows.GetInt64(6)));
+            }
+        }
+        await PostgresLocalIdentity.RecordEvent(connection,tx,actor.Scope,actor.ActorId,organizationId,
+            "platform.organization.catalog-exported",now,ct);
+        await tx.CommitAsync(ct);
+        return new(1,organizationId,name,version,now,workspaces);
+    }
+
     public Task<RecordScope> CreateAsync(SessionPrincipal actor, CreateOrganization request, CancellationToken ct) =>
         ProvisionAsync(actor, request.OrganizationId, request.OrganizationName, request.InitialWorkspace(), true, ct);
 

@@ -54,9 +54,15 @@ public sealed record PlatformWorkspace(Guid Id, Guid OrganizationId, string Orga
     DateTimeOffset UpdatedAt) : IDirectoryEntry;
 
 public sealed class CommercialProvisioningException : Exception;
+public sealed class CatalogExportLimitException : Exception;
+public sealed record CatalogWorkspace(Guid Id, Guid OrganizationId, string Name, Guid Version,
+    DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, long EnabledAccounts, long ActiveGateways);
+public sealed record OrganizationCatalogExport(int SchemaVersion, Guid OrganizationId, string Name, Guid Version,
+    DateTimeOffset ExportedAt, IReadOnlyList<CatalogWorkspace> Workspaces);
 
 public interface IPlatformAdministration
 {
+    Task<OrganizationCatalogExport> ExportAsync(SessionPrincipal actor, Guid organizationId, CancellationToken ct);
     Task<bool> CanManageAsync(SessionPrincipal actor, CancellationToken ct);
     Task<PageResult<PlatformWorkspace>> ListAsync(SessionPrincipal actor, DirectoryFilters filters, Guid? organizationId, CancellationToken ct);
     Task<RecordScope> CreateAsync(SessionPrincipal actor, CreateOrganization request, CancellationToken ct);

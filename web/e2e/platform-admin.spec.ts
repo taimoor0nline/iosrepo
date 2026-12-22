@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
+import { readFile, writeFile } from "node:fs/promises";
 
 // This cohort uses a separately provisioned platform account with a three-seat workspace.
 test.skip(
@@ -68,7 +69,7 @@ async function issue(page: Page, username: string) {
 
 test("platform administrators provision organizations, rename them and add isolated workspaces", async ({
   page,
-}) => {
+}, testInfo) => {
   await signIn(page, "host-admin", process.env.AXONFORGE_E2E_PASSWORD!);
   await page.getByRole("link", { name: "Organizations", exact: true }).click();
   await page.getByRole("button", { name: "Create", exact: true }).click();
@@ -81,6 +82,26 @@ test("platform administrators provision organizations, rename them and add isola
   await page.getByRole("button", { name: "Create organization" }).click();
   await page.getByRole("button", { name: "View Test Bay" }).click();
   await expect(page.getByRole("dialog")).toContainText("Organization ID");
+  const downloaded = page.waitForEvent("download");
+  await page
+    .getByRole("button", { name: "Export organization catalog" })
+    .click();
+  const catalog = JSON.parse(
+    await readFile((await (await downloaded).path())!, "utf8"),
+  );
+  expect(catalog.name).toBe("Forge Site");
+  expect(catalog.workspaces).toHaveLength(1);
+  expect(catalog.workspaces[0].name).toBe("Test Bay");
+  expect(catalog.workspaces[0].enabledAccounts).toBe(1);
+  await page.screenshot({
+    path: testInfo.outputPath("organization-catalog.png"),
+    fullPage: true,
+  });
+  await writeFile(
+    testInfo.outputPath("organization-catalog.url.txt"),
+    page.url(),
+  );
+
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Rename Forge Site" }).click();
   await page.getByLabel("Organization name").fill("Forge Pilot");

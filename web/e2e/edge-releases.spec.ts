@@ -116,6 +116,44 @@ test("gateway configuration release is scoped, signed and acknowledged by the de
     page.url(),
   );
   await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  const second = await post("edge-releases", {
+    edgeId: gateway.id,
+    expectedGatewayVersion: gateway.version,
+    previousReleaseId: cfg.releaseId,
+    leaseHours: 6,
+    approvalReference: "E2E-APPROVED-2",
+  });
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await page
+    .getByRole("button", {
+      name: "View EDGE-RELEASE-E2E release 1",
+      exact: true,
+    })
+    .click();
+  await page.getByRole("button", { name: "Compare and restore lease" }).click();
+  const compare = page.getByRole("dialog");
+  await expect(compare.getByText("6 hours", { exact: true })).toBeVisible();
+  await expect(compare.getByText("1 hours", { exact: true })).toBeVisible();
+  await compare.getByLabel("Approval reference").fill("E2E-ROLLBACK");
+  await compare.getByRole("checkbox").check();
+  await page.screenshot({
+    path: testInfo.outputPath("rollback-comparison.png"),
+    fullPage: true,
+  });
+  await writeFile(
+    testInfo.outputPath("rollback-comparison.url.txt"),
+    page.url(),
+  );
+  await compare.getByRole("button", { name: "Issue restored lease" }).click();
+  await expect(page.getByRole("dialog")).toContainText("release 3");
+  const latest = await (
+    await page.request.get(base + "edge-releases/gateway/" + gateway.id, {
+      headers,
+    })
+  ).json();
+  expect(latest.release.restoreReleaseId).toBe(cfg.releaseId);
+  expect(latest.release.id).not.toBe(second.id);
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
   await page.setViewportSize({ width: 360, height: 800 });
   await expect(
     page.getByRole("heading", { name: "Edge configuration releases" }),

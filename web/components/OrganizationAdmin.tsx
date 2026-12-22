@@ -1,11 +1,11 @@
 "use client";
 import { useState } from "react";
-import { Eye, FolderPlus, Pencil } from "lucide-react";
+import { Download, Eye, FolderPlus, Pencil } from "lucide-react";
 import { api, type Audited } from "../lib/api";
 import { DataTable, auditColumns, type Column } from "./DataTable";
 import { MutationForm, PageMutationForm, RecordDetails } from "./Forms";
 import { NewAccountFields, NewPasswordFields } from "./NewAccountFields";
-import { Field, IconButton, Modal, PageHeader } from "./Ui";
+import { ErrorState, Field, IconButton, Modal, PageHeader } from "./Ui";
 
 interface Workspace extends Audited {
   organizationId: string;
@@ -264,11 +264,65 @@ export default function OrganizationAdmin({
               ["Workspace", selection.row.workspaceName],
             ]}
           />
+          <CatalogExport row={selection.row} />
         </Modal>
       )}
       {selection?.kind === "rename" && (
         <Rename row={selection.row} close={close} done={done} />
       )}
     </>
+  );
+}
+
+function CatalogExport({ row }: { row: Workspace }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function download() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const value = await api<{
+        schemaVersion: number;
+        organizationId: string;
+        workspaces: unknown[];
+      }>(
+        "platform/organizations/" + row.organizationId + "/catalog-export",
+        "POST",
+      );
+      if (
+        value.schemaVersion !== 1 ||
+        value.organizationId !== row.organizationId ||
+        !Array.isArray(value.workspaces)
+      )
+        throw Error("Unexpected catalog export.");
+      const url = URL.createObjectURL(
+        new Blob([JSON.stringify(value, null, 2)], {
+          type: "application/json",
+        }),
+      );
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "axonforge-catalog-" + row.organizationId + ".json";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="grid gap-2 mt-4">
+      {error && <ErrorState error={error} />}
+      <button type="button" className="btn" disabled={busy} onClick={download}>
+        <Download size={16} aria-hidden />
+        Export organization catalog
+      </button>
+      <p className="text-xs text-muted">
+        Workspace metadata and lifecycle counts only; not a full tenant data
+        backup.
+      </p>
+    </div>
   );
 }

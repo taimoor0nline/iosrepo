@@ -22,6 +22,7 @@ type Release = Audited & {
   issuedAt: string | null;
   expiresAt: string | null;
   acknowledgedAt: string | null;
+  restoreReleaseId: string | null;
 };
 const root = "edge-releases";
 const columns: Column<Release>[] = [
@@ -78,6 +79,11 @@ export default function EdgeReleases() {
   } | null>(null);
   const [approved, setApproved] = useState(false);
   const [detail, setDetail] = useState<Release | null>(null);
+  const [restore, setRestore] = useState<{
+    historical: Release;
+    current: Release;
+    gatewayVersion: string;
+  } | null>(null);
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -123,6 +129,33 @@ export default function EdgeReleases() {
       setError("");
       setDetail(await api<Release>(root + "/" + id));
     } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+  async function compare(row: Release) {
+    try {
+      setError("");
+      const latest = await api<{
+        gatewayVersion: string;
+        release: Release | null;
+      }>(root + "/gateway/" + row.edgeId);
+      if (
+        !latest.release ||
+        latest.release.id === row.id ||
+        latest.release.generation !== row.generation ||
+        latest.release.status === "generation-ended"
+      )
+        throw Error(
+          "The enrollment generation changed. Refresh and review the gateway.",
+        );
+      setRestore({
+        historical: row,
+        current: latest.release,
+        gatewayVersion: latest.gatewayVersion,
+      });
+      setDetail(null);
+    } catch (e) {
+      setDetail(null);
       setError((e as Error).message);
     }
   }
@@ -267,6 +300,17 @@ export default function EdgeReleases() {
           </label>
         </MutationForm>
       )}
+      {restore && (
+        <RestoreLease
+          selection={restore}
+          close={() => setRestore(null)}
+          done={async (id) => {
+            setRestore(null);
+            setRevision((x) => x + 1);
+            await view(id);
+          }}
+        />
+      )}
       {detail && (
         <Modal
           title={detail.gatewayCode + " release " + detail.sequence}
@@ -279,6 +323,7 @@ export default function EdgeReleases() {
               ["Enrollment generation", detail.generation],
               ["Read-only configuration lease", detail.leaseHours + " hours"],
               ["Approval reference", detail.approvalReference],
+              ["Restored from release ID", detail.restoreReleaseId ?? "—"],
               ["Status", detail.status],
               [
                 "Delivery",
@@ -306,8 +351,88 @@ export default function EdgeReleases() {
               ],
             ]}
           />
+          {detail.status === "superseded" && detail.acknowledgedAt && (
+            <button
+              type="button"
+              className="btn mt-4"
+              onClick={() => compare(detail)}
+            >
+              Compare and restore lease
+            </button>
+          )}
         </Modal>
       )}
     </>
+  );
+}
+
+function RestoreLease({
+  selection,
+  close,
+  done,
+}: {
+  selection: { historical: Release; current: Release; gatewayVersion: string };
+  close: () => void;
+  done: (id: string) => Promise<void>;
+}) {
+  const [reference, setReference] = useState("");
+  const [approved, setApproved] = useState(false);
+  const { historical, current, gatewayVersion } = selection;
+  return (
+    <MutationForm
+      title="Compare and restore lease"
+      close={close}
+      label="Issue restored lease"
+      save={async () => {
+        if (!approved) throw Error("Confirm site approval.");
+        const result = await api<{ id: string }>(root, "POST", {
+          edgeId: historical.edgeId,
+          expectedGatewayVersion: gatewayVersion,
+          previousReleaseId: current.id,
+          restoreReleaseId: historical.id,
+          leaseHours: historical.leaseHours,
+          approvalReference: reference,
+        });
+        await done(result.id);
+      }}
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <section className="panel p-3">
+          <h3 className="font-semibold">Current release {current.sequence}</h3>
+          <p>{current.leaseHours} hours</p>
+        </section>
+        <section className="panel p-3">
+          <h3 className="font-semibold">
+            Restore release {historical.sequence}
+          </h3>
+          <p>{historical.leaseHours} hours</p>
+        </section>
+      </div>
+      <p className="text-sm">
+        A new read-only lease will be signed. Earlier configurations and
+        credentials are not reactivated.
+      </p>
+      <Field label="Approval reference">
+        <input
+          required
+          maxLength={120}
+          pattern="[A-Za-z0-9_.:\-]+"
+          value={reference}
+          onChange={(e) => {
+            setReference(e.target.value);
+            setApproved(false);
+          }}
+        />
+      </Field>
+      <label className="flex gap-2 items-start text-sm">
+        <input
+          type="checkbox"
+          required
+          checked={approved}
+          onChange={(e) => setApproved(e.target.checked)}
+        />
+        I confirm site approval for this restored lease.
+      </label>
+    </MutationForm>
   );
 }
