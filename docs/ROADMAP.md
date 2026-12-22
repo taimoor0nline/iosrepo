@@ -140,3 +140,13 @@ See the [INT-31 through INT-33 implementation and validation](planning/int31-int
 | INT-31 | Isolated source failures and local queue safeguards | Site connectivity and sustained edge operations |
 | INT-32 | Continuous MQTT collection and protocol-qualified OEM source mappings | Approved equipment, gateway interoperability and measured broker load |
 | INT-33 | Bounded multi-workspace scheduled usage delivery | Live CorePlatform quotas, reconciliation and multi-replica capacity |
+
+### Audit integrity, vision releases and coordinated scheduling
+
+See the [INT-34 through INT-36 implementation and validation](planning/int34-int36.md).
+
+| Batch | Capability | Acceptance dependency |
+| --- | --- | --- |
+| INT-34 | Append-only database history and least-privilege deployment checks | Independent security assessment, privileged database administration and audit custody |
+| INT-35 | Site-qualified model/camera release selection and held-out accuracy monitoring | Actual model, camera, approved independent datasets and site change control |
+| INT-36 | Shared database cycle lease, persistent round-robin cursor and operator cycle health | Identical current replica configurations, live provider quotas and cluster failure/load validation |

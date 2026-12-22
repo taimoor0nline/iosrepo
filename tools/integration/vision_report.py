@@ -69,11 +69,29 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", required=True, help="Private site approval JSON")
     parser.add_argument("--report", required=True, help="Private provider report JSON")
+    parser.add_argument("--selection", help="Private qualified release manifest (optional legacy compatibility)")
     args = parser.parse_args()
     try:
-        policy = strict_json(private_bytes(args.config, 8192))
+        config_bytes = private_bytes(args.config, 8192)
+        policy = strict_json(config_bytes)
         result = strict_json(private_bytes(args.report, 8192))
-        print(json.dumps(convert(policy, result, now_utc()), separators=(",", ":")))
+        now = now_utc()
+        if args.selection:
+            from vision_release import selection
+            selection_bytes = private_bytes(args.selection, 8192)
+            selected = selection(selection_bytes, now, config_bytes=config_bytes)
+        manifest = convert(policy, result, now)
+        if args.selection:
+            if utc_timestamp(result["occurredAt"]) < utc_timestamp(selected["selectedAt"]):
+                raise ValueError("Report precedes selected release")
+            # Keep the evidence summary within the existing registry's 500-character limit.
+            manifest["summary"] = (
+                f"provider={result['providerId']};camera={result['cameraId']};consent={result['consentReference']};"
+                f"model={result['modelId']}@{result['modelVersion']};model-sha256={result['modelSha256']};"
+                f"frame-sha256={result['frameSha256']};finding={result['findingReference']};"
+                f"rev={selected['revision']};selection={hashlib.sha256(selection_bytes).hexdigest()}. Review required."
+            )
+        print(json.dumps(manifest, separators=(",", ":")))
     except (OSError, ValueError, RecursionError):
         print("Vision report rejected. Check approvals, scope and provider fields.", file=sys.stderr)
         return 1

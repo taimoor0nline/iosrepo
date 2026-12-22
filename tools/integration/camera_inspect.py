@@ -106,17 +106,31 @@ def inspect_pixels(frame, config, occurred):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--config", required=True, help="Private owner-approved local configuration")
+    parser.add_argument("--selection", help="Private qualified release manifest with a local camera binding")
     args = parser.parse_args()
-    config = validate(strict_json(private_bytes(args.config, 8192)), now_utc())
+    config_bytes = private_bytes(args.config, 8192)
+    config = validate(strict_json(config_bytes), now_utc())
+    if args.selection:
+        from vision_release import selection
+        selection_bytes = private_bytes(args.selection, 8192)
+        selected = selection(selection_bytes, now_utc(), camera_bytes=config_bytes)
+        if utc_timestamp(selected["validUntil"]) <= now_utc() + dt.timedelta(seconds=CAPTURE_SECONDS):
+            raise ValueError("Insufficient qualified release validity for capture")
     frame = capture(config)
-    print(json.dumps(inspect_pixels(frame, config, now_utc()), separators=(",", ":")))
+    occurred = now_utc()
+    if args.selection:
+        selection(selection_bytes, occurred, camera_bytes=config_bytes)
+    manifest = inspect_pixels(frame, config, occurred)
+    if args.selection:
+        manifest["summary"] += f" Rev={selected['revision']}; selection={hashlib.sha256(selection_bytes).hexdigest()}."
+    print(json.dumps(manifest, separators=(",", ":")))
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, OSError, subprocess.SubprocessError) as error:
+    except (ValueError, OSError, subprocess.SubprocessError, RecursionError) as error:
         print("Camera inspection stopped: " + type(error).__name__, file=sys.stderr)
         sys.exit(1)

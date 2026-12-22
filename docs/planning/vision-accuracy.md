@@ -101,3 +101,6 @@ File digests bind the supplied bytes. They cannot establish who created them,
 whether training data overlaps the evaluation set or whether the provider
 actually processed the declared frames. Fixture scores measure software
 behavior only. Actual model acceptance requires approved customer data.
+
+For a site-controlled release qualification, selected camera/model conversion
+and fresh post-selection accuracy review, see [INT-35 model releases](vision-model-release.md).

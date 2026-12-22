@@ -5,10 +5,20 @@ DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM public."__EFMigrationsHistory")
        OR has_schema_privilege(current_user, 'public', 'CREATE')
-       OR has_table_privilege(current_user, 'public."__EFMigrationsHistory"', 'UPDATE,INSERT,DELETE,TRUNCATE')
-       OR has_table_privilege(current_user, 'public.pilot_transitions', 'UPDATE,DELETE,TRUNCATE')
-       OR has_table_privilege(current_user, 'public.stored_evidence_artifacts', 'UPDATE,DELETE,TRUNCATE')
-       OR has_table_privilege(current_user, 'public.identity_events', 'UPDATE,DELETE,TRUNCATE')
+       OR has_table_privilege(current_user, 'public."__EFMigrationsHistory"', 'UPDATE,INSERT,DELETE,TRUNCATE,TRIGGER,REFERENCES')
+       OR has_any_column_privilege(current_user, 'public."__EFMigrationsHistory"', 'UPDATE,INSERT,REFERENCES')
+       OR EXISTS (SELECT 1 FROM unnest(ARRAY['stored_evidence_artifacts','identity_events',
+           'registry_audit_events','pilot_transitions','purged_observation_keys','retention_schedule_runs',
+           'simulation_capture_usage']) AS t(name)
+           WHERE has_table_privilege(current_user,'public.'||t.name,'UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES')
+              OR has_any_column_privilege(current_user,'public.'||t.name,'UPDATE,REFERENCES')
+              OR NOT has_table_privilege(current_user,'public.'||t.name,'SELECT')
+              OR NOT has_table_privilege(current_user,'public.'||t.name,'INSERT'))
+       OR has_table_privilege(current_user, 'public.organization_catalog', 'UPDATE,DELETE,TRUNCATE,TRIGGER')
+       OR has_column_privilege(current_user, 'public.organization_catalog', 'created_at', 'UPDATE')
+       OR has_table_privilege(current_user, 'public.scheduled_usage_coordination', 'INSERT,DELETE,TRUNCATE,TRIGGER')
+       OR has_any_column_privilege(current_user, 'public.scheduled_usage_coordination', 'INSERT')
+       OR NOT has_table_privilege(current_user, 'public.scheduled_usage_coordination', 'UPDATE')
        OR NOT has_table_privilege(current_user, 'public.oem_profile_revisions', 'UPDATE')
        OR NOT has_table_privilege(current_user, 'public.pilot_transitions', 'INSERT')
        OR NOT has_table_privilege(current_user, 'public.observations', 'DELETE')
@@ -22,5 +32,42 @@ BEGIN
            AND NOT has_table_privilege(current_user, format('%I.%I',schemaname,tablename), 'SELECT'))
     THEN RAISE EXCEPTION 'Unexpected AxonForge runtime privileges';
     END IF;
+END $$;
+
+-- Execute actual statements, not just grant introspection. The test transaction
+-- rolls back the anonymous synthetic audit event after verifying append access.
+DO $$
+DECLARE t text; k uuid := gen_random_uuid();
+BEGIN
+    INSERT INTO public.identity_events(id,action,occurred_at,correlation_id)
+        VALUES(k,'login.denied',now(),gen_random_uuid());
+    IF NOT EXISTS (SELECT FROM public.identity_events WHERE id=k) THEN
+        RAISE EXCEPTION 'Runtime audit append failed';
+    END IF;
+    FOREACH t IN ARRAY ARRAY['stored_evidence_artifacts','identity_events','registry_audit_events',
+        'pilot_transitions','purged_observation_keys','retention_schedule_runs','simulation_capture_usage']
+    LOOP
+        BEGIN
+            EXECUTE format('DELETE FROM public.%I WHERE false',t);
+            RAISE EXCEPTION 'Runtime role can delete append-only history';
+        EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+        BEGIN
+            EXECUTE format('TRUNCATE public.%I CASCADE',t);
+            RAISE EXCEPTION 'Runtime role can truncate append-only history';
+        EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+    END LOOP;
+    BEGIN
+        UPDATE public.identity_events SET action='changed' WHERE id=k;
+        RAISE EXCEPTION 'Runtime role can rewrite audit history';
+    EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+    UPDATE public.scheduled_usage_coordination SET next_offset=next_offset WHERE false;
+    BEGIN
+        INSERT INTO public.scheduled_usage_coordination(singleton) VALUES(true);
+        RAISE EXCEPTION 'Runtime role can replace coordination singleton';
+    EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+    BEGIN
+        DELETE FROM public.scheduled_usage_coordination WHERE false;
+        RAISE EXCEPTION 'Runtime role can delete coordination singleton';
+    EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
 ROLLBACK;

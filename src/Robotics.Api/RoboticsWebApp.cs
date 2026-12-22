@@ -199,7 +199,11 @@ public static class RoboticsWebApp
             }).RedactLoggedHeaders(["X-API-Key","Authorization"]);
             builder.Services.AddScoped<ICommercialDirectory>(sp=>sp.GetRequiredService<CorePlatformProductClient>());
             builder.Services.AddScoped<ICommercialUsageDelivery,PostgresCommercialUsageDelivery>();
-            if(commercial.ScheduledUsageDeliveryEnabled)builder.Services.AddHostedService<ScheduledCommercialUsageWorker>();
+            if (commercial.ScheduledUsageDeliveryEnabled)
+            {
+                builder.Services.AddSingleton<IScheduledUsageCoordinator, PostgresScheduledUsageCoordinator>();
+                builder.Services.AddHostedService<ScheduledCommercialUsageWorker>();
+            }
             var core=builder.Configuration.GetSection("CorePlatform").Get<CorePlatformSettings>()??new CorePlatformSettings();
             var coreOrigin=core.Validate(builder.Environment.IsDevelopment());
             builder.Services.AddSingleton(core);
