@@ -15,6 +15,7 @@ public static class OperationsEndpoints
         settings.Validate();
         services.AddSingleton(settings);
         services.AddScoped<IAuditExport, PostgresAuditExport>();
+        services.AddScoped<IWorkspaceHealth, PostgresWorkspaceHealth>();
         services.AddScoped<PostgresProviderRecovery>();
         services.AddScoped<IProviderRecovery>(sp => sp.GetRequiredService<PostgresProviderRecovery>());
         var alerts = configuration.GetSection("OperationalAlerts").Get<OperationalAlertSettings>() ?? new();
@@ -56,6 +57,8 @@ public static class OperationsEndpoints
             catch (OperationalAlertUnavailableException)
             { return Results.Problem(statusCode: 503, title: "Operational alerts or email delivery are disabled."); }
         }).Accepts<OperationalAlertRequest>("application/json");
+        group.MapGet("/health-summary", async (HttpContext ctx, IWorkspaceHealth service, CancellationToken ct) =>
+            Results.Ok(await service.ReadAsync(VerifiedSession(ctx), ct)));
         group.MapGet("/provider-recovery", async (HttpContext ctx, IProviderRecovery service, CancellationToken ct) =>
             Results.Ok(await service.ReadAsync(VerifiedSession(ctx), ct)));
     }

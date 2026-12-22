@@ -41,6 +41,12 @@ public static class PlatformAdministrationEndpoints
             var filters = new DirectoryFilters(request.ParseCommon(), query.ContainsKey("sortBy") ? request.SortBy : null, request.Status);
             return Results.Ok(await service.ListAsync(VerifiedSession(context), filters, organizationId, ct));
         });
+        management.MapPost("/organizations/{organizationId:guid}/catalog-export", async (HttpContext context,
+            Guid organizationId, IPlatformAdministration service, CancellationToken ct) =>
+        {
+            try { return Results.Ok(await service.ExportAsync(VerifiedSession(context), organizationId, ct)); }
+            catch (CatalogExportLimitException) { return Results.Problem(statusCode:409,title:"Catalog export exceeds the 500-workspace limit."); }
+        });
         management.MapPost("/organizations", (HttpContext context, CreateOrganization request,
             IPlatformAdministration service, CancellationToken ct) =>
             CreatedAsync(service.CreateAsync(VerifiedSession(context), request, ct)));

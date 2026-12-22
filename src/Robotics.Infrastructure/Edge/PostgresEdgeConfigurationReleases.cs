@@ -38,7 +38,7 @@ public sealed class PostgresEdgeConfigurationReleases(NpgsqlDataSource source, R
           d.id AS "DeliveryId",d.payload_sha256 AS "PayloadSha256",d.issued_at AS "IssuedAt",
           d.expires_at AS "ExpiresAt",d.acknowledged_at AS "AcknowledgedAt",
           r.created_by AS "CreatedBy",r.created_at AS "CreatedAt",r.created_by AS "UpdatedBy",
-          r.created_at AS "UpdatedAt",r.version AS "Version"
+          r.created_at AS "UpdatedAt",r.version AS "Version",r.restore_release_id AS "RestoreReleaseId"
         FROM edge_configuration_releases r
         JOIN edges e ON (e.organization_id,e.workspace_id,e.id)=(r.organization_id,r.workspace_id,r.edge_id)
         JOIN edge_credentials c ON (c.organization_id,c.workspace_id,c.edge_id)=(r.organization_id,r.workspace_id,r.edge_id)
@@ -116,7 +116,7 @@ public sealed class PostgresEdgeConfigurationReleases(NpgsqlDataSource source, R
     public Task<SavedIdentity> IssueAsync(SessionPrincipal actor, IssueEdgeRelease request, CancellationToken ct)
     {
         Require(actor);
-        if(request.EdgeId==Guid.Empty||request.ExpectedGatewayVersion==Guid.Empty||request.PreviousReleaseId==Guid.Empty||request.LeaseHours is not (1 or 6 or 24) ||
+        if(request.EdgeId==Guid.Empty||request.ExpectedGatewayVersion==Guid.Empty||request.PreviousReleaseId==Guid.Empty||request.RestoreReleaseId==Guid.Empty||request.LeaseHours is not (1 or 6 or 24) ||
             string.IsNullOrEmpty(request.ApprovalReference)||request.ApprovalReference.Length>120||
             request.ApprovalReference.Any(c=>!char.IsAsciiLetterOrDigit(c)&&c is not ('_' or '.' or ':' or '-')))
             throw new ArgumentException("A gateway, approved lease duration and bounded approval reference are required.");
@@ -138,16 +138,38 @@ public sealed class PostgresEdgeConfigurationReleases(NpgsqlDataSource source, R
             }
             var prior=await Latest(c,tx,actor.Scope,request.EdgeId,ct);
             if(prior?.Id!=request.PreviousReleaseId||prior?.Sequence==int.MaxValue)throw new RecordVersionConflictException();
+            if(request.RestoreReleaseId is { } restore)
+            {
+                // Restore only the approved lease setting from a previously acknowledged release in the
+                // same enrollment generation. Never reuse an envelope, expiry or credentials.
+                if(prior is null || prior.Generation!=generation || restore==prior.Id)
+                    throw new RecordVersionConflictException();
+                await using var historical=new NpgsqlCommand("""
+                    SELECT r.lease_hours FROM edge_configuration_releases r
+                    WHERE r.organization_id=@org AND r.workspace_id=@work AND r.edge_id=@edge
+                      AND r.id=@restore AND r.generation=@generation AND r.sequence<@sequence
+                      AND EXISTS(SELECT 1 FROM edge_configuration_deliveries d
+                        WHERE (d.organization_id,d.workspace_id,d.release_id)=(r.organization_id,r.workspace_id,r.id)
+                          AND d.acknowledged_at IS NOT NULL)
+                    """,c,tx);
+                Scope(historical,actor.Scope);historical.Parameters.AddWithValue("edge",request.EdgeId);
+                historical.Parameters.AddWithValue("restore",restore);historical.Parameters.AddWithValue("generation",generation);
+                historical.Parameters.AddWithValue("sequence",prior.Sequence);
+                if(await historical.ExecuteScalarAsync(ct) is not int hours || hours!=request.LeaseHours)
+                    throw new RecordVersionConflictException();
+            }
             await using var insert=new NpgsqlCommand("""
                 INSERT INTO edge_configuration_releases(id,organization_id,workspace_id,edge_id,generation,sequence,
-                    lease_hours,approval_reference,created_by,created_at,version)
-                VALUES(@id,@org,@work,@edge,@generation,@sequence,@hours,@reference,@actor,@now,@next)
+                    lease_hours,approval_reference,created_by,created_at,version,restore_release_id)
+                VALUES(@id,@org,@work,@edge,@generation,@sequence,@hours,@reference,@actor,@now,@next,@restore)
                 """,c,tx);
             IdentityWrite.Bind(insert,actor,id,now,next);
             insert.Parameters.AddWithValue("edge",request.EdgeId);insert.Parameters.AddWithValue("generation",generation);
             insert.Parameters.AddWithValue("sequence",(prior?.Sequence??0)+1);
             insert.Parameters.AddWithValue("hours",request.LeaseHours);insert.Parameters.AddWithValue("reference",request.ApprovalReference);
-            await insert.ExecuteNonQueryAsync(ct);return "edge.configuration.release-issued";
+            insert.Parameters.Add(new NpgsqlParameter("restore",NpgsqlTypes.NpgsqlDbType.Uuid){Value=(object?)request.RestoreReleaseId??DBNull.Value});
+            await insert.ExecuteNonQueryAsync(ct);return request.RestoreReleaseId.HasValue
+                ? "edge.configuration.release-restored" : "edge.configuration.release-issued";
         },ct);
     }
 

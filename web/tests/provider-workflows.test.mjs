@@ -163,3 +163,21 @@ test("gateway release routes expose authorized management only, not device ackno
   ])
     assert.equal(permitted(method, path), false);
 });
+
+test("health and catalog export expose only exact authorized BFF methods", () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  assert.equal(permitted("GET", "workspace/health-summary"), true);
+  assert.equal(
+    permitted("POST", "platform/organizations/" + id + "/catalog-export"),
+    true,
+  );
+  assert.equal(permitted("POST", "workspace/health-summary"), false);
+  assert.equal(
+    permitted("GET", "platform/organizations/" + id + "/catalog-export"),
+    false,
+  );
+  assert.equal(
+    permitted("POST", "platform/organizations/not-a-guid/catalog-export"),
+    false,
+  );
+});

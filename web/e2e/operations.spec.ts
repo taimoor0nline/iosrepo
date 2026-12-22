@@ -18,6 +18,16 @@ test("workspace audit export is independently verifiable and provider status is 
   await expect(
     page.getByRole("heading", { name: "Signed audit export" }),
   ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Gateway communication health" }),
+  ).toBeVisible();
+  const health = await page.request.get(
+    "/api/backend/workspace/health-summary",
+  );
+  expect(health.ok()).toBeTruthy();
+  expect((await health.json()).workspaceId).toBe(
+    "22222222-2222-4222-8222-222222222222",
+  );
   const status = await (
     await page.request.get("/api/backend/workspace/provider-recovery")
   ).json();

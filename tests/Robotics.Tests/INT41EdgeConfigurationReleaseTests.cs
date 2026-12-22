@@ -43,6 +43,16 @@ public sealed class INT41EdgeConfigurationReleaseTests
                 await h.Client.PostAsJsonAsync(Root,new{edgeId,expectedGatewayVersion=expected??gateway.GetProperty("version").GetGuid(),previousReleaseId,leaseHours,approvalReference="SITE-APPROVED"});
             Assert.Equal(HttpStatusCode.Conflict,(await Issue(Id(gateway),null)).StatusCode);
             var token=await Enroll(gateway);var otherToken=await Enroll(other);
+            const string healthPath="/api/v1/workspace/health-summary";
+            var before=await Read(await h.Client.GetAsync(healthPath));
+            Assert.Equal(2,before.GetProperty("activeGateways").GetInt64());
+            Assert.Equal(2,before.GetProperty("staleOrUnseenGateways").GetInt64());
+            Assert.Equal(HttpStatusCode.NoContent,(await Device(h,HttpMethod.Post,"/heartbeat",token,
+                new{sequence=1,sampledAt=DateTimeOffset.UtcNow,quality="good",status="degraded"})).StatusCode);
+            var health=await Read(await h.Client.GetAsync(healthPath));
+            Assert.Equal(1,health.GetProperty("recentlySeenGateways").GetInt64());
+            Assert.Equal(1,health.GetProperty("recentlyDegradedGateways").GetInt64());
+            Assert.Equal(1,health.GetProperty("staleOrUnseenGateways").GetInt64());
             Assert.Equal(HttpStatusCode.Unauthorized,(await h.Anonymous.GetAsync(Root)).StatusCode);
             Assert.Equal(HttpStatusCode.Unauthorized,(await h.Anonymous.PostAsJsonAsync(Root,new{edgeId=Id(gateway),leaseHours=1,approvalReference="x"})).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest,(await Issue(Id(gateway),null,25)).StatusCode);
@@ -94,6 +104,25 @@ public sealed class INT41EdgeConfigurationReleaseTests
             Assert.Equal(0,(await Read(await outsider.GetAsync(Root))).GetProperty("totalCount").GetInt32());
             Assert.Equal(HttpStatusCode.NotFound,(await outsider.PostAsJsonAsync(Root,new{edgeId=Id(gateway),expectedGatewayVersion=gateway.GetProperty("version").GetGuid(),previousReleaseId=second,leaseHours=24,approvalReference="x"})).StatusCode);
 
+            Assert.Equal(0,(await Read(await outsider.GetAsync(healthPath))).GetProperty("registeredGateways").GetInt64());
+            // Rollback is a newly approved, monotonic release, not a replay of the old envelope.
+            var rollback = new {edgeId=Id(gateway),expectedGatewayVersion=gateway.GetProperty("version").GetGuid(),
+                previousReleaseId=second,leaseHours=1,approvalReference="ROLLBACK-APPROVED",restoreReleaseId=releaseId};
+            Assert.Equal(HttpStatusCode.NotFound,(await outsider.PostAsJsonAsync(Root,rollback)).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict,(await h.Client.PostAsJsonAsync(Root,rollback with {leaseHours=24})).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict,(await h.Client.PostAsJsonAsync(Root,rollback with {restoreReleaseId=Guid.NewGuid()})).StatusCode);
+            var restored = Id(await Read(await h.Client.PostAsJsonAsync(Root,rollback)));
+            var restoredRow=await Detail(restored);
+            Assert.Equal(releaseId,restoredRow.GetProperty("restoreReleaseId").GetGuid());
+            Assert.Equal(3,restoredRow.GetProperty("sequence").GetInt32());
+            Assert.Equal(1,restoredRow.GetProperty("leaseHours").GetInt32());
+            Assert.Equal(HttpStatusCode.Conflict,(await h.Client.PostAsJsonAsync(Root,rollback)).StatusCode);
+            var restoredPayload=Convert.FromBase64String((await Read(await Device(h,HttpMethod.Get,"/configuration",token))).GetProperty("payload").GetString());
+            var restoredConfig=JsonDocument.Parse(restoredPayload).RootElement;
+            Assert.Equal(restored,restoredConfig.GetProperty("releaseId").GetGuid());
+            Assert.Equal(3,restoredConfig.GetProperty("releaseSequence").GetInt32());
+            Assert.Equal(HttpStatusCode.Conflict,(await Device(h,HttpMethod.Post,"/configuration/acknowledgement",token,ack)).StatusCode);
+
             await using(var tamper=h.Source.CreateCommand("UPDATE edge_configuration_releases SET lease_hours=24 WHERE id=@id"))
             {
                 tamper.Parameters.AddWithValue("id",releaseId);
@@ -106,12 +135,14 @@ public sealed class INT41EdgeConfigurationReleaseTests
             }
             var renewed=await Read(await h.Client.PostAsJsonAsync("/api/v1/edge-management/"+Id(gateway)+"/enrollment",new{version=gateway.GetProperty("version").GetGuid()}));
             Assert.Equal(HttpStatusCode.Unauthorized,(await Device(h,HttpMethod.Post,"/configuration/acknowledgement",token,secondAck)).StatusCode);
-            Assert.Equal("generation-ended",(await Detail(second)).GetProperty("status").GetString());
+            Assert.Equal("generation-ended",(await Detail(restored)).GetProperty("status").GetString());
             var newToken=await Enroll(renewed);
             Assert.Equal(HttpStatusCode.Conflict,(await Device(h,HttpMethod.Get,"/configuration",newToken)).StatusCode);
             Assert.Equal(HttpStatusCode.Conflict,(await Device(h,HttpMethod.Post,"/configuration/acknowledgement",newToken,secondAck)).StatusCode);
-            Assert.Equal(HttpStatusCode.Conflict,(await Issue(Id(gateway),second,24)).StatusCode);
-            await Read(await Issue(Id(gateway),second,24,renewed.GetProperty("version").GetGuid()));
+            Assert.Equal(HttpStatusCode.Conflict,(await Issue(Id(gateway),restored,24)).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict,(await h.Client.PostAsJsonAsync(Root,rollback with
+                {previousReleaseId=restored,expectedGatewayVersion=renewed.GetProperty("version").GetGuid()})).StatusCode);
+            await Read(await Issue(Id(gateway),restored,24,renewed.GetProperty("version").GetGuid()));
             Assert.Equal(HttpStatusCode.OK,(await Device(h,HttpMethod.Get,"/configuration",newToken)).StatusCode);
             await using var audit=h.Source.CreateCommand("SELECT COUNT(*) FROM identity_events WHERE action='edge.configuration.acknowledged'");
             Assert.Equal(2L,(long)(await audit.ExecuteScalarAsync())!);

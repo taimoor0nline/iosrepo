@@ -170,3 +170,13 @@ See the [INT-40 through INT-42 implementation and validation](planning/int40-int
 | INT-40 | Opt-in workspace operational email alerts, incident deduplication and bounded escalation | Authorized SMTP relay, verified administrators and live service outage exercises |
 | INT-41 | Scoped managed read-only gateway configuration releases and exact digest acknowledgements | Enrolled site gateways, approved leases and local deployment confirmation |
 | INT-42 | Release-bound backup manifests, verified disposable restore and schema acceptance | Protected independent backup custody, recovery objectives and production deployment rehearsal |
+
+### Configuration recovery and tenant operational review
+
+See [INT-43 through INT-45](planning/int43-int45.md) for the implemented scope and acceptance limitations.
+
+| Batch | Capability | Acceptance dependency |
+| --- | --- | --- |
+| INT-43 | Compare a previously acknowledged read-only lease and issue an approved restoration with new signature, sequence and immutable source reference | Site approval and device receipt; no arbitrary configuration or credential rollback |
+| INT-44 | Workspace-scoped gateway communication health alongside provider, usage and retention status | Live site connectivity and production service monitoring |
+| INT-45 | Audited bounded organization catalog export with per-workspace account and active gateway counts | Customer-specific data portability, offboarding policy and retention authorization |

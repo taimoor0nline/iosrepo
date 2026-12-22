@@ -4,6 +4,7 @@ import { Download, RefreshCw } from "lucide-react";
 import { api } from "../lib/api";
 import { useIdentity } from "./Shell";
 import OperationalAlerts from "./OperationalAlerts";
+import WorkspaceHealth from "./WorkspaceHealth";
 import { Details, ErrorState, Field, PageHeader } from "./Ui";
 
 type Recovery = {
@@ -168,6 +169,7 @@ function OperationsPanel() {
           </button>
         }
       />
+      <WorkspaceHealth revision={revision} />
       <OperationalAlerts revision={revision} />
       {error ? (
         <ErrorState error={error} retry={() => setRevision((r) => r + 1)} />

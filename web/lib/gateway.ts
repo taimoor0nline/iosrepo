@@ -8,7 +8,7 @@ const engineering =
 const routes: [string, RegExp][] = [
   ["GET", new RegExp("^edge-releases(/" + id + "|/gateway/" + id + ")?$")],
   ["POST", /^edge-releases$/],
-  ["GET", /^workspace\/provider-recovery$/],
+  ["GET", /^workspace\/(provider-recovery|health-summary)$/],
   ["GET", /^workspace\/operational-alerts$/],
   ["PUT", /^workspace\/operational-alerts$/],
   ["POST", /^workspace\/audit-export$/],
@@ -17,6 +17,7 @@ const routes: [string, RegExp][] = [
   ["PUT", new RegExp("^vision-releases/" + id + "$")],
   ["GET", /^platform\/(access|workspaces)$/],
   ["POST", /^platform\/organizations$/],
+  ["POST", new RegExp("^platform/organizations/" + id + "/catalog-export$")],
   ["POST", new RegExp("^platform/organizations/" + id + "/workspaces$")],
   ["PUT", new RegExp("^platform/organizations/" + id + "$")],
   ["GET", /^identity\/workspaces$/],
