@@ -100,10 +100,51 @@ Repeated identical additions are safe. Add a workspace to an existing provider
 by supplying its section with only the new `Mappings` entry. Existing scopes
 can opt into readback or results without remapping. Review provider flags
 carefully because enabling a feature applies across that provider's mappings.
-The tool rejects changed destinations, credential paths, tenant bindings
-and metering terms. Rotate credentials atomically at their approved paths.
-Handle removals, scope changes and rollback through the approved deployment
-and backup process. Preserve the pre-change file in private storage.
+The additions tool rejects changed destinations, credential paths, tenant
+bindings and metering terms. For an existing enabled provider, use the
+dedicated rotation transaction below. Handle removals and scope changes
+through the approved deployment and backup process. Preserve the pre-change
+configuration in private storage.
+
+## Controlled provider credential rotation
+
+Stage a separately issued credential as a new, private single-link file in
+the integration directory. Use the same operator-approved ownership and
+permissions as the existing API-readable credential. Do not include credential
+values in a request, terminal arguments or logs. A rotation request contains
+only references and the existing tenant scope, for example:
+
+```json
+{
+  "rotations": [
+    {
+      "provider": "Commercial",
+      "OrganizationId": "11111111-1111-4111-8111-111111111111",
+      "WorkspaceId": "22222222-2222-4222-8222-222222222222",
+      "field": "KeyFile",
+      "expected": "/run/axonforge/integrations/product-key-current",
+      "replacement": "/run/axonforge/integrations/product-key-next"
+    }
+  ]
+}
+```
+
+Run `python3 deploy/provider_setup.py rotate-preview DIRECTORY ROTATIONS.json`
+then `python3 deploy/provider_setup.py rotate-apply DIRECTORY ROTATIONS.json`.
+Supported fields are Commercial `KeyFile`, `UsageReadTokenFile`, and
+Simvora `TokenFile`. Up to 100 changes are validated together, using the
+existing exact workspace mapping, explicit expected reference and a new
+unassigned private filename. The transaction cannot swap credentials between
+tenants, change destinations or bind a new tenant. It neither reads secret
+contents nor deletes the old files. Reported restart requirements are not
+evidence that replicas have reloaded.
+
+Restart every matching API replica under the approved deployment procedure;
+run authorized provider checks before disabling the prior credentials at
+their source. If recovery is required, explicitly preview a reverse rotation
+only if the old credential remains valid and approved. Do not roll back a
+compromised or revoked credential. SMTP, Kerberos, edge signing and audit
+signing key lifecycle/custody are separate operator-managed processes.
 
 Restart the API to load settings. Run the [authorized staging checks](qa01-qa05-acceptance.md)
 and review provider-side permissions separately. Offline setup does not verify

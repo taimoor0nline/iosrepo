@@ -180,3 +180,13 @@ See [INT-43 through INT-45](planning/int43-int45.md) for the implemented scope a
 | INT-43 | Compare a previously acknowledged read-only lease and issue an approved restoration with new signature, sequence and immutable source reference | Site approval and device receipt; no arbitrary configuration or credential rollback |
 | INT-44 | Workspace-scoped gateway communication health alongside provider, usage and retention status | Live site connectivity and production service monitoring |
 | INT-45 | Audited bounded organization catalog export with per-workspace account and active gateway counts | Customer-specific data portability, offboarding policy and retention authorization |
+
+### Provider rotation, edge ingress and deployment assurance
+
+See [INT-46 through INT-48](planning/int46-int48.md).
+
+| Batch | Capability | Acceptance dependency |
+| --- | --- | --- |
+| INT-46 | Scoped, atomic provider credential-reference rotation | Issued replacement credentials, replica restart, live verification and revocation |
+| INT-47 | Managed edge configuration acknowledgement through the device-only proxy, checked against the API contract | Customer ingress, device connectivity and outage/reconnect exercises |
+| INT-48 | Exact Compose mount contract and optional trusted HTTPS ingress/certificate readiness checks | Live Docker deployment, trusted TLS, independent security and capacity acceptance |

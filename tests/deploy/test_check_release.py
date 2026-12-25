@@ -19,7 +19,7 @@ def fixture():
             "status": "exited" if service == "migrate" else "running",
             "exitCode": 0, "image": "sha256:" + str(i if service != "migrate" else release.SERVICES.index("api")) * 64,
             "ports": {}, "user": "app", "capDrop": ["ALL"], "readOnly": service == "engine",
-            "mounts": {}, "network": "private", "privileged": False, "health": "healthy",
+            "mounts": dict(release.BASE_MOUNTS[service]), "network": "private", "privileged": False, "health": "healthy",
             "service": service, "project": "fixture", "security": ["no-new-privileges:true"],
             "capAdd": None, "networks": {}
         }
@@ -64,13 +64,32 @@ class DeployTests(unittest.TestCase):
                 release.check("standalone", receipt | {"kerberos": False}, kerberos=True)
             for name in release.SERVICES:
                 old = rows[name]["mounts"]
-                rows[name]["mounts"] = {path: name in ("db", "migrate", "api")}
+                rows[name]["mounts"] = old | {path: name in ("db", "migrate", "api")}
                 with self.subTest(service=name), self.assertRaises(ValueError):
                     release.check("standalone", receipt, kerberos=True)
                 rows[name]["mounts"] = old
             rows["api"]["mounts"] = {}
             with self.assertRaises(ValueError):
                 release.check("standalone", receipt, kerberos=True)
+
+    def test_extra_mounts_and_writable_registry_secrets_are_rejected(self):
+        for service, path, writable in (("api", "/var/run/docker.sock", False),
+                                        ("web", "/app", False),
+                                        ("engine", "/run/secrets/extra", False),
+                                        ("api", "/run/secrets/runtime_registry_connection", True),
+                                        ("migrate", "/run/secrets/registry_connection", True),
+                                        ("db", "/run/secrets/db_password", True)):
+            rows = fixture()
+            rows[service]["mounts"][path] = writable
+            with self.subTest(service=service, path=path), self.assertRaises(ValueError):
+                release.check_services(rows, "standalone")
+
+    def test_required_mounts_cannot_be_missing(self):
+        for service in ("api", "migrate", "db"):
+            rows = fixture()
+            rows[service]["mounts"] = {}
+            with self.subTest(service=service), self.assertRaises(ValueError):
+                release.check_services(rows, "standalone")
 
     def test_runtime_drift_rejected(self):
         for service, change in (("migrate", {"exitCode": 2}), ("engine", {"readOnly": False}),

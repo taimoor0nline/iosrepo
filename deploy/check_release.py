@@ -6,6 +6,9 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import ssl
+import time
+from urllib.parse import urlsplit
 import sys
 
 from recovery_manifest import required_migrations, unique_object
@@ -85,14 +88,25 @@ def inspect_services(mode, kerberos=False):
     return rows
 
 
-def check_private_mount(row, path, required):
-    locations = {target: rw for target, rw in row["mounts"].items()
-                 if target == path or target.startswith(path + "/")}
-    if required:
-        if set(locations) != {path} or locations[path] is not False:
-            raise ValueError("Missing or writable private mount on " + row["service"])
-    elif locations:
-        raise ValueError("Unexpected private mount on " + row["service"])
+# The Compose contract permits no unreviewed host/device mount. In particular
+# a Docker socket mounted read-only still exposes privileged Docker operations.
+BASE_MOUNTS = {"db": {"/run/secrets/db_password": False, "/var/lib/postgresql/data": True},
+               "migrate": {"/run/secrets/registry_connection": False},
+               "api": {"/run/secrets/runtime_registry_connection": False},
+               "engine": {}, "web": {}}
+
+
+def check_mounts(row, mode, kerberos):
+    service = row["service"]
+    expected = dict(BASE_MOUNTS[service])
+    if mode == "integrated" and service == "api":
+        expected[INTEGRATIONS] = False
+    if kerberos and service in ("api", "migrate", "db"):
+        expected[KERBEROS] = False
+    actual = {path: value for path, value in row["mounts"].items() if path != "_"}
+    if (set(actual) != set(expected)
+            or any(actual[path] is not writable for path, writable in expected.items())):
+        raise ValueError("Unexpected, missing or writable mount on " + service)
 
 
 def check_services(rows, mode, kerberos=False):
@@ -111,8 +125,7 @@ def check_services(rows, mode, kerberos=False):
         if name in NETWORKS and (set(row["networks"]) != NETWORKS[name] or any(
                 rows["api"]["networks"].get(role) != network_id for role, network_id in row["networks"].items())):
             raise ValueError("Unexpected network membership for " + name)
-        check_private_mount(row, INTEGRATIONS, mode == "integrated" and name == "api")
-        check_private_mount(row, KERBEROS, kerberos and name in ("api", "migrate", "db"))
+        check_mounts(row, mode, kerberos)
         if name != "db":
             if not set(row["security"] or []).intersection(
                     {"no-new-privileges", "no-new-privileges:true", "no-new-privileges=true"}):
@@ -162,6 +175,60 @@ def check_http():
         raise ValueError("Web login or headers failed")
 
 
+def get_https(host, port, path, *, method="GET"):
+    # Connect directly with normal certificate-chain and hostname verification.
+    # No credentials, redirect following or trust bypass. The acknowledgement
+    # probe sends an unauthenticated impossible release ID, never an actual one.
+    client = http.client.HTTPSConnection(host, port, timeout=5, context=ssl.create_default_context())
+    try:
+        client.connect()
+        cert = client.sock.getpeercert()
+        days = int((ssl.cert_time_to_seconds(cert["notAfter"]) - time.time()) // 86400)
+        if method == "POST":
+            body = json.dumps({"releaseId": "00000000-0000-0000-0000-000000000000",
+                               "releaseSequence": 0, "payloadSha256": "0" * 64})
+            client.request(method, path, body, {"Content-Type": "application/json"})
+        else:
+            client.request(method, path)
+        with client.getresponse() as response:
+            headers = {name.lower(): value for name, value in response.getheaders()}
+            return response.status, headers, days
+    finally:
+        client.close()
+
+
+def check_ingress(origin, role, minimum_days):
+    parsed = urlsplit(origin)
+    if (not origin.isascii() or any(c.isspace() or ord(c) < 32 for c in origin)
+            or any(c in origin for c in "\\%?#")
+            or parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
+            or parsed.path not in ("", "/") or parsed.netloc.endswith(":") or parsed.port == 0
+            or role not in ("web", "edge") or not 1 <= minimum_days <= 180):
+        raise ValueError("Expected authorized HTTPS origin and certificate lifetime")
+    host, port = parsed.hostname, parsed.port or 443
+    if role == "web":
+        probes = [get_https(host, port, "/login")]
+        code, headers, _ = probes[0]
+        if code != 200 or not re.search(r"(?:^|;)\s*script-src\s+[^;]*'nonce-[a-zA-Z0-9+/=]+'",
+                                         headers.get("content-security-policy", "")):
+            raise ValueError("Public login or CSP failed")
+    else:
+        probes = [get_https(host, port, "/api/v1/edge/configuration/acknowledgement", method="POST"),
+                  get_https(host, port, "/api/v1/identity/me")]
+        if probes[0][0] not in (401, 503) or probes[1][0] != 404:
+            raise ValueError("Public device ingress boundary failed")
+    for _, headers, days in probes:
+        if days < minimum_days or not re.fullmatch(r"max-age=31536000(?:;\s*includeSubDomains)?",
+                                                  headers.get("strict-transport-security", ""), re.IGNORECASE):
+            raise ValueError("Public certificate lifetime or HSTS failed")
+    report = {"certificateDaysRemaining": min(days for _, _, days in probes), "status": "verified"}
+    if role == "edge":
+        # 503 is the intentional disabled-service boundary, not evidence
+        # that an enrolled gateway can exchange data.
+        report["anonymousAcknowledgementStatus"] = probes[0][0]
+    return report
+
+
 def check_database(mode, kerberos=False):
     sql = """SELECT json_build_object('database',current_database(),'postgresMajor',
       current_setting('server_version_num')::int / 10000,'migrationIds',
@@ -198,6 +265,10 @@ def main():
     parser.add_argument("--mode", choices=("standalone", "integrated"), required=True)
     parser.add_argument("--kerberos", action="store_true", help="Check the additional Kerberos overlay")
     parser.add_argument("--expect", type=Path, help="Trusted previous image report for this mode")
+    parser.add_argument("--public-origin", help="Explicitly authorized public web HTTPS origin")
+    parser.add_argument("--edge-origin", help="Explicitly authorized dedicated edge HTTPS origin")
+    parser.add_argument("--minimum-certificate-days", type=int, choices=range(1, 181), default=30,
+                        metavar="1-180")
     args = parser.parse_args()
     try:
         expected = None
@@ -209,7 +280,12 @@ def main():
             expected = json.loads(data, object_pairs_hook=unique_object)
             if not isinstance(expected, dict):
                 raise ValueError()
-        print(json.dumps(check(args.mode, expected, args.kerberos), indent=2))
+        report = check(args.mode, expected, args.kerberos)
+        if args.public_origin or args.edge_origin:
+            report["ingress"] = {role: check_ingress(origin, role, args.minimum_certificate_days)
+                                 for role, origin in (("web", args.public_origin), ("edge", args.edge_origin))
+                                 if origin}
+        print(json.dumps(report, indent=2))
         return 0
     except (ValueError, KeyError, TypeError, AttributeError, OSError, http.client.HTTPException):
         # Error strings from subprocesses, parse failures or services may contain sensitive data.

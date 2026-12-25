@@ -217,6 +217,46 @@ def merge(config, additions):
                 current[field] = value
 
 
+def rotate(config, request, root):
+    """Replace mounted references only; never read or copy credential contents."""
+    require(set(request) == {"rotations"} and isinstance(request["rotations"], list)
+            and 1 <= len(request["rotations"]) <= 100, "Expected bounded credential rotations")
+    fields = {"Commercial": {"KeyFile": 1024, "UsageReadTokenFile": 16384},
+              "Simvora": {"TokenFile": 8192}}
+    # Reserve every currently assigned credential, including those rotated in
+    # this transaction. A swap could accidentally cross two tenant identities.
+    reserved = protected_references(config, root)
+    for provider, allowed in fields.items():
+        settings = config.get(provider, {})
+        require(isinstance(settings, dict) and isinstance(settings.get("Mappings", []), list),
+                "Invalid existing provider mappings")
+        for row in settings.get("Mappings", []):
+            require(isinstance(row, dict), "Invalid existing mapping")
+            for field in allowed:
+                value = row.get(field)
+                if isinstance(value, str) and value.startswith(MOUNT):
+                    reserved.add(value[len(MOUNT):])
+    touched = set()
+    for row in request["rotations"]:
+        require(isinstance(row, dict) and set(row) == {"provider", "OrganizationId", "WorkspaceId",
+                "field", "expected", "replacement"}, "Invalid credential rotation request")
+        provider, field = row["provider"], row["field"]
+        require(isinstance(provider, str) and isinstance(field, str)
+                and provider in fields and field in fields[provider], "Unsupported credential field")
+        local = scope(row)
+        key = (provider, local, field)
+        require(key not in touched, "Repeated credential rotation")
+        touched.add(key)
+        settings = config.get(provider, {})
+        require(settings.get("Enabled") is True, "Provider must already be enabled")
+        matching = [mapping for mapping in settings.get("Mappings", []) if scope(mapping) == local]
+        require(len(matching) == 1 and isinstance(row["expected"], str)
+                and matching[0].get(field) == row["expected"], "Current credential reference differs")
+        check_secret(root, row["replacement"], fields[provider][field], reserved)
+        matching[0][field] = row["replacement"]
+    return len(touched)
+
+
 def protected_references(config, root):
     names = set()
     for section in ("Email", "Edge", "FederatedIdentity"):
@@ -290,9 +330,15 @@ def run(mode, root, patch):
     require(config.keys() <= (PROVIDERS.keys() | {"Email", "Edge", "FederatedIdentity", "AuditExport", "OperationalAlerts"}),
             "Unsupported top-level configuration section")
     before = json.dumps(config, allow_nan=False)
+    rotation_count = 0
     if patch:
         require(stat.S_ISREG(patch.lstat().st_mode), "Expected a regular additions file")
-        merge(config, load(read_config(patch)))
+        request = load(read_config(patch))
+        if mode.startswith("rotate-"):
+            require(info is not None, "Existing provider configuration required")
+            rotation_count = rotate(config, request, root)
+        else:
+            merge(config, request)
     active = {name: config[name] for name in PROVIDERS if name in config}
     require(active, "No provider configuration found")
     seen = protected_references(config, root)
@@ -301,9 +347,10 @@ def run(mode, root, patch):
     data = json.dumps(config, ensure_ascii=False, allow_nan=False, indent=2).encode("utf-8") + b"\n"
     require(len(data) <= MAX_CONFIG, "Configuration exceeds API size limit")
     changed = before != json.dumps(config, allow_nan=False)
-    if changed and mode == "apply":
+    if changed and mode in ("apply", "rotate-apply"):
         publish(target, data, previous, info)
     return {"mode": mode, "changed": changed, "liveVerification": "not-performed",
+            "rotationCount": rotation_count, "restartRequired": changed,
             "enabledProviders": sorted(name for name, section in active.items() if section.get("Enabled")),
             "mappingCounts": {name: len(section.get("Mappings", [])) for name, section in active.items()},
             "enabledFeatures": sorted(name + "." + key for name, section in active.items()
@@ -311,8 +358,8 @@ def run(mode, root, patch):
 
 
 def main(args):
-    if not ((len(args) == 2 and args[0] == "check") or (len(args) == 3 and args[0] in ("preview", "apply"))):
-        print("Usage: provider_setup.py check DIRECTORY | preview|apply DIRECTORY ADDITIONS.json", file=sys.stderr)
+    if not ((len(args) == 2 and args[0] == "check") or (len(args) == 3 and args[0] in ("preview", "apply", "rotate-preview", "rotate-apply"))):
+        print("Usage: provider_setup.py check DIRECTORY | preview|apply DIRECTORY ADDITIONS.json | rotate-preview|rotate-apply DIRECTORY ROTATIONS.json", file=sys.stderr)
         return 2
     try:
         root = Path(args[1])
@@ -320,7 +367,7 @@ def main(args):
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             report = run(args[0], root, Path(args[2]) if len(args) == 3 else None)
-            if args[0] == "apply":
+            if args[0] in ("apply", "rotate-apply"):
                 os.fsync(fd)
         finally:
             os.close(fd)

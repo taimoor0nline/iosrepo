@@ -6,7 +6,7 @@ app.example.invalid {
 }
 edge.example.invalid {
     header Strict-Transport-Security "max-age=31536000"
-    @edge path /api/v1/edge/enroll /api/v1/edge/configuration /api/v1/edge/channels /api/v1/edge/observations /api/v1/edge/heartbeat
+    @edge path /api/v1/edge/enroll /api/v1/edge/configuration /api/v1/edge/configuration/acknowledgement /api/v1/edge/channels /api/v1/edge/observations /api/v1/edge/heartbeat
     handle @edge {
         reverse_proxy 127.0.0.1:5080
     }

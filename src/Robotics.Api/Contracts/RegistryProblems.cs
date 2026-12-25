@@ -15,6 +15,8 @@ public static class RegistryProblems
         },
         DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.UniqueViolation } } =>
             new ProblemDetails { Status = 409, Title = "Conflicting record", Detail = "A record with that identifier already exists." },
+        DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.RestrictViolation } } =>
+            new ProblemDetails { Status = 409, Title = "Referenced record", Detail = "A record is still referenced and cannot be removed." },
         DbUpdateException { InnerException: PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation } } =>
             new ProblemDetails { Status = 422, Title = "Invalid reference", Detail = "A required reference is unavailable in the authorized scope." },
         ArgumentException input => new ValidationProblemDetails(new Dictionary<string, string[]>

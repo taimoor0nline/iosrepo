@@ -14,6 +14,17 @@ public sealed class RegistryContractTests
     private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
 
     [Fact]
+    public void Restricted_reference_is_a_conflict_without_database_details()
+    {
+        var error = new Microsoft.EntityFrameworkCore.DbUpdateException("fixture",
+            new Npgsql.PostgresException("private constraint detail", "ERROR", "ERROR",
+                Npgsql.PostgresErrorCodes.RestrictViolation));
+        var problem = RegistryProblems.From(error);
+        Assert.Equal(409, problem.Status);
+        Assert.DoesNotContain("private constraint detail", problem.Detail ?? "");
+    }
+
+    [Fact]
     public void Registry_models_validate_and_preserve_scope()
     {
         var site = new SiteRecord(Guid.NewGuid(), Scope, " S-01 ", "Plant", Actor, Now);
