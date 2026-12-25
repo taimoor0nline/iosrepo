@@ -60,7 +60,7 @@ public static class AdministrationEndpoints
         catch (SeatLimitException) { return Results.Problem(statusCode: 409, title: "Workspace seat limit reached"); }
         catch (SeatUnavailableException) { return Results.Problem(statusCode: 503, title: "Unable to verify workspace seat limit"); }
         catch (IdentityConflictException) { return Results.Problem(statusCode: 409, title: "Incompatible role or last administrator"); }
-        catch (PostgresException ex) when (ex.SqlState is PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ForeignKeyViolation)
+        catch (PostgresException ex) when (ex.SqlState is PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.RestrictViolation)
         {
             return Results.Problem(statusCode: 409, title: "Identifier or assignment conflict");
         }

@@ -57,6 +57,80 @@ class ProviderSetupTests(unittest.TestCase):
             return None
         return json.loads(result.stdout)
 
+    def test_controlled_rotation_preserves_scope_and_requires_restart(self):
+        self.invoke("apply")
+        original = self.config.read_bytes()
+        self.data = {"rotations": [{"provider": "Commercial", **self.scope,
+                     "field": "KeyFile", "expected": MOUNT + "product",
+                     "replacement": MOUNT + "second"}]}
+        preview = self.invoke("rotate-preview")
+        self.assertTrue(preview["changed"])
+        self.assertEqual(preview["rotationCount"], 1)
+        self.assertTrue(preview["restartRequired"])
+        self.assertEqual(original, self.config.read_bytes())
+        self.assertTrue(self.invoke("rotate-apply")["changed"])
+        expected = json.loads(original)
+        expected["Commercial"]["Mappings"][0]["KeyFile"] = MOUNT + "second"
+        self.assertEqual(expected, json.loads(self.config.read_bytes()))
+        self.assertTrue((self.directory / "product").exists())
+        self.invoke("rotate-apply", False)
+        self.assertEqual(expected, json.loads(self.config.read_bytes()))
+
+    def test_rotation_rejects_reuse_scope_changes_and_partial_transactions(self):
+        self.invoke("apply")
+        original = self.config.read_bytes()
+        first = {"provider": "Commercial", **self.scope, "field": "KeyFile",
+                 "expected": MOUNT + "product", "replacement": MOUNT + "second"}
+        for changes in ([first | {"replacement": MOUNT + "studio"}],
+                        [first | {"replacement": MOUNT + "product"}],
+                        [first | {"WorkspaceId": str(uuid.uuid4())}],
+                        [first | {"field": "TenantId"}],
+                        [first | {"replacement": MOUNT + "../outside"}],
+                        [first | {"expected": MOUNT + "second"}],
+                        [first, first],
+                        [first, first | {"provider": "Simvora"}]):
+            with self.subTest(changes=changes):
+                self.data = {"rotations": changes}
+                self.invoke("rotate-apply", False)
+                self.assertEqual(original, self.config.read_bytes())
+        (self.directory / "second").chmod(0o644)
+        self.data = {"rotations": [first]}
+        self.invoke("rotate-apply", False)
+        self.assertEqual(original, self.config.read_bytes())
+
+    def test_rotation_can_update_multiple_fields_but_never_reuse_old_names(self):
+        self.invoke("apply")
+        first = {"provider": "Commercial", **self.scope, "field": "KeyFile",
+                 "expected": MOUNT + "product", "replacement": MOUNT + "second"}
+        other = self.directory / "new-studio"
+        other.write_bytes(b"fixture-only")
+        other.chmod(0o600)
+        second = {"provider": "Simvora", **self.scope, "field": "TokenFile",
+                  "expected": MOUNT + "studio", "replacement": MOUNT + "product"}
+        original = self.config.read_bytes()
+        self.data = {"rotations": [first, second]}
+        self.invoke("rotate-apply", False)
+        self.assertEqual(original, self.config.read_bytes())
+        second["replacement"] = MOUNT + "new-studio"
+        report = self.invoke("rotate-apply")
+        self.assertEqual(report["rotationCount"], 2)
+        self.assertEqual(json.loads(self.config.read_bytes())["Simvora"]["Mappings"][0]["TokenFile"],
+                         MOUNT + "new-studio")
+
+    def test_rotation_rejects_symlinks_and_hardlinks(self):
+        self.invoke("apply")
+        original = self.config.read_bytes()
+        target = self.directory / "link"
+        first = {"provider": "Commercial", **self.scope, "field": "KeyFile",
+                 "expected": MOUNT + "product", "replacement": MOUNT + "link"}
+        self.data = {"rotations": [first]}
+        target.symlink_to(self.directory / "second")
+        self.invoke("rotate-apply", False)
+        target.unlink()
+        os.link(self.directory / "second", target)
+        self.invoke("rotate-apply", False)
+        self.assertEqual(original, self.config.read_bytes())
+
     def test_preview_new_config_apply_check_and_idempotent_repeat(self):
         self.assertTrue(self.invoke("preview")["changed"])
         self.assertFalse(self.config.exists())

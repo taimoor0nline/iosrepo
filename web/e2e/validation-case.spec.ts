@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 
 test("validation case register, frozen linked draft and larger verified evidence", async ({
   page,
@@ -223,6 +223,7 @@ test("validation case register, frozen linked draft and larger verified evidence
     await expect(page.getByRole("heading", { name: "Test-case coverage", exact: true })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
     await page.screenshot({ path: testInfo.outputPath("qa-pilot-" + width + ".png"), fullPage: true });
+    await writeFile(testInfo.outputPath("qa-pilot-" + width + ".url.txt"), page.url());
   }
   const nav = page.getByRole("navigation", { name: "Main navigation" });
   await expect(nav).toBeHidden();
